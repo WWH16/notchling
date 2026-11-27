@@ -545,6 +545,10 @@ Suggested UI polish:
   header and the Save and Cancel row, and the window opens at 520 x 700, shrunk to the
   work area if needed and centred on the notch's display, clear of the notch. Checked
   live. Commit `fix: keep settings in reach and centred`.
+- [x] **11.17** Start with Windows: a Settings checkbox adds the running exe to the
+  current user's `Run` key, or removes it. The registry is the only record, so the box
+  shows what Windows will do; a value left by a moved copy reads as off. Checked with a
+  live round trip on the Run key. Commit `feat: start notchling with Windows`.
 
 ## Deviations from SPEC.md
 
@@ -561,7 +565,7 @@ Suggested UI polish:
 - `--install-hooks` added: edits `settings.json` safely with a backup.
 - One exe for app and `--hook` mode. If V1 shows stdin/stdout problems with the GUI
   subsystem, split the hook into a second binary in the same crate.
-- Start with Windows: not included; add later if wanted.
+- Start with Windows: a Settings checkbox (11.17), off by default.
 - Motion beyond "~200 ms ease-out, no bounce" (Phase 10, 11.11): every morph rides an
   interruptible spring with a slight overshoot when it grows, the request card with
   `spring(0.2)`, Claude's mark bursts before a card, and while Claude works the notch

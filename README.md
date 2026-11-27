@@ -122,8 +122,8 @@ the notch changes shape at once instead of morphing and gliding.
 The notch hides while a fullscreen app, game or presentation is in front. Alerts
 then arrive as Windows notifications instead.
 
-It does not start with Windows by itself. To start it at sign-in, put a shortcut to
-the exe in `shell:startup` (type that into the Run dialog, Win+R).
+To start it when you sign in, tick **Start notchling when you sign in to Windows** in
+Settings. That adds the running exe to your user's `Run` key; untick it to remove it.
 
 ## Claude Code hooks
 

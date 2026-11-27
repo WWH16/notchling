@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod atomic_file;
+mod autostart;
 mod awake;
 mod config;
 mod crash;

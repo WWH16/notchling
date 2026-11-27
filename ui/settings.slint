@@ -59,6 +59,7 @@ export component Settings inherits Window {
     in-out property <bool> request-sound;
     in-out property <bool> usage-history;
     in-out property <bool> tuck;
+    in-out property <bool> start-with-windows;
     in-out property <bool> show-cpu;
     in-out property <bool> show-gpu;
     in-out property <bool> agent-motion: true;
@@ -142,6 +143,10 @@ export component Settings inherits Window {
                         }
                     }
 
+                    CheckBox {
+                        text: "Start notchling when you sign in to Windows";
+                        checked <=> root.start-with-windows;
+                    }
                     CheckBox {
                         text: "Tuck away at a side edge when idle";
                         checked <=> root.tuck;

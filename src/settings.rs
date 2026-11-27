@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use windows::Win32::Foundation::RECT;
 
+use crate::autostart;
 use crate::config::Config;
 use crate::ui::{ConnectionInfo, Settings};
 use crate::usage::Provider;
@@ -52,6 +53,7 @@ pub fn open(
     settings.set_request_sound(config.request_sound());
     settings.set_usage_history(config.usage_history());
     settings.set_tuck(config.tuck());
+    settings.set_start_with_windows(autostart::enabled());
     settings.set_show_cpu(config.show_cpu());
     settings.set_show_gpu(config.show_gpu());
     settings.set_agent_motion(config.agent_motion());
@@ -93,6 +95,14 @@ pub fn open(
         let tuck = settings.get_tuck();
         let (show_cpu, show_gpu) = (settings.get_show_cpu(), settings.get_show_gpu());
         let agent_motion = settings.get_agent_motion();
+        // Not in the config: the Run key is the only record of it.
+        let start_with_windows = settings.get_start_with_windows();
+        if start_with_windows != autostart::enabled()
+            && let Err(err) = autostart::set(start_with_windows)
+        {
+            settings.set_error(format!("Not saved: {err:#}").into());
+            return;
+        }
         let tracked = [
             settings.get_track_claude(),
             settings.get_track_chatgpt(),

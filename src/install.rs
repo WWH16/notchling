@@ -2,6 +2,7 @@
 //! `~/.claude/settings.json`, leaving every other setting and hook untouched.
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -149,9 +150,22 @@ fn is_ours(handler: &Value) -> bool {
     handler
         .get("command")
         .and_then(Value::as_str)
-        .is_some_and(|command| {
-            (command.contains("notchling") || command.contains("ai-notch"))
-                && command.ends_with(" --hook")
+        .is_some_and(is_ours_command)
+}
+
+fn is_ours_command(command: &str) -> bool {
+    let Some(executable) = command
+        .strip_suffix(" --hook")
+        .and_then(|command| command.strip_prefix('"'))
+        .and_then(|command| command.strip_suffix('"'))
+    else {
+        return false;
+    };
+    Path::new(executable)
+        .file_stem()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("notchling") || name.eq_ignore_ascii_case("ai-notch")
         })
 }
 

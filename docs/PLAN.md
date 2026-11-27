@@ -480,6 +480,9 @@ Suggested UI polish:
   bars are 6 px and system bars 3 px, "always allow" is a 24 px target, and the reply
   box shows its focus. Checked with tests and offscreen on all four edges; the live
   check is still open. Commit `fix: working outline, missed requests and stale usage`.
+- [x] **11.2** Settings hierarchy: group display, usage tracking, and Claude Code
+  request controls, with clearer field labels and helper text. Commit
+  `style: refine settings hierarchy`.
 
 ## Deviations from SPEC.md
 

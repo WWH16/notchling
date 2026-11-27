@@ -10,12 +10,26 @@ component Label inherits Text {
 component Hint inherits Text {
     wrap: word-wrap;
     font-size: 12px;
-    color: Palette.foreground.transparentize(40%);
+    // Keep helper copy readable in both Windows colour schemes.
+    color: Palette.foreground.transparentize(25%);
+}
+
+component SectionHeading inherits Text {
+    color: Palette.foreground;
+    font-size: 15px;
+    font-weight: 650;
+    vertical-alignment: center;
+}
+
+component FieldLabel inherits Text {
+    color: Palette.foreground;
+    font-size: 13px;
+    vertical-alignment: center;
 }
 
 export component Settings inherits Window {
-    title: "notchling settings";
-    preferred-width: 440px;
+    title: "Notchling settings";
+    preferred-width: 520px;
     background: Palette.background;
 
     in property <[string]> monitors;
@@ -46,55 +60,130 @@ export component Settings inherits Window {
     callback save();
     callback cancel();
 
+    private property <color> divider: Palette.foreground.transparentize(82%);
+
     VerticalLayout {
-        padding: 18px;
+        padding: 22px;
         spacing: 14px;
 
-        GridLayout {
-            spacing: 10px;
-            Row {
-                Label {
-                    text: "Monitor";
-                }
-                ComboBox {
-                    model: root.monitors;
-                    current-index <=> root.monitor-index;
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: "Settings";
+                color: Palette.foreground;
+                font-size: 24px;
+                font-weight: 700;
+            }
+            Hint {
+                text: "Choose what the notch displays and how it handles requests.";
+                font-size: 13px;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: root.divider;
+        }
+
+        VerticalLayout {
+            spacing: 9px;
+            accessible-role: groupbox;
+            accessible-label: "Display settings";
+
+            SectionHeading { text: "Display"; }
+
+            GridLayout {
+                spacing: 8px;
+                Row {
+                    Label { text: "Monitor"; }
+                    ComboBox {
+                        model: root.monitors;
+                        current-index <=> root.monitor-index;
+                    }
                 }
             }
-            Row {
-                Label {
-                    text: "First usage alert (%)";
+
+            HorizontalLayout {
+                spacing: 18px;
+                alignment: start;
+                CheckBox {
+                    text: "Show CPU and RAM";
+                    checked <=> root.show-cpu;
                 }
-                SpinBox {
-                    minimum: 0;
-                    maximum: 100;
-                    value <=> root.first-alert;
-                }
-            }
-            Row {
-                Label {
-                    text: "Second usage alert (%)";
-                }
-                SpinBox {
-                    minimum: 0;
-                    maximum: 100;
-                    value <=> root.second-alert;
+                CheckBox {
+                    text: "Show GPU and VRAM";
+                    checked <=> root.show-gpu;
                 }
             }
-            Row {
-                Label {
-                    text: "Permission wait (seconds)";
+
+            CheckBox {
+                text: "Tuck away at a side edge when idle";
+                checked <=> root.tuck;
+            }
+            CheckBox {
+                text: "Animate activity and request transitions";
+                checked <=> root.agent-motion;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: root.divider;
+        }
+
+        VerticalLayout {
+            spacing: 9px;
+            accessible-role: groupbox;
+            accessible-label: "Usage tracking settings";
+
+            SectionHeading { text: "Usage tracking"; }
+
+            HorizontalLayout {
+                spacing: 18px;
+                alignment: start;
+                CheckBox {
+                    text: "Claude";
+                    checked <=> root.track-claude;
                 }
-                SpinBox {
-                    minimum: 5;
-                    maximum: 580;
-                    value <=> root.permission-wait;
+                CheckBox {
+                    text: "ChatGPT";
+                    checked <=> root.track-chatgpt;
+                }
+                CheckBox {
+                    text: "Gemini";
+                    checked <=> root.track-gemini;
                 }
             }
-            Row {
-                Label {
-                    text: "Gemini requests per day";
+
+            GridLayout {
+                spacing: 12px;
+                Row {
+                    VerticalLayout {
+                        spacing: 4px;
+                        FieldLabel { text: "First usage alert (%)"; }
+                        SpinBox {
+                            minimum: 0;
+                            maximum: 100;
+                            value <=> root.first-alert;
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 4px;
+                        FieldLabel { text: "Second usage alert (%)"; }
+                        SpinBox {
+                            minimum: 0;
+                            maximum: 100;
+                            value <=> root.second-alert;
+                        }
+                    }
                 }
+            }
+
+            Hint { text: "Set an alert to 0 to turn it off."; }
+
+            VerticalLayout {
+                spacing: 4px;
+                FieldLabel { text: "Gemini requests per day"; }
                 SpinBox {
                     minimum: 1;
                     maximum: 100000;
@@ -104,61 +193,39 @@ export component Settings inherits Window {
             }
         }
 
-        HorizontalLayout {
-            spacing: 18px;
-            alignment: start;
-            Label {
-                text: "Track";
+        Rectangle {
+            height: 1px;
+            background: root.divider;
+        }
+
+        VerticalLayout {
+            spacing: 9px;
+            accessible-role: groupbox;
+            accessible-label: "Claude Code request settings";
+
+            SectionHeading { text: "Claude Code requests"; }
+
+            VerticalLayout {
+                spacing: 4px;
+                FieldLabel { text: "Permission wait (seconds)"; }
+                SpinBox {
+                    minimum: 5;
+                    maximum: 580;
+                    value <=> root.permission-wait;
+                }
+                Hint {
+                    text: "Run notchling --install-hooks again to apply wait-time changes in Claude Code.";
+                }
+            }
+
+            CheckBox {
+                text: "Ctrl+Alt+Y allows and Ctrl+Alt+N denies";
+                checked <=> root.request-shortcuts;
             }
             CheckBox {
-                text: "Claude";
-                checked <=> root.track-claude;
+                text: "Play a sound when Claude asks for something";
+                checked <=> root.request-sound;
             }
-            CheckBox {
-                text: "ChatGPT";
-                checked <=> root.track-chatgpt;
-            }
-            CheckBox {
-                text: "Gemini";
-                checked <=> root.track-gemini;
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 18px;
-            alignment: start;
-            CheckBox {
-                text: "Show CPU and RAM";
-                checked <=> root.show-cpu;
-            }
-            CheckBox {
-                text: "Show GPU and VRAM";
-                checked <=> root.show-gpu;
-            }
-        }
-
-        CheckBox {
-            text: "Ctrl+Alt+Y allows and Ctrl+Alt+N denies the request on the notch";
-            checked <=> root.request-shortcuts;
-        }
-
-        CheckBox {
-            text: "On the left or right edge, tuck the notch away until you point at it";
-            checked <=> root.tuck;
-        }
-
-        CheckBox {
-            text: "Animate the notch while Claude works and when it asks";
-            checked <=> root.agent-motion;
-        }
-
-        CheckBox {
-            text: "Play a sound when Claude asks for something";
-            checked <=> root.request-sound;
-        }
-
-        Hint {
-            text: "A usage alert set to 0 is off. A longer permission wait reaches Claude Code only after running notchling --install-hooks again.";
         }
 
         if root.error != "": Text {

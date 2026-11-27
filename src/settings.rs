@@ -8,6 +8,7 @@ use windows::Win32::Foundation::RECT;
 use crate::autostart;
 use crate::config::Config;
 use crate::install;
+use crate::start_menu;
 use crate::ui::{ConnectionInfo, Settings};
 use crate::usage::Provider;
 use crate::window;
@@ -55,6 +56,7 @@ pub fn open(
     settings.set_usage_history(config.usage_history());
     settings.set_tuck(config.tuck());
     settings.set_start_with_windows(autostart::enabled());
+    settings.set_in_start_menu(start_menu::listed());
     settings.set_show_cpu(config.show_cpu());
     settings.set_show_gpu(config.show_gpu());
     settings.set_agent_motion(config.agent_motion());
@@ -65,6 +67,18 @@ pub fn open(
     set_connections(&settings, connections);
     show_hooks(&settings);
     settings.set_error(SharedString::new());
+
+    let weak = settings.as_weak();
+    settings.on_add_to_start_menu(move || {
+        let Some(settings) = weak.upgrade() else {
+            return;
+        };
+        match start_menu::add() {
+            Ok(()) => settings.set_error(SharedString::new()),
+            Err(err) => settings.set_error(format!("Not added to Start: {err:#}").into()),
+        }
+        settings.set_in_start_menu(start_menu::listed());
+    });
 
     let weak = settings.as_weak();
     settings.on_install_hooks(move || {

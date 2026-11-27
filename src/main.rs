@@ -16,6 +16,7 @@ mod protocol;
 mod requests;
 mod server;
 mod settings;
+mod start_menu;
 mod status;
 mod system;
 mod toast;

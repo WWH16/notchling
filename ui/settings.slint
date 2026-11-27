@@ -60,6 +60,9 @@ export component Settings inherits Window {
     in-out property <bool> usage-history;
     in-out property <bool> tuck;
     in-out property <bool> start-with-windows;
+    // Whether the Start menu lists notchling; Start can then pin it to the taskbar.
+    in property <bool> in-start-menu;
+    callback add-to-start-menu();
     in-out property <bool> show-cpu;
     in-out property <bool> show-gpu;
     in-out property <bool> agent-motion: true;
@@ -150,6 +153,22 @@ export component Settings inherits Window {
                     CheckBox {
                         text: "Start notchling when you sign in to Windows";
                         checked <=> root.start-with-windows;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Hint {
+                            text: root.in-start-menu
+                                ? "notchling is in the Start menu. To pin it to the taskbar, right-click it there, or right-click its taskbar button, and choose Pin to taskbar."
+                                : "Add notchling to the Start menu to find it in search and pin it to the taskbar from there, or right-click its taskbar button and choose Pin to taskbar.";
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            text: root.in-start-menu ? "Update Start menu" : "Add to Start menu";
+                            clicked => {
+                                root.add-to-start-menu();
+                            }
+                        }
                     }
                     CheckBox {
                         text: "Tuck away at a side edge when idle";

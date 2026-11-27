@@ -563,6 +563,11 @@ Suggested UI polish:
   reading the live endpoint (session 92%, parsed correctly) and ruling out the two
   logins, which are one account. Commit `fix: say ready when a usage window has not
   started`.
+- [x] **11.20** Start menu entry: Windows lets no app pin itself to the taskbar, and on
+  Windows 11 26H2 an exe's own menu offers only Pin to Start. Settings adds a
+  shortcut to the current user's Start menu, from which Start can pin it, and says
+  how to pin from the running app's taskbar button. Checked by saving and removing a
+  live shortcut. Commit `feat: add notchling to the start menu from settings`.
 
 ## Deviations from SPEC.md
 

@@ -105,6 +105,9 @@ const CLAUDE_INTERVAL: Duration = Duration::from_secs(30);
 /// so a minute is fresh enough.
 const CLI_LOG_INTERVAL: Duration = Duration::from_secs(60);
 
+/// How often the panel's last-success age advances.
+const USAGE_FRESHNESS_INTERVAL: Duration = Duration::from_secs(15);
+
 fn main() -> anyhow::Result<()> {
     match env::args().nth(1).as_deref() {
         Some("--hook") => {
@@ -154,7 +157,7 @@ fn main() -> anyhow::Result<()> {
     show_placement(&notch, &placement.borrow());
     show_preferences(&notch, &config);
     if let Some(provider) = shown {
-        show_usage(&notch, provider, None);
+        show_usage(&notch, provider, None, None);
     }
     show_provider_rings(&notch, &lock_usages(&usages));
     notch.show()?;
@@ -245,6 +248,7 @@ fn main() -> anyhow::Result<()> {
     let _stats = start_stats(&notch);
     let _system_settings = follow_system_settings(&notch, &settings);
     start_usage(&notch, &usages, &alert);
+    let _usage_freshness = start_usage_freshness(&notch, &usages);
     let _awake_check = serve_hooks(&notch, listener, &alert);
 
     slint::run_event_loop()?;
@@ -589,6 +593,9 @@ fn apply_settings(
             usages.tracked = config.providers();
             // An untracked provider's last numbers would go stale, so they go.
             usages.latest.retain(|&provider, _| config.tracks(provider));
+            usages
+                .last_success
+                .retain(|&provider, _| config.tracks(provider));
             usages.shown
         };
         let Some(notch) = weak.upgrade() else {
@@ -694,6 +701,7 @@ struct Usages {
     shown: Option<Provider>,
     tracked: Vec<Provider>,
     latest: HashMap<Provider, Usage>,
+    last_success: HashMap<Provider, Instant>,
     thresholds: Thresholds,
 }
 
@@ -703,6 +711,7 @@ impl Usages {
             shown,
             tracked,
             latest: HashMap::new(),
+            last_success: HashMap::new(),
             thresholds,
         }
     }
@@ -741,6 +750,7 @@ fn start_usage(notch: &Notch, usages: &Arc<Mutex<Usages>>, alert: &Arc<Mutex<Ale
                         show_alert(&notch, &alert, kind, reading.provider, text, Vec::new());
                     }
                     usages.latest.insert(reading.provider, usage);
+                    usages.last_success.insert(reading.provider, Instant::now());
                 }
                 Err(_) => {
                     usages.latest.remove(&reading.provider);
@@ -752,6 +762,7 @@ fn start_usage(notch: &Notch, usages: &Arc<Mutex<Usages>>, alert: &Arc<Mutex<Ale
                     &notch,
                     reading.provider,
                     usages.latest.get(&reading.provider),
+                    usages.last_success.get(&reading.provider).copied(),
                 );
             }
         });
@@ -765,6 +776,29 @@ fn start_usage(notch: &Notch, usages: &Arc<Mutex<Usages>>, alert: &Arc<Mutex<Ale
     if let Ok(source) = Gemini::try_new() {
         usage::spawn(source, CLI_LOG_INTERVAL, tracked, notify);
     }
+}
+
+/// Advances the shown provider's freshness label without re-reading usage sources.
+fn start_usage_freshness(notch: &Notch, usages: &Arc<Mutex<Usages>>) -> Timer {
+    let timer = Timer::default();
+    let weak = notch.as_weak();
+    let usages = Arc::clone(usages);
+    timer.start(TimerMode::Repeated, USAGE_FRESHNESS_INTERVAL, move || {
+        let Some(notch) = weak.upgrade() else {
+            return;
+        };
+        let usages = lock_usages(&usages);
+        if let Some(provider) = usages.shown {
+            set_usage_freshness(
+                &notch,
+                provider,
+                usages.last_success.get(&provider).copied(),
+            );
+        } else {
+            notch.set_usage_freshness("".into());
+        }
+    });
+    timer
 }
 
 /// Checks the shown provider's status page in the background and shows incidents on
@@ -802,7 +836,12 @@ fn select_provider(
     let Some(provider) = provider else {
         return;
     };
-    show_usage(notch, provider, usages.latest.get(&provider));
+    show_usage(
+        notch,
+        provider,
+        usages.latest.get(&provider),
+        usages.last_success.get(&provider).copied(),
+    );
     // On failure the choice only lasts until the notch restarts.
     let _ = Config::update(|config| config.set_provider(provider));
 }
@@ -942,8 +981,14 @@ fn alert_kind(crossing: Crossing) -> AlertKind {
 /// Puts a provider's usage on the notch, or "no data" when there is no good reading.
 /// The pill shows one share; the hover panel lists every limit, with tokens and burn
 /// rate when the source counts them.
-fn show_usage(notch: &Notch, provider: Provider, usage: Option<&Usage>) {
+fn show_usage(
+    notch: &Notch,
+    provider: Provider,
+    usage: Option<&Usage>,
+    last_success: Option<Instant>,
+) {
     notch.set_usage_provider(provider.into());
+    set_usage_freshness(notch, provider, last_success);
     let limits = panel_limits(provider, usage);
     let now = Local::now();
     let lines = |per_line| {
@@ -976,6 +1021,44 @@ fn show_usage(notch: &Notch, provider: Provider, usage: Option<&Usage>) {
     notch.set_usage_tokens(tokens.unwrap_or_default().into());
     notch.set_usage_rate(rate.unwrap_or_default().into());
     notch.set_usage_estimated(usage.estimated);
+}
+
+/// Shows the last successful read age and calls it stale after two polling intervals.
+fn set_usage_freshness(notch: &Notch, provider: Provider, last_success: Option<Instant>) {
+    let Some(last_success) = last_success else {
+        notch.set_usage_freshness("".into());
+        return;
+    };
+    let age = last_success.elapsed();
+    let interval = if provider == Provider::Claude {
+        CLAUDE_INTERVAL
+    } else {
+        CLI_LOG_INTERVAL
+    };
+    let stale_after = interval.saturating_mul(2);
+    let age_text = format_usage_age(age);
+    let text = if age >= stale_after {
+        format!("Stale, last read {age_text}")
+    } else {
+        format!("Updated {age_text}")
+    };
+    notch.set_usage_freshness(text.into());
+}
+
+/// Formats an elapsed usage age compactly enough for the narrow upright panel.
+fn format_usage_age(age: Duration) -> String {
+    let seconds = age.as_secs();
+    if seconds < 5 {
+        "just now".to_owned()
+    } else if seconds < 60 {
+        format!("{seconds}s ago")
+    } else if seconds < 3_600 {
+        format!("{}m ago", seconds / 60)
+    } else if seconds < 86_400 {
+        format!("{}h ago", seconds / 3_600)
+    } else {
+        format!("{}d ago", seconds / 86_400)
+    }
 }
 
 /// Accepts hook connections and reacts to their events on the notch. Returns the

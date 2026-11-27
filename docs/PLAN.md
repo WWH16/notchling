@@ -487,6 +487,8 @@ Suggested UI polish:
   Commit `fix: delay hover panel expansion`.
 - [x] **11.4** Add opt-in Ctrl+Alt+P to open and pin the detail panel. Commit
   `feat: add a shortcut to pin the panel`.
+- [x] **11.5** Show the age of the last successful usage read and mark it stale after
+  two polling intervals. Commit `feat: show usage data freshness`.
 
 ## Deviations from SPEC.md
 

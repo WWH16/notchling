@@ -961,6 +961,8 @@ export component Notch inherits Window {
     // when there are none.
     in property <string> usage-tokens;
     in property <string> usage-rate;
+    // Age of the last successful usage read; says "Stale" after two missed intervals.
+    in property <string> usage-freshness;
     // "via Antigravity" when a provider has more than one source; empty otherwise.
     in property <string> usage-via;
     in property <Health> status;
@@ -1660,6 +1662,9 @@ export component Notch inherits Window {
                             if !root.vertical && root.usage-via != "": Label {
                                 text: root.usage-via;
                             }
+                        }
+                        if root.usage-freshness != "": Label {
+                            text: root.usage-freshness;
                         }
                         if root.vertical && (root.usage-tokens != "" || root.usage-rate != "" || root.usage-via != ""): HorizontalLayout {
                             alignment: start;

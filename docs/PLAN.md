@@ -341,8 +341,9 @@ The exe:
 
 Releases:
 
-- [ ] **9.5** CI workflow: `cargo fmt --check`, `clippy -D warnings` and `test` on
-  `windows-latest` for every push and pull request. Commit `ci: check every push`.
+- [x] **9.5** CI workflow: `cargo fmt --check`, `clippy -D warnings` and `test` on
+  `windows-latest` for every push and pull request. The release workflow runs the
+  same checks before it builds. Commit `ci: check every push`.
 - [ ] **9.6** Release workflow: a `v*` tag builds `notchling.exe` and attaches it to a
   GitHub Release. Commit `ci: build releases from tags`.
 - [ ] **9.7** First release: bump the version, tag `v0.1.0`, push the tag, write the

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        shell: pwsh
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+
+      - name: Check formatting
+        shell: pwsh
+        run: rustup run stable cargo fmt --all -- --check
+
+      - name: Lint
+        shell: pwsh
+        run: rustup run stable cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: Test
+        shell: pwsh
+        run: rustup run stable cargo test --locked

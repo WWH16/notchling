@@ -173,8 +173,9 @@ struct OAuth {
 impl OAuth {
     /// Whether the access token has expired by `now`, or is about to.
     fn expires_by(&self, now: DateTime<Utc>) -> bool {
-        self.expires_at
-            .is_some_and(|expires| expires - REFRESH_MARGIN_MS <= now.timestamp_millis())
+        self.expires_at.is_some_and(|expires| {
+            expires.saturating_sub(REFRESH_MARGIN_MS) <= now.timestamp_millis()
+        })
     }
 }
 

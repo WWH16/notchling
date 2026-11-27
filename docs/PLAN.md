@@ -516,6 +516,10 @@ Suggested UI polish:
   gone; a tucked sliver turns Claude's colour instead. Checked live on the left edge:
   merge into a reply card and split back out with the neck. Commit
   `feat: spring motion and a detached working bubble`.
+- [x] **11.12** While Claude works, the whole idle notch detaches: its shoulders fold,
+  its edge corners round and it floats 8 px off the edge as an island, with the bubble
+  beside it. It docks again to open, take a card or tuck. Checked live on the left
+  edge. Commit `feat: float the notch off its edge while Claude works`.
 
 ## Deviations from SPEC.md
 

@@ -1199,13 +1199,15 @@ export component Notch inherits Window {
     private property <length> spring-room: Theme.reduce-motion ? 0
         : (self.has-request && self.animate-agent ? 16px
             : self.expanded || self.alert-active ? 8px : 0) * Theme.text-scale;
+    // ponytail: a floating notch's region keeps the strip between it and the edge, so
+    // clicks there stay on the notch; cut it out of the region if that ever matters.
     out property <length> shape-width: min(self.fixed-width,
-        self.target-width + (self.vertical ? 0 : 2 * self.target-shoulder) + self.spring-room);
+        self.target-width + (self.vertical ? self.target-drift : 2 * self.target-shoulder) + self.spring-room);
     out property <length> shape-height: min(self.fixed-height,
-        self.target-height + (self.vertical ? 2 * self.target-shoulder : 0) + self.spring-room);
+        self.target-height + (self.vertical ? 2 * self.target-shoulder : self.target-drift) + self.spring-room);
     // The size the shape has right now, partway through a morph.
-    out property <length> drawn-width: pill.width + (self.vertical ? 0 : 2 * self.shoulder);
-    out property <length> drawn-height: pill.height + (self.vertical ? 2 * self.shoulder : 0);
+    out property <length> drawn-width: pill.width + (self.vertical ? self.drift : 2 * self.shoulder);
+    out property <length> drawn-height: pill.height + (self.vertical ? 2 * self.shoulder : self.drift);
     callback shape-changed();
     changed shape-width => {
         self.shape-changed();
@@ -1224,6 +1226,20 @@ export component Notch inherits Window {
     in property <NotchEdge> edge;
     // While it is dragged, the notch is a free pill with every corner round.
     in property <bool> floating;
+    // While Claude works, the idle notch peels off its edge and floats `drift` away from
+    // it as a free island, shoulders folded and every corner round, with the session's
+    // bubble beside it. It docks again to open, take a card or tuck.
+    private property <bool> adrift: self.bubble-shown && !self.floating;
+    private property <bool> loose: self.floating || self.adrift;
+    private property <length> drift-gap: 8px * Theme.text-scale;
+    private property <length> target-drift: self.adrift ? self.drift-gap : 0;
+    private property <length> drift: self.target-drift;
+    animate drift {
+        duration: Theme.morph;
+        // Off the edge once the shoulders have mostly folded; back to it at once.
+        delay: root.adrift && !Theme.reduce-motion ? 120ms : 0ms;
+        easing: spring(0.2);
+    }
     // On a side edge, the idle notch tucks into a thin sliver until the pointer reaches it.
     in property <bool> tuck;
     // Whether the notch animates while an agent works and when a request arrives.
@@ -1346,9 +1362,10 @@ export component Notch inherits Window {
     // Where the notch ends along the edge, and the bubble's centre across it, held at the
     // idle notch's middle so a merge into the growing panel stays on the edge.
     private property <length> notch-end: self.vertical ? pill.y + pill.height : pill.x + pill.width;
-    private property <length> bubble-cross: self.edge == NotchEdge.top ? self.drawn-idle-height / 2
-        : self.edge == NotchEdge.bottom ? self.height - self.drawn-idle-height / 2
-        : self.edge == NotchEdge.left ? self.drawn-idle-width / 2 : self.width - self.drawn-idle-width / 2;
+    private property <length> bubble-cross: self.edge == NotchEdge.top ? self.drift + self.drawn-idle-height / 2
+        : self.edge == NotchEdge.bottom ? self.height - self.drift - self.drawn-idle-height / 2
+        : self.edge == NotchEdge.left ? self.drift + self.drawn-idle-width / 2
+        : self.width - self.drift - self.drawn-idle-width / 2;
     private property <length> bubble-start: self.notch-end - self.bubble-along
         + self.split * (self.bubble-along + self.bubble-gap);
     // How far the bubble has pulled clear of the notch; the neck between them thins as
@@ -1458,7 +1475,7 @@ export component Notch inherits Window {
         : self.edge == NotchEdge.left ? pill.round-left : pill.round-right;
     // Out, so Rust can keep the window region off the empty space beside the body.
     out property <length> shoulder: self.shoulder-radius * (1 - self.edge-round);
-    out property <length> target-shoulder: self.floating ? 0 : self.shoulder-radius;
+    out property <length> target-shoulder: self.loose ? 0 : self.shoulder-radius;
     // Each shoulder tucks this far under the body, so no seam shows between them.
     private property <length> shoulder-overlap: 1px;
 
@@ -1535,11 +1552,11 @@ export component Notch inherits Window {
     pill := Rectangle {
         // Against the window side that faces the screen edge, centered the other way, so
         // the notch always grows away from the edge.
-        x: root.edge == NotchEdge.left ? 0
-            : root.edge == NotchEdge.right ? parent.width - self.width
+        x: root.edge == NotchEdge.left ? root.drift
+            : root.edge == NotchEdge.right ? parent.width - self.width - root.drift
             : (parent.width - self.width) / 2;
-        y: root.edge == NotchEdge.top ? 0
-            : root.edge == NotchEdge.bottom ? parent.height - self.height
+        y: root.edge == NotchEdge.top ? root.drift
+            : root.edge == NotchEdge.bottom ? parent.height - self.height - root.drift
             : (parent.height - self.height) / 2;
         width: root.drawn-idle-width + (root.vertical ? root.peek-v : root.peek-u)
             + (root.vertical ? 4px : 10px) * Theme.text-scale * root.pulse-wave;
@@ -1552,12 +1569,13 @@ export component Notch inherits Window {
         }
         // The side against the screen edge stays square, where the shoulders join it;
         // every other corner is round. Each side's roundness runs from 0 (square) to 1
-        // (round), easing between the two as the notch is picked up and sticks again.
+        // (round), easing between the two as the notch is picked up or floats off, and
+        // sticks again.
         property <length> corner: min(min(self.width, self.height) / 2, 22px);
-        property <float> round-top: !root.floating && root.edge == NotchEdge.top ? 0 : 1;
-        property <float> round-bottom: !root.floating && root.edge == NotchEdge.bottom ? 0 : 1;
-        property <float> round-left: !root.floating && root.edge == NotchEdge.left ? 0 : 1;
-        property <float> round-right: !root.floating && root.edge == NotchEdge.right ? 0 : 1;
+        property <float> round-top: !root.loose && root.edge == NotchEdge.top ? 0 : 1;
+        property <float> round-bottom: !root.loose && root.edge == NotchEdge.bottom ? 0 : 1;
+        property <float> round-left: !root.loose && root.edge == NotchEdge.left ? 0 : 1;
+        property <float> round-right: !root.loose && root.edge == NotchEdge.right ? 0 : 1;
         animate round-top, round-bottom, round-left, round-right {
             duration: Theme.morph-out;
             easing: spring(0);
@@ -2316,7 +2334,7 @@ export component Notch inherits Window {
             radius-bottom-right: pill.border-bottom-right-radius;
             stroke: 1px;
             fill: Theme.outline;
-            open-edge: !root.floating;
+            open-edge: !root.loose;
             edge: root.edge;
         }
         if root.request-pulsing: PillOutline {

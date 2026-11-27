@@ -79,10 +79,11 @@ the detail panel in the running instance.
 
 The notch flows out of its screen edge in concave curves. It shows the selected
 provider's logo inside a ring with the share of its limit, then CPU and GPU. The ring
-is green, turns amber at 80% and red at 95%. While Claude Code is working, a small
-bubble splits off beside the notch, like a drop pulling free, with Claude's turning
-mark and how long it has worked, such as "12m", with "×2" when two sessions are. It
-merges back when the panel opens or a request arrives.
+is green, turns amber at 80% and red at 95%. While Claude Code is working, the notch
+peels off its edge and floats just clear of it as an island, and a small bubble splits
+off beside it, like a drop pulling free, with Claude's turning mark and how long it
+has worked, such as "12m", with "×2" when two sessions are. Both dock again when the
+panel opens or a request arrives.
 
 Every change of shape rides a spring that keeps its speed when interrupted, so a
 pointer that leaves mid-morph turns the notch around smoothly. The pill leans toward a

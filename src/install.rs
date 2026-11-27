@@ -3,8 +3,8 @@
 
 use std::env;
 use std::ffi::OsStr;
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -129,11 +129,42 @@ fn back_up(path: &Path, text: &str) -> anyhow::Result<PathBuf> {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or_default();
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".notchling-backup-{stamp}"));
-    let backup = path.with_file_name(name);
-    fs::write(&backup, text).with_context(|| format!("writing backup {}", backup.display()))?;
-    Ok(backup)
+    let original_name = path.file_name().unwrap_or_default();
+    let mut suffix = 0u64;
+    loop {
+        let mut name = original_name.to_os_string();
+        if suffix == 0 {
+            name.push(format!(".notchling-backup-{stamp}"));
+        } else {
+            name.push(format!(".notchling-backup-{stamp}-{suffix}"));
+        }
+        let backup = path.with_file_name(name);
+        let mut file = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&backup)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                suffix = suffix
+                    .checked_add(1)
+                    .context("too many backup files with the same timestamp")?;
+                continue;
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("creating backup {}", backup.display()));
+            }
+        };
+        if let Err(error) = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+        {
+            drop(file);
+            let _ = fs::remove_file(&backup);
+            return Err(error).with_context(|| format!("writing backup {}", backup.display()));
+        }
+        return Ok(backup);
+    }
 }
 
 /// The shell command Claude Code runs: the quoted exe path with forward slashes, which

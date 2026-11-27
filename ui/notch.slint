@@ -1097,13 +1097,17 @@ export component Notch inherits Window {
     private property <length> spring-room: Theme.reduce-motion ? 0
         : (self.has-request && self.animate-agent ? 16px
             : self.expanded || self.alert-active ? 8px : 0) * Theme.text-scale;
+    // ponytail: a floating notch's region keeps the strip between it and the edge, so
+    // clicks there stay on the notch; cut it out of the region if that ever matters.
     out property <length> shape-width: min(self.fixed-width,
-        self.target-width + (self.vertical ? 0 : 2 * self.target-shoulder-reach) + self.spring-room);
+        self.target-width + (self.vertical ? self.target-drift : 2 * self.target-shoulder-reach)
+            + self.spring-room);
     out property <length> shape-height: min(self.fixed-height,
-        self.target-height + (self.vertical ? 2 * self.target-shoulder-reach : 0) + self.spring-room);
+        self.target-height + (self.vertical ? 2 * self.target-shoulder-reach : self.target-drift)
+            + self.spring-room);
     // The size the shape has right now, partway through a morph.
-    out property <length> drawn-width: pill.width + (self.vertical ? 0 : 2 * self.shoulder-reach);
-    out property <length> drawn-height: pill.height + (self.vertical ? 2 * self.shoulder-reach : 0);
+    out property <length> drawn-width: pill.width + (self.vertical ? self.drift : 2 * self.shoulder-reach);
+    out property <length> drawn-height: pill.height + (self.vertical ? 2 * self.shoulder-reach : self.drift);
     callback shape-changed();
     changed shape-width => {
         self.shape-changed();
@@ -1122,6 +1126,23 @@ export component Notch inherits Window {
     in property <NotchEdge> edge;
     // While it is dragged, the notch is a free pill with every corner round.
     in property <bool> floating;
+    // While Claude works, the idle notch with its ears peels off its edge and floats
+    // `drift` clear of it as an island: shoulders folded, every corner round. It stays
+    // adrift through a request's beat and docks again as a card, an alert or the panel
+    // grows, or when it tucks.
+    private property <bool> adrift: self.working && !self.expanded
+        && (!self.has-request || self.request-pulsing) && !self.alert-active && !self.tucked
+        && !self.floating;
+    private property <bool> loose: self.floating || self.adrift;
+    private property <length> drift-gap: 8px * Theme.text-scale;
+    private property <length> target-drift: self.adrift ? self.drift-gap : 0;
+    private property <length> drift: self.target-drift;
+    animate drift {
+        duration: Theme.morph;
+        // Off the edge once the shoulders have mostly folded; back to it at once.
+        delay: root.adrift && !Theme.reduce-motion ? 120ms : 0ms;
+        easing: spring(0.2);
+    }
     // On a side edge, the idle notch tucks into a thin sliver until the pointer reaches it.
     in property <bool> tuck;
     // Whether the notch animates while an agent works and when a request arrives.
@@ -1227,7 +1248,7 @@ export component Notch inherits Window {
 
     // While Claude works the idle notch grows ears, as an iPhone's island does for a live
     // activity: Claude's turning mark on the leading end and how long it has worked on the
-    // trailing one, each riding its end of the pill as it widens. The mark also shows for
+    // trailing one, each uncovered as the pill widens. The mark also shows for
     // the beat before a request card. When the ring already holds Claude's mark, that
     // mark turns instead and there is no leading ear.
     private property <bool> ears-shown: (self.working || self.request-pulsing) && !self.tucked;
@@ -1319,8 +1340,8 @@ export component Notch inherits Window {
     // along it.
     out property <length> shoulder: self.shoulder-radius * (1 - self.edge-round);
     out property <length> shoulder-reach: self.shoulder-reach-max * (1 - self.edge-round);
-    out property <length> target-shoulder: self.floating ? 0 : self.shoulder-radius;
-    out property <length> target-shoulder-reach: self.floating ? 0 : self.shoulder-reach-max;
+    out property <length> target-shoulder: self.loose ? 0 : self.shoulder-radius;
+    out property <length> target-shoulder-reach: self.loose ? 0 : self.shoulder-reach-max;
     // Each shoulder tucks this far under the body, so no seam shows between them.
     private property <length> shoulder-overlap: 1px;
 
@@ -1371,11 +1392,11 @@ export component Notch inherits Window {
     pill := Rectangle {
         // Against the window side that faces the screen edge, centered the other way, so
         // the notch always grows away from the edge.
-        x: root.edge == NotchEdge.left ? 0
-            : root.edge == NotchEdge.right ? parent.width - self.width
+        x: root.edge == NotchEdge.left ? root.drift
+            : root.edge == NotchEdge.right ? parent.width - self.width - root.drift
             : (parent.width - self.width) / 2;
-        y: root.edge == NotchEdge.top ? 0
-            : root.edge == NotchEdge.bottom ? parent.height - self.height
+        y: root.edge == NotchEdge.top ? root.drift
+            : root.edge == NotchEdge.bottom ? parent.height - self.height - root.drift
             : (parent.height - self.height) / 2;
         width: root.drawn-core-width + root.drawn-lead-room + root.drawn-trail-room + root.peek-u;
         height: root.drawn-idle-height + root.peek-v;
@@ -1386,12 +1407,13 @@ export component Notch inherits Window {
         }
         // The side against the screen edge stays square, where the shoulders join it;
         // every other corner is round. Each side's roundness runs from 0 (square) to 1
-        // (round), easing between the two as the notch is picked up and sticks again.
+        // (round), easing between the two as the notch is picked up or floats off, and
+        // sticks again.
         property <length> corner: min(min(self.width, self.height) / 2, 22px);
-        property <float> round-top: !root.floating && root.edge == NotchEdge.top ? 0 : 1;
-        property <float> round-bottom: !root.floating && root.edge == NotchEdge.bottom ? 0 : 1;
-        property <float> round-left: !root.floating && root.edge == NotchEdge.left ? 0 : 1;
-        property <float> round-right: !root.floating && root.edge == NotchEdge.right ? 0 : 1;
+        property <float> round-top: !root.loose && root.edge == NotchEdge.top ? 0 : 1;
+        property <float> round-bottom: !root.loose && root.edge == NotchEdge.bottom ? 0 : 1;
+        property <float> round-left: !root.loose && root.edge == NotchEdge.left ? 0 : 1;
+        property <float> round-right: !root.loose && root.edge == NotchEdge.right ? 0 : 1;
         animate round-top, round-bottom, round-left, round-right {
             duration: Theme.morph-out;
             easing: spring(0);
@@ -1494,9 +1516,10 @@ export component Notch inherits Window {
                         }
                     }
                 }
-                // The ears ride the pill's ends, so they slide out as it widens.
+                // The ears sit just outside the readings, so the widening pill uncovers
+                // them instead of sliding them over the readings.
                 lead-ear := HorizontalLayout {
-                    x: root.ear-inset;
+                    x: idle-wide.x - root.ear-gap - self.width;
                     width: self.preferred-width;
                     opacity: root.lead-shown ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
@@ -1510,7 +1533,7 @@ export component Notch inherits Window {
                     }
                 }
                 trail-ear := HorizontalLayout {
-                    x: parent.width - self.width - root.ear-inset;
+                    x: idle-wide.x + idle-wide.width + root.ear-gap;
                     width: self.preferred-width;
                     spacing: 4px;
                     opacity: root.ears-shown && root.working ? 1 : 0;
@@ -2146,7 +2169,7 @@ export component Notch inherits Window {
             radius-bottom-right: pill.border-bottom-right-radius;
             stroke: 1px;
             fill: Theme.outline;
-            open-edge: !root.floating;
+            open-edge: !root.loose;
             edge: root.edge;
         }
         states [

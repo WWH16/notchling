@@ -80,9 +80,10 @@ the detail panel in the running instance.
 The notch flows out of its screen edge in long, soft curves. It shows the selected
 provider's logo inside a ring with the share of its limit, then CPU and GPU. The ring
 is green, turns amber at 80% and red at 95%. While Claude Code is working, the notch
-grows ears, like an iPhone's island for a live activity: Claude's mark turns, its rays
-rippling, and how long it has worked, such as "12m", with "×2" when two sessions are,
-rides the far end. When the ring shows another provider, Claude's mark gets the
+peels off its edge and floats just clear of it as an island, and grows ears, like an
+iPhone's island for a live activity: Claude's mark turns, its rays rippling, and how
+long it has worked, such as "12m", with "×2" when two sessions are, sits at the far
+end. It docks again when the panel opens or a request or alert arrives. When the ring shows another provider, Claude's mark gets the
 leading ear instead. Before a request card opens, the mark bursts once.
 
 Every change of shape rides a spring that keeps its speed when interrupted, so a

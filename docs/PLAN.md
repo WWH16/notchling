@@ -528,6 +528,12 @@ Suggested UI polish:
   request pulse and its outline are gone; the mark bursts for the beat before a card.
   The bubble, its neck and the floating island are removed. Checked live on the left
   edge. Commit `feat: wide ears and soft shoulders for the notch`.
+- [x] **11.14** The detach returns on top of the ears: while Claude works the idle
+  notch folds its shoulders, rounds its edge corners and floats 8 px off the edge as a
+  full capsule, staying adrift through a request's beat and docking as a card, alert
+  or panel grows. The ears sit just outside the readings, so the widening pill
+  uncovers them instead of sliding them over the readings. Checked live on the left
+  edge. Commit `feat: float the notch with its ears while Claude works`.
 
 ## Deviations from SPEC.md
 

@@ -555,6 +555,14 @@ Suggested UI polish:
   `--install-hooks` step after a wait change is gone. Built on `hooks_point_here` and
   `install_hooks`; not yet seen on screen. Commit `feat: install and repair hooks from
   settings`.
+- [x] **11.19** A session that has not started no longer reads as 0%. After a break
+  Claude reports the session at 0% with no reset time until the next message opens a
+  window, which looked like a lost connection. A limit with nothing used and no reset
+  time now reads "Ready" on the pill and rings, and "Not started", "100% left" and
+  "Starts with your next message" in the panel. Failed reads still show "-". Found by
+  reading the live endpoint (session 92%, parsed correctly) and ruling out the two
+  logins, which are one account. Commit `fix: say ready when a usage window has not
+  started`.
 
 ## Deviations from SPEC.md
 

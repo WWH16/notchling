@@ -79,7 +79,9 @@ the detail panel in the running instance.
 
 The notch flows out of its screen edge in long, soft curves. It shows the selected
 provider's logo inside a ring with the share of its limit, then CPU and GPU. The ring
-is green, turns amber at 80% and red at 95%. While Claude Code is working, the notch
+is green, turns amber at 80% and red at 95%. After a break, until your next message
+opens a new 5-hour window, Claude reports the session at 0%; the notch says "Ready"
+and the panel "Not started" instead. While Claude Code is working, the notch
 peels off its edge and floats just clear of it as an island, and grows ears, like an
 iPhone's island for a live activity: Claude's mark turns, its rays rippling, and how
 long it has worked, such as "12m", with "×2" when two sessions are, sits at the far

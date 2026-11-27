@@ -151,6 +151,13 @@ pub fn compact(count: u64) -> String {
     }
 }
 
+/// Whether a limit's window has not opened yet: nothing used and no reset time. Claude
+/// reports its session this way after a break, until the next message starts one.
+#[must_use]
+pub fn not_started(used: Option<f32>, resets_at: Option<DateTime<Utc>>) -> bool {
+    used.is_some_and(|used| used.abs() < f32::EPSILON) && resets_at.is_none()
+}
+
 /// "Resets at 2:20 PM" today, "Resets Thu 7:00 AM" within the coming week, "Resets
 /// Nov 14" after that, in the time zone of `at`.
 #[must_use]

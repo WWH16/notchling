@@ -1047,9 +1047,18 @@ fn reset_text(at: Option<DateTime<Utc>>) -> Option<String> {
     Some(format!("resets {}", usage::reset_time(at, &Local::now())))
 }
 
-/// "85%", or "-" when the share is unknown.
-fn percent_text(used: Option<f32>) -> String {
-    used.map_or_else(|| "-".to_owned(), |used| format!("{:.0}%", used * 100.0))
+/// What the pill and a provider's ring say: "85%", "Ready" when the limit's window has
+/// not opened, so 0% does not pass for a failed read, or "-" when the share is unknown.
+fn short_text(usage: Option<&Usage>) -> String {
+    let Some(usage) = usage else {
+        return "-".to_owned();
+    };
+    if usage::not_started(usage.used, usage.resets_at) {
+        return "Ready".to_owned();
+    }
+    usage
+        .used
+        .map_or_else(|| "-".to_owned(), |used| format!("{:.0}%", used * 100.0))
 }
 
 /// Each tracked provider's ring for the hover panel, in their tracked order.
@@ -1058,12 +1067,12 @@ fn provider_rings(usages: &Usages) -> Vec<ui::ProviderRing> {
         .tracked
         .iter()
         .map(|&provider| {
-            let used = usages.latest.get(&provider).and_then(|usage| usage.used);
+            let latest = usages.latest.get(&provider);
             ui::ProviderRing {
                 provider: provider.into(),
                 name: provider.name().into(),
-                fraction: used.unwrap_or(-1.0),
-                short: percent_text(used).into(),
+                fraction: latest.and_then(|usage| usage.used).unwrap_or(-1.0),
+                short: short_text(latest).into(),
                 selected: usages.shown == Some(provider),
             }
         })
@@ -1108,15 +1117,25 @@ fn limit_lines(
     now: &DateTime<Local>,
 ) -> Vec<ui::LimitLine> {
     let view = |limit: &usage::Limit| {
-        let (used_text, left_text) = limit_texts(limit.used, no_data);
-        ui::LimitView {
-            name: limit.name.as_str().into(),
-            used: limit.used,
-            reset: limit
+        // A window not opened yet has its whole allowance and no reset to count down to.
+        let not_started = !no_data && usage::not_started(Some(limit.used), limit.resets_at);
+        let (used_text, left_text) = if not_started {
+            ("Not started".to_owned(), "100% left".to_owned())
+        } else {
+            limit_texts(limit.used, no_data)
+        };
+        let reset = if not_started {
+            "Starts with your next message".to_owned()
+        } else {
+            limit
                 .resets_at
                 .map(|at| usage::reset_label(at.with_timezone(&Local), now))
                 .unwrap_or_default()
-                .into(),
+        };
+        ui::LimitView {
+            name: limit.name.as_str().into(),
+            used: limit.used,
+            reset: reset.into(),
             used_text: used_text.into(),
             left_text: left_text.into(),
         }
@@ -1193,7 +1212,7 @@ fn show_usage(
         return;
     };
     notch.set_usage_fraction(usage.used.unwrap_or(-1.0));
-    notch.set_usage_short(percent_text(usage.used).into());
+    notch.set_usage_short(short_text(Some(usage)).into());
     let via = usage.via.map(|via| format!("via {via}"));
     notch.set_usage_via(via.unwrap_or_default().into());
 
@@ -1894,6 +1913,33 @@ mod tests {
             (String::new(), "No data".to_owned())
         );
         assert_eq!(panel_limits(Provider::Gemini, None)[0].name, "Today");
+    }
+
+    #[test]
+    fn a_window_that_has_not_opened_reads_as_not_started_not_zero() {
+        // After a break, Claude reports the session at 0% with no reset time until the
+        // next message opens a new window.
+        let idle = Usage {
+            used: Some(0.0),
+            resets_at: None,
+            limits: vec![limit(None, "Current session", 0.0)],
+            ..Usage::default()
+        };
+        assert_eq!(short_text(Some(&idle)), "Ready");
+        let now = Local::now();
+        let lines = limit_lines(&idle.limits, 1, false, &now);
+        assert_eq!(lines[0].left.used_text, "Not started");
+        assert_eq!(lines[0].left.left_text, "100% left");
+        assert_eq!(lines[0].left.reset, "Starts with your next message");
+
+        // An open window at 0%, and an unknown share, read as before.
+        let open = Usage {
+            resets_at: Some(Utc::now() + chrono::TimeDelta::hours(3)),
+            ..idle.clone()
+        };
+        assert_eq!(short_text(Some(&open)), "0%");
+        assert_eq!(short_text(None), "-");
+        assert_eq!(short_text(Some(&Usage { used: None, ..idle })), "-");
     }
 
     #[test]

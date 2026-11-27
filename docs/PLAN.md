@@ -549,6 +549,12 @@ Suggested UI polish:
   current user's `Run` key, or removes it. The registry is the only record, so the box
   shows what Windows will do; a value left by a moved copy reads as off. Checked with a
   live round trip on the Run key. Commit `feat: start notchling with Windows`.
+- [x] **11.18** Hooks from Settings: the Claude Code requests section says whether
+  Claude Code's hooks run this notchling, with an Install or Reinstall button, and
+  saving a new permission wait rewrites our hooks with it, so the
+  `--install-hooks` step after a wait change is gone. Built on `hooks_point_here` and
+  `install_hooks`; not yet seen on screen. Commit `feat: install and repair hooks from
+  settings`.
 
 ## Deviations from SPEC.md
 

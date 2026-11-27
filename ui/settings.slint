@@ -78,6 +78,10 @@ export component Settings inherits Window {
     in property <string> error;
     callback save();
     callback cancel();
+    // Whether Claude Code's hooks run this notchling, and the line saying so.
+    in property <bool> hooks-ok;
+    in property <string> hooks-status;
+    callback install-hooks();
 
     private property <color> divider: Palette.foreground.transparentize(82%);
 
@@ -258,7 +262,26 @@ export component Settings inherits Window {
                             value <=> root.permission-wait;
                         }
                         Hint {
-                            text: "Run notchling --install-hooks again to apply wait-time changes in Claude Code.";
+                            text: "Saving a new wait time updates the hooks, so Claude Code uses it.";
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            text: root.hooks-status;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            color: root.hooks-ok
+                                ? (root.light ? #248a3d : #30d158)
+                                : (root.light ? #c93400 : #ff9f0a);
+                        }
+                        Button {
+                            text: root.hooks-ok ? "Reinstall hooks" : "Install hooks";
+                            clicked => {
+                                root.install-hooks();
+                            }
                         }
                     }
 

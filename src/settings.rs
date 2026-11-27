@@ -7,6 +7,7 @@ use windows::Win32::Foundation::RECT;
 
 use crate::autostart;
 use crate::config::Config;
+use crate::install;
 use crate::ui::{ConnectionInfo, Settings};
 use crate::usage::Provider;
 use crate::window;
@@ -62,7 +63,20 @@ pub fn open(
     settings.set_track_gemini(config.tracks(Provider::Gemini));
     settings.set_light(window::light_theme());
     set_connections(&settings, connections);
+    show_hooks(&settings);
     settings.set_error(SharedString::new());
+
+    let weak = settings.as_weak();
+    settings.on_install_hooks(move || {
+        let Some(settings) = weak.upgrade() else {
+            return;
+        };
+        match install::install_hooks() {
+            Ok(_) => settings.set_error(SharedString::new()),
+            Err(err) => settings.set_error(format!("Hooks not installed: {err:#}").into()),
+        }
+        show_hooks(&settings);
+    });
 
     let weak = settings.as_weak();
     settings.on_cancel(move || {
@@ -72,6 +86,7 @@ pub fn open(
         }
     });
 
+    let previous_wait = config.hook_timeout();
     let weak = settings.as_weak();
     settings.on_save(move || {
         let Some(settings) = weak.upgrade() else {
@@ -130,8 +145,20 @@ pub fn open(
         });
         match updated {
             Ok(config) => {
-                let _ = settings.hide();
                 saved(&config);
+                // The hooks carry the wait time, so ours are rewritten with the new one.
+                if config.hook_timeout() != previous_wait
+                    && install::hooks_point_here().unwrap_or(false)
+                    && let Err(err) = install::install_hooks()
+                {
+                    settings.set_error(
+                        format!("Saved, but the hooks still have the old wait time: {err:#}")
+                            .into(),
+                    );
+                    show_hooks(&settings);
+                    return;
+                }
+                let _ = settings.hide();
             }
             Err(err) => settings.set_error(format!("Not saved: {err:#}").into()),
         }
@@ -167,6 +194,21 @@ fn center_in(settings: &Settings, area: RECT) {
         area.left + offset(span_x, size.width),
         area.top + offset(span_y, size.height),
     ));
+}
+
+/// Shows whether Claude Code's hooks run this notchling.
+fn show_hooks(settings: &Settings) {
+    let (ok, status) = match install::hooks_point_here() {
+        Ok(true) => (true, "Claude Code sends its requests to this notchling.".to_owned()),
+        Ok(false) => (
+            false,
+            "Claude Code's hooks are missing or point to another copy, so requests stay in Claude Code."
+                .to_owned(),
+        ),
+        Err(err) => (false, format!("Claude Code's settings could not be read: {err:#}")),
+    };
+    settings.set_hooks_ok(ok);
+    settings.set_hooks_status(status.into());
 }
 
 /// Updates the health rows while Settings is open; a closed window needs no redraw.

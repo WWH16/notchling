@@ -129,7 +129,9 @@ Settings. That adds the running exe to your user's `Run` key; untick it to remov
 
 Permission requests and task alerts come from Claude Code hooks. When they are missing,
 or name another copy of the exe, notchling asks at start whether to add them; answer
-No and it stops asking. To add them yourself:
+No and it stops asking. Settings shows whether they run this copy, with a button to
+install or reinstall them, and saving a new permission wait updates them. Or add them
+yourself:
 
 ```powershell
 notchling.exe --install-hooks

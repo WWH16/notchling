@@ -59,8 +59,6 @@ export global Theme {
     out property <duration> fade: 180ms;
     out property <duration> morph: self.reduce-motion ? 0ms : 440ms;
     out property <duration> morph-out: self.reduce-motion ? 0ms : 340ms;
-    // The working session's bubble splitting off the notch and merging back.
-    out property <duration> drop: self.reduce-motion ? 0ms : 620ms;
     // How far content slides out of the screen edge as it fades in.
     out property <length> rise: self.reduce-motion ? 0px : 6px * self.text-scale;
     // A ring or a bar easing to a new reading.
@@ -226,6 +224,102 @@ component Ring inherits Rectangle {
     }
 }
 
+// One flared, rounded-tip petal of Claude's starburst in a 100x100 viewbox, radiating
+// from the hub at `angle` with fixed length and thickness.
+component ClaudeRay inherits Path {
+    in property <angle> angle;
+    in property <float> reach: 46.5;
+    in property <float> tip-width: 2.6;
+    in property <color> ray-fill: Theme.claude;
+    private property <float> dx: cos(self.angle);
+    private property <float> dy: sin(self.angle);
+    private property <float> px: self.dy;
+    private property <float> py: -self.dx;
+    private property <float> root-dist: 6.0;
+    private property <float> root-width: 1.5;
+
+    width: 100%;
+    height: 100%;
+    viewbox-width: 100;
+    viewbox-height: 100;
+    fill: self.ray-fill;
+
+    MoveTo {
+        x: 50 + root.root-dist * root.dx + root.root-width * root.px;
+        y: 50 + root.root-dist * root.dy + root.root-width * root.py;
+    }
+    LineTo {
+        x: 50 + root.reach * root.dx + root.tip-width * root.px;
+        y: 50 + root.reach * root.dy + root.tip-width * root.py;
+    }
+    ArcTo {
+        x: 50 + root.reach * root.dx - root.tip-width * root.px;
+        y: 50 + root.reach * root.dy - root.tip-width * root.py;
+        radius-x: root.tip-width;
+        radius-y: root.tip-width;
+        large-arc: false;
+        sweep: true;
+    }
+    LineTo {
+        x: 50 + root.root-dist * root.dx - root.root-width * root.px;
+        y: 50 + root.root-dist * root.dy - root.root-width * root.py;
+    }
+    Close { }
+}
+
+// The working agent's mark: Claude's 12 starburst rays, turning slowly while a wave of
+// length runs round them. `burst` from 0 to 1 sends every ray out to full length, for
+// the beat before a request card opens.
+component WorkingLogo inherits Rectangle {
+    in property <bool> animate-rays: true;
+    in property <float> burst;
+    in property <length> mark-size: 14px * Theme.text-scale;
+    // Driven only while `animate-rays` is on, so a still logo redraws once.
+    private property <duration> clock: self.animate-rays ? animation-tick() : 0ms;
+    private property <angle> turn: mod(self.clock, 9s) / 9s * 360deg;
+    private property <angle> wave: mod(self.clock, 1400ms) / 1400ms * 360deg;
+    private property <[angle]> base-angles: [
+        15deg, 45deg, 75deg, 105deg, 135deg, 165deg,
+        195deg, 225deg, 255deg, 285deg, 315deg, 345deg,
+    ];
+    width: self.mark-size;
+    min-height: self.mark-size;
+
+    if !root.animate-rays: Logo {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        height: self.size;
+        provider: Provider.claude;
+        fill: Theme.claude;
+        size: root.mark-size;
+    }
+
+    if root.animate-rays: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.mark-size;
+        height: root.mark-size;
+
+        Rectangle {
+            private property <length> hub: root.mark-size * 0.25;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: self.hub;
+            height: self.hub;
+            border-radius: self.width / 2;
+            background: Theme.claude;
+        }
+
+        for base-angle[i] in root.base-angles: ClaudeRay {
+            // Each ray a twelfth of a turn behind the last, so the wave travels round.
+            private property <float> level: (0.5 + 0.5 * sin(root.wave - i * 30deg))
+                * (1 - root.burst) + root.burst;
+            angle: base-angle + root.turn;
+            reach: 30 + 16.5 * self.level;
+        }
+    }
+}
+
 // The notch's signature: the provider's mark inside the ring of its main limit, centred
 // in whatever height a layout gives it.
 component MarkRing inherits Rectangle {
@@ -238,6 +332,10 @@ component MarkRing inherits Rectangle {
     // From 0 to 1 during a usage-alert pulse; 0 when still.
     in property <float> pulse;
     in property <color> pulse-color: self.level;
+    // While Claude works, Claude's mark in the ring turns; `burst` as in `WorkingLogo`.
+    in property <bool> working;
+    in property <bool> animate-rays: true;
+    in property <float> burst;
     width: self.size;
     min-height: self.size;
 
@@ -260,13 +358,21 @@ component MarkRing inherits Rectangle {
         fill: root.pulse > 0.01 ? root.pulse-color : root.level;
         thickness: 2px + 0.8px * sin(root.pulse * 180deg);
     }
-    Logo {
+    if !(root.working && root.provider == Provider.claude): Logo {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         height: self.size;
         size: root.size * 0.55;
         provider: root.provider;
         fill: root.mark;
+    }
+    if root.working && root.provider == Provider.claude: WorkingLogo {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        height: root.size;
+        mark-size: root.size * 0.55;
+        animate-rays: root.animate-rays;
+        burst: root.burst;
     }
 }
 
@@ -307,22 +413,6 @@ component Stat inherits VerticalLayout {
     }
     Bar {
         fraction: root.fraction;
-    }
-}
-
-// A label over its value, for the upright notch on a side edge.
-component StackedPair inherits VerticalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: 1px;
-
-    Label {
-        text: root.label;
-        horizontal-alignment: center;
-    }
-    Value {
-        text: root.value;
-        horizontal-alignment: center;
     }
 }
 
@@ -425,39 +515,49 @@ component ProviderName inherits HorizontalLayout {
     }
 }
 
-// A concave fillet joining the notch to its screen edge: a square with a quarter circle
-// cut away. The circle's centre sits at the corner `cx`, `cy` (0 or 1: left or right, top
-// or bottom), the corner away from both the edge and the notch.
+// A concave flare joining the notch to its screen edge: one cubic curve from the edge,
+// where it leaves at a shallow angle, into the body's side, which it meets upright. It
+// fills a box longer along the edge than out from it, so the join reads as poured, not
+// stamped. `cx`, `cy` (0 or 1: left or right, top or bottom) name the box's empty
+// corner, the one away from both the edge and the notch.
 component Shoulder inherits Path {
     in property <int> cx;
     in property <int> cy;
     in property <color> surface: Theme.surface;
+    // How far each control point runs toward the full corner; 0.55 would trace a circle.
+    private property <float> pull: 0.64;
+    private property <float> w: self.width / 1px;
+    private property <float> h: self.height / 1px;
     fill: self.surface;
     animate fill {
         duration: Theme.morph-out;
         easing: ease-out;
     }
-    viewbox-width: 100;
-    viewbox-height: 100;
+    viewbox-width: self.w;
+    viewbox-height: self.h;
 
+    // On the edge, away from the body.
     MoveTo {
-        x: root.cx * 100;
-        y: (1 - root.cy) * 100;
+        x: root.cx * root.w;
+        y: (1 - root.cy) * root.h;
     }
+    // The full corner, where the edge meets the body.
     LineTo {
-        x: (1 - root.cx) * 100;
-        y: (1 - root.cy) * 100;
+        x: (1 - root.cx) * root.w;
+        y: (1 - root.cy) * root.h;
     }
+    // On the body's side, away from the edge.
     LineTo {
-        x: (1 - root.cx) * 100;
-        y: root.cy * 100;
+        x: (1 - root.cx) * root.w;
+        y: root.cy * root.h;
     }
-    ArcTo {
-        x: root.cx * 100;
-        y: (1 - root.cy) * 100;
-        radius-x: 100;
-        radius-y: 100;
-        sweep: root.cx == root.cy;
+    CubicTo {
+        x: root.cx * root.w;
+        y: (1 - root.cy) * root.h;
+        control-1-x: (1 - root.cx) * root.w;
+        control-1-y: (root.cy + root.pull * (1 - 2 * root.cy)) * root.h;
+        control-2-x: (root.cx + root.pull * (1 - 2 * root.cx)) * root.w;
+        control-2-y: (1 - root.cy) * root.h;
     }
     Close { }
 }
@@ -489,209 +589,6 @@ component PillOutline inherits Rectangle {
     border-top-right-radius: self.radius-top-right;
     border-bottom-left-radius: self.radius-bottom-left;
     border-bottom-right-radius: self.radius-bottom-right;
-}
-
-// One flared, rounded-tip petal of Claude's starburst in a 100x100 viewbox, radiating
-// from the hub at `angle` with fixed length and thickness.
-component ClaudeRay inherits Path {
-    in property <angle> angle;
-    in property <float> reach: 46.5;
-    in property <float> tip-width: 2.6;
-    in property <color> ray-fill: Theme.claude;
-    private property <float> dx: cos(self.angle);
-    private property <float> dy: sin(self.angle);
-    private property <float> px: self.dy;
-    private property <float> py: -self.dx;
-    private property <float> root-dist: 6.0;
-    private property <float> root-width: 1.5;
-
-    width: 100%;
-    height: 100%;
-    viewbox-width: 100;
-    viewbox-height: 100;
-    fill: self.ray-fill;
-
-    MoveTo {
-        x: 50 + root.root-dist * root.dx + root.root-width * root.px;
-        y: 50 + root.root-dist * root.dy + root.root-width * root.py;
-    }
-    LineTo {
-        x: 50 + root.reach * root.dx + root.tip-width * root.px;
-        y: 50 + root.reach * root.dy + root.tip-width * root.py;
-    }
-    ArcTo {
-        x: 50 + root.reach * root.dx - root.tip-width * root.px;
-        y: 50 + root.reach * root.dy - root.tip-width * root.py;
-        radius-x: root.tip-width;
-        radius-y: root.tip-width;
-        large-arc: false;
-        sweep: true;
-    }
-    LineTo {
-        x: 50 + root.root-dist * root.dx - root.root-width * root.px;
-        y: 50 + root.root-dist * root.dy - root.root-width * root.py;
-    }
-    Close { }
-}
-
-// The working agent's mark: Claude's 12 starburst lines kept well-spaced at constant
-// count and length, with minimal continuous angular drift while active.
-component WorkingLogo inherits Rectangle {
-    in property <bool> animate-rays: true;
-    private property <length> mark-size: 14px * Theme.text-scale;
-    // Driven only while `animate-rays` is on, so a still logo redraws once.
-    private property <angle> phase: self.animate-rays
-        ? mod(animation-tick(), 3.6s) / 3.6s * 360deg : 0deg;
-    // 12 well-separated base angles (~30deg apart) so adjacent lines never crowd each other.
-    private property <[angle]> base-angles: [
-        15deg, 45deg, 75deg, 105deg, 135deg, 165deg,
-        195deg, 225deg, 255deg, 285deg, 315deg, 345deg,
-    ];
-    width: self.mark-size;
-    min-height: self.mark-size;
-
-    if !root.animate-rays: Logo {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        height: self.size;
-        provider: Provider.claude;
-        fill: Theme.claude;
-        size: root.mark-size;
-    }
-
-    if root.animate-rays: Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: root.mark-size;
-        height: root.mark-size;
-
-        Rectangle {
-            private property <length> hub: root.mark-size * 0.25;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: self.hub;
-            height: self.hub;
-            border-radius: self.width / 2;
-            background: Theme.claude;
-        }
-
-        for base-angle[i] in root.base-angles: ClaudeRay {
-            // Smooth neighbor phase step (60deg/30deg instead of opposing phases) so
-            // adjacent lines never pinch toward each other; minimum separation stays ≥27deg.
-            private property <float> w1: sin(root.phase + i * 60deg);
-            private property <float> w2: cos(root.phase * 2 + i * 30deg);
-            angle: base-angle + 2.5deg * self.w1 + 1.0deg * self.w2;
-        }
-    }
-}
-
-// The working session, split off the notch as a small capsule of its own: Claude's
-// turning mark and how long it has worked. Upright on a side edge, so it stays narrower
-// than the notch above it.
-component SessionBubble inherits Rectangle {
-    in property <string> time;
-    in property <int> sessions;
-    in property <bool> upright;
-    in property <bool> animate-rays;
-    out property <bool> hovered: touch.has-hover;
-    callback clicked();
-    private property <length> side: 26px * Theme.text-scale;
-    width: max(self.side, self.upright ? column.preferred-width : row.preferred-width);
-    height: self.upright ? max(self.width, column.preferred-height) : self.side;
-    border-radius: min(self.width, self.height) / 2;
-
-    row := HorizontalLayout {
-        visible: !root.upright;
-        alignment: center;
-        padding-left: 7px;
-        padding-right: 9px;
-        spacing: 5px;
-        WorkingLogo {
-            animate-rays: root.animate-rays;
-        }
-        Value {
-            text: root.time;
-            font-size: Theme.size-label;
-        }
-        if root.sessions > 1: Label {
-            text: "×\{root.sessions}";
-        }
-    }
-    column := VerticalLayout {
-        visible: root.upright;
-        alignment: center;
-        padding: 6px;
-        spacing: 2px;
-        HorizontalLayout {
-            alignment: center;
-            WorkingLogo {
-                animate-rays: root.animate-rays;
-            }
-        }
-        Value {
-            text: root.time;
-            font-size: Theme.size-label;
-            horizontal-alignment: center;
-        }
-        if root.sessions > 1: Label {
-            text: "×\{root.sessions}";
-            horizontal-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-// The bridge between the notch and its bubble as they split or merge: a band whose two
-// sides curve in and pinch to a point as `waist` runs from 1 to 0, like a drop of ink
-// pulling free. Laid out along the edge: `span` runs along it, `thickness` across.
-component Neck inherits Path {
-    in property <bool> upright;
-    in property <length> span;
-    in property <length> thickness;
-    in property <float> waist;
-    private property <float> l: self.span / 1px;
-    private property <float> t: self.thickness / 1px;
-    // A quadratic curve's middle lies halfway between its ends' midpoint and its control
-    // point, so these controls leave each side's middle `waist` of half the band.
-    private property <float> in-near: self.t * (1 - self.waist);
-    private property <float> in-far: self.t * self.waist;
-    pure function px(u: float, v: float) -> float {
-        return self.upright ? v : u;
-    }
-    pure function py(u: float, v: float) -> float {
-        return self.upright ? u : v;
-    }
-    width: self.upright ? self.thickness : self.span;
-    height: self.upright ? self.span : self.thickness;
-    viewbox-width: self.width / 1px;
-    viewbox-height: self.height / 1px;
-
-    MoveTo {
-        x: root.px(0, 0);
-        y: root.py(0, 0);
-    }
-    QuadraticTo {
-        x: root.px(root.l, 0);
-        y: root.py(root.l, 0);
-        control-x: root.px(root.l / 2, root.in-near);
-        control-y: root.py(root.l / 2, root.in-near);
-    }
-    LineTo {
-        x: root.px(root.l, root.t);
-        y: root.py(root.l, root.t);
-    }
-    QuadraticTo {
-        x: root.px(0, root.t);
-        y: root.py(0, root.t);
-        control-x: root.px(root.l / 2, root.in-far);
-        control-y: root.py(root.l / 2, root.in-far);
-    }
-    Close { }
 }
 
 // One option of a question: its label over its description, the whole row a button.
@@ -1097,12 +994,13 @@ export component Notch inherits Window {
         self.reply-waited = 0;
     }
 
-    // Three quick pulses on the pill before it grows into a request card.
+    // A beat before the pill grows into a request card: the asking agent's mark shows in
+    // the notch's leading ear and Claude's bursts, its rays out to full length and back.
     private property <bool> request-pulsing;
-    private property <duration> pulse-duration: 360ms;
+    private property <duration> pulse-duration: 480ms;
     private property <duration> pulse-from;
-    private property <float> pulse-wave: self.request-pulsing
-        ? 0.5 - 0.5 * cos(clamp((animation-tick() - self.pulse-from) / self.pulse-duration, 0, 1) * 3 * 360deg)
+    private property <float> burst: self.request-pulsing
+        ? sin(clamp((animation-tick() - self.pulse-from) / self.pulse-duration, 0, 1) * 180deg)
         : 0;
     pulse-timer := Timer {
         interval: root.pulse-duration;
@@ -1199,15 +1097,13 @@ export component Notch inherits Window {
     private property <length> spring-room: Theme.reduce-motion ? 0
         : (self.has-request && self.animate-agent ? 16px
             : self.expanded || self.alert-active ? 8px : 0) * Theme.text-scale;
-    // ponytail: a floating notch's region keeps the strip between it and the edge, so
-    // clicks there stay on the notch; cut it out of the region if that ever matters.
     out property <length> shape-width: min(self.fixed-width,
-        self.target-width + (self.vertical ? self.target-drift : 2 * self.target-shoulder) + self.spring-room);
+        self.target-width + (self.vertical ? 0 : 2 * self.target-shoulder-reach) + self.spring-room);
     out property <length> shape-height: min(self.fixed-height,
-        self.target-height + (self.vertical ? 2 * self.target-shoulder : self.target-drift) + self.spring-room);
+        self.target-height + (self.vertical ? 2 * self.target-shoulder-reach : 0) + self.spring-room);
     // The size the shape has right now, partway through a morph.
-    out property <length> drawn-width: pill.width + (self.vertical ? self.drift : 2 * self.shoulder);
-    out property <length> drawn-height: pill.height + (self.vertical ? 2 * self.shoulder : self.drift);
+    out property <length> drawn-width: pill.width + (self.vertical ? 0 : 2 * self.shoulder-reach);
+    out property <length> drawn-height: pill.height + (self.vertical ? 2 * self.shoulder-reach : 0);
     callback shape-changed();
     changed shape-width => {
         self.shape-changed();
@@ -1226,20 +1122,6 @@ export component Notch inherits Window {
     in property <NotchEdge> edge;
     // While it is dragged, the notch is a free pill with every corner round.
     in property <bool> floating;
-    // While Claude works, the idle notch peels off its edge and floats `drift` away from
-    // it as a free island, shoulders folded and every corner round, with the session's
-    // bubble beside it. It docks again to open, take a card or tuck.
-    private property <bool> adrift: self.bubble-shown && !self.floating;
-    private property <bool> loose: self.floating || self.adrift;
-    private property <length> drift-gap: 8px * Theme.text-scale;
-    private property <length> target-drift: self.adrift ? self.drift-gap : 0;
-    private property <length> drift: self.target-drift;
-    animate drift {
-        duration: Theme.morph;
-        // Off the edge once the shoulders have mostly folded; back to it at once.
-        delay: root.adrift && !Theme.reduce-motion ? 120ms : 0ms;
-        easing: spring(0.2);
-    }
     // On a side edge, the idle notch tucks into a thin sliver until the pointer reaches it.
     in property <bool> tuck;
     // Whether the notch animates while an agent works and when a request arrives.
@@ -1278,8 +1160,7 @@ export component Notch inherits Window {
     }
     private property <bool> pinned;
     private property <bool> dismissed;
-    // The bubble counts as the notch, so pointing at it opens the panel it merges into.
-    private property <bool> hovered: hover.has-hover || bubble.hovered;
+    private property <bool> hovered: hover.has-hover;
     changed hovered => {
         if !self.hovered {
             self.dismissed = false;
@@ -1320,19 +1201,19 @@ export component Notch inherits Window {
 
     private property <length> target-width: self.has-request ? request-width
         : self.alert-active ? alert-width
-        : self.expanded ? open-width : idle-width + (self.peeking && !self.vertical ? self.peek-along : 0);
+        : self.expanded ? open-width : idle-width + (self.peeking ? self.peek-along : 0);
     private property <length> target-height: self.has-request ? request-height
         : self.alert-active ? alert-height
-        : self.expanded ? open-height : idle-height + (self.peeking && self.vertical ? self.peek-along : 0);
-    // On a side edge the notch stands upright; requests and alerts stay wide, since their
-    // text needs the room.
+        : self.expanded ? open-height : idle-height + (self.peeking ? self.peek-along / 2 : 0);
+    // On a side edge the idle notch lies flat as a tab pointing away from the edge, so its
+    // round end stays a true semicircle; the open panel stands upright.
     private property <bool> vertical: self.edge == NotchEdge.left || self.edge == NotchEdge.right;
     private property <bool> tucked: self.tuck && self.vertical && !self.hovered && !self.expanded
         && !self.has-request && !self.alert-active && !self.floating;
     private property <bool> working: self.activity != "";
     // The idle pill leans toward a pointer resting on it, before the panel opens, and
-    // gives a little under a press; it grows `peek-along` along the edge and a quarter
-    // of that out from it.
+    // gives a little under a press; it grows `peek-along` wider and a quarter of that
+    // taller.
     private property <bool> peeking: self.hovered && !self.expanded && !self.has-request
         && !self.alert-active && !self.tucked && !self.floating && !Theme.reduce-motion;
     private property <length> peek-along: 10px * Theme.text-scale;
@@ -1344,87 +1225,46 @@ export component Notch inherits Window {
     private property <length> peek-u: self.peek-along * self.peek;
     private property <length> peek-v: self.peek-along / 4 * self.peek;
 
-    // While Claude works, its session splits off the idle notch into a bubble beside it
-    // along the edge, and merges back when the notch opens, takes a card or tucks away.
-    // `split` runs from 0, hidden under the notch's far end, to 1, out at `bubble-gap`.
-    private property <bool> bubble-shown: self.working && !self.expanded && !self.has-request
-        && !self.alert-active && !self.tucked;
-    private property <float> split: self.bubble-shown ? 1 : 0;
-    animate split {
-        duration: root.animate-agent ? Theme.drop : 0ms;
-        // Out only once a closing card or panel has mostly settled, so the bubble drops
-        // from the notch and not from under the card; in at once.
-        delay: root.bubble-shown && root.animate-agent ? Theme.fade : 0ms;
-        easing: spring(0.32);
+    // While Claude works the idle notch grows ears, as an iPhone's island does for a live
+    // activity: Claude's turning mark on the leading end and how long it has worked on the
+    // trailing one, each riding its end of the pill as it widens. The mark also shows for
+    // the beat before a request card. When the ring already holds Claude's mark, that
+    // mark turns instead and there is no leading ear.
+    private property <bool> ears-shown: (self.working || self.request-pulsing) && !self.tucked;
+    private property <bool> mark-in-ring: self.show-usage && self.usage-provider == Provider.claude
+        && !(self.request-pulsing && self.request-agent == Provider.gemini);
+    private property <bool> lead-shown: self.ears-shown && !self.mark-in-ring;
+    private property <length> ear-inset: 22px;
+    private property <length> ear-gap: 10px * Theme.text-scale;
+    private property <length> lead-room: self.lead-shown ? lead-ear.preferred-width + self.ear-gap : 0;
+    private property <length> trail-room: self.ears-shown && self.working
+        ? trail-ear.preferred-width + self.ear-gap : 0;
+    private property <length> drawn-lead-room: self.lead-room;
+    private property <length> drawn-trail-room: self.trail-room;
+    animate drawn-lead-room, drawn-trail-room {
+        duration: Theme.morph;
+        easing: spring(0.16);
     }
-    private property <length> bubble-gap: 8px * Theme.text-scale;
-    private property <length> bubble-along: self.vertical ? bubble.height : bubble.width;
-    // Where the notch ends along the edge, and the bubble's centre across it, held at the
-    // idle notch's middle so a merge into the growing panel stays on the edge.
-    private property <length> notch-end: self.vertical ? pill.y + pill.height : pill.x + pill.width;
-    private property <length> bubble-cross: self.edge == NotchEdge.top ? self.drift + self.drawn-idle-height / 2
-        : self.edge == NotchEdge.bottom ? self.height - self.drift - self.drawn-idle-height / 2
-        : self.edge == NotchEdge.left ? self.drift + self.drawn-idle-width / 2
-        : self.width - self.drift - self.drawn-idle-width / 2;
-    private property <length> bubble-start: self.notch-end - self.bubble-along
-        + self.split * (self.bubble-along + self.bubble-gap);
-    // How far the bubble has pulled clear of the notch; the neck between them thins as
-    // it does and snaps just before the bubble comes to rest.
-    private property <length> bubble-clear: self.bubble-start - self.notch-end;
-    private property <float> neck-waist: sqrt(clamp(1 - self.bubble-clear / (self.bubble-gap * 0.85), 0, 1));
-    // The room the bubble and its neck may take at rest, overshoot included, in window
-    // coordinates; empty while it is in. Rust adds it to the window's clickable region.
-    private property <bool> bubble-out: self.bubble-shown || self.split > 0.01;
-    private property <length> bubble-room-start: self.bubble-out
-        ? (self.vertical ? self.height : self.width) / 2
-            + ((self.vertical ? self.idle-height : self.idle-width) - 2 * pill.corner) / 2
-        : 0;
-    private property <length> bubble-room-end: self.bubble-out
-        ? (self.vertical ? self.height : self.width) / 2
-            + ((self.vertical ? self.idle-height : self.idle-width) + self.peek-along) / 2
-            + self.bubble-gap + self.bubble-along + 6px * Theme.text-scale
-        : 0;
-    private property <length> bubble-cross-size: (self.vertical ? bubble.width : bubble.height) + 2px;
-    out property <length> bubble-left: !self.bubble-out ? 0 : self.vertical
-        ? self.bubble-cross - self.bubble-cross-size / 2 : self.bubble-room-start;
-    out property <length> bubble-right: !self.bubble-out ? 0 : self.vertical
-        ? self.bubble-cross + self.bubble-cross-size / 2 : self.bubble-room-end;
-    out property <length> bubble-top: !self.bubble-out ? 0 : self.vertical
-        ? self.bubble-room-start : self.bubble-cross - self.bubble-cross-size / 2;
-    out property <length> bubble-bottom: !self.bubble-out ? 0 : self.vertical
-        ? self.bubble-room-end : self.bubble-cross + self.bubble-cross-size / 2;
-    changed bubble-left => {
-        self.shape-changed();
-    }
-    changed bubble-right => {
-        self.shape-changed();
-    }
-    changed bubble-top => {
-        self.shape-changed();
-    }
-    changed bubble-bottom => {
-        self.shape-changed();
-    }
-    // The idle pill fits what it shows, so turning readings off shrinks it.
-    private property <length> idle-width: self.tucked ? 6px
-        : self.vertical ? 56px * Theme.text-scale
-        : max(idle-wide.preferred-width + 44px, 60px);
-    private property <length> idle-height: self.tucked ? 96px
-        : self.vertical ? max(idle-tall.preferred-height + 18px, 60px)
-        : 32px * Theme.text-scale;
-    // Wide enough for "ChatGPT", "Outage" and "estimated" on one line, and as tall as
-    // the provider's limits need, within the window less its shoulders.
-    private property <length> open-width: (self.vertical ? 230px : 460px) * Theme.text-scale;
+    // The idle pill fits what it shows, so turning readings off shrinks it: its core, the
+    // readings with room around them, and its ears.
+    private property <length> core-width: self.tucked ? 6px : max(idle-wide.preferred-width + 2 * self.ear-inset, 60px);
+    private property <length> idle-width: self.core-width + self.lead-room + self.trail-room;
+    private property <length> idle-height: self.tucked ? 96px : 32px * Theme.text-scale;
+    // Wide enough for "ChatGPT", "Outage" and "estimated" on one line, and never narrower
+    // than the tab it opens from; as tall as the provider's limits need, within the window
+    // less its shoulders.
+    private property <length> open-width: self.vertical ? max(230px * Theme.text-scale, self.idle-width)
+        : 460px * Theme.text-scale;
     private property <length> open-height: min(panel.preferred-height,
-        self.fixed-height - 2 * self.shoulder-radius);
+        self.fixed-height - 2 * self.shoulder-reach-max);
     // The idle and open sizes as drawn, easing into the other orientation when the notch
     // moves between a side edge and the top or bottom. The window region follows the
     // targets above instead, since re-clipping on every frame made the notch flicker.
-    private property <length> drawn-idle-width: self.idle-width;
+    private property <length> drawn-core-width: self.core-width;
     private property <length> drawn-idle-height: self.idle-height;
     private property <length> drawn-open-width: self.open-width;
     private property <length> drawn-open-height: self.open-height;
-    animate drawn-idle-width, drawn-idle-height, drawn-open-width, drawn-open-height {
+    animate drawn-core-width, drawn-idle-height, drawn-open-width, drawn-open-height {
         duration: Theme.morph-out;
         easing: spring(0);
     }
@@ -1451,7 +1291,7 @@ export component Notch inherits Window {
     private property <length> request-width: 460px * Theme.text-scale;
     // Taller by a line when Claude explains the call; a question is as tall as its
     // options, a reply as Claude's message, up to the window less its shoulders.
-    private property <length> card-room: self.fixed-height - 2 * self.shoulder-radius;
+    private property <length> card-room: self.fixed-height - 2 * self.shoulder-reach-max;
     private property <length> request-height: self.request-kind == RequestKind.question
         ? min(question-view.preferred-height, self.card-room)
         : self.request-kind == RequestKind.reply ? min(reply-view.preferred-height, self.card-room)
@@ -1470,12 +1310,17 @@ export component Notch inherits Window {
     // with the edge corners while the notch is dragged, and the region allows for the
     // target reach, not the animation.
     private property <length> shoulder-radius: 14px * Theme.text-scale;
+    private property <length> shoulder-reach-max: 26px * Theme.text-scale;
     private property <float> edge-round: self.edge == NotchEdge.top ? pill.round-top
         : self.edge == NotchEdge.bottom ? pill.round-bottom
         : self.edge == NotchEdge.left ? pill.round-left : pill.round-right;
     // Out, so Rust can keep the window region off the empty space beside the body.
+    // `shoulder` is how far a shoulder reaches out from the edge, `shoulder-reach` how far
+    // along it.
     out property <length> shoulder: self.shoulder-radius * (1 - self.edge-round);
-    out property <length> target-shoulder: self.loose ? 0 : self.shoulder-radius;
+    out property <length> shoulder-reach: self.shoulder-reach-max * (1 - self.edge-round);
+    out property <length> target-shoulder: self.floating ? 0 : self.shoulder-radius;
+    out property <length> target-shoulder-reach: self.floating ? 0 : self.shoulder-reach-max;
     // Each shoulder tucks this far under the body, so no seam shows between them.
     private property <length> shoulder-overlap: 1px;
 
@@ -1495,36 +1340,10 @@ export component Notch inherits Window {
     width: self.fixed-width;
     height: self.fixed-height;
 
-    // Before the body, which covers the neck's end and the bubble while it is in. The
-    // neck runs from inside the notch's round end to the middle of the bubble's.
-    if root.bubble-out && root.neck-waist > 0.04: Neck {
-        private property <length> start: root.notch-end - pill.corner;
-        upright: root.vertical;
-        span: root.bubble-start + min(bubble.width, bubble.height) / 2 - self.start;
-        thickness: min(bubble.width, bubble.height) * 0.86;
-        waist: root.neck-waist;
-        x: root.vertical ? root.bubble-cross - self.thickness / 2 : self.start;
-        y: root.vertical ? self.start : root.bubble-cross - self.thickness / 2;
-        fill: pill.background;
-    }
-    bubble := SessionBubble {
-        visible: root.bubble-out;
-        x: root.vertical ? root.bubble-cross - self.width / 2 : root.bubble-start;
-        y: root.vertical ? root.bubble-start : root.bubble-cross - self.height / 2;
-        upright: root.vertical;
-        time: root.activity;
-        sessions: root.activity-sessions;
-        animate-rays: root.animate-agent && root.bubble-out;
-        background: pill.background;
-        clicked => {
-            root.toggle-panel();
-        }
-    }
-
     // Before the body, so the body covers their overlap.
     if root.shoulder > 0.5px: Shoulder {
-        width: root.shoulder;
-        height: root.shoulder;
+        width: root.vertical ? root.shoulder : root.shoulder-reach;
+        height: root.vertical ? root.shoulder-reach : root.shoulder;
         x: root.edge == NotchEdge.left ? 0
             : root.edge == NotchEdge.right ? parent.width - self.width
             : pill.x - self.width + root.shoulder-overlap;
@@ -1536,8 +1355,8 @@ export component Notch inherits Window {
         surface: root.pill-surface;
     }
     if root.shoulder > 0.5px: Shoulder {
-        width: root.shoulder;
-        height: root.shoulder;
+        width: root.vertical ? root.shoulder : root.shoulder-reach;
+        height: root.vertical ? root.shoulder-reach : root.shoulder;
         x: root.edge == NotchEdge.left ? 0
             : root.edge == NotchEdge.right ? parent.width - self.width
             : pill.x + pill.width - root.shoulder-overlap;
@@ -1552,16 +1371,14 @@ export component Notch inherits Window {
     pill := Rectangle {
         // Against the window side that faces the screen edge, centered the other way, so
         // the notch always grows away from the edge.
-        x: root.edge == NotchEdge.left ? root.drift
-            : root.edge == NotchEdge.right ? parent.width - self.width - root.drift
+        x: root.edge == NotchEdge.left ? 0
+            : root.edge == NotchEdge.right ? parent.width - self.width
             : (parent.width - self.width) / 2;
-        y: root.edge == NotchEdge.top ? root.drift
-            : root.edge == NotchEdge.bottom ? parent.height - self.height - root.drift
+        y: root.edge == NotchEdge.top ? 0
+            : root.edge == NotchEdge.bottom ? parent.height - self.height
             : (parent.height - self.height) / 2;
-        width: root.drawn-idle-width + (root.vertical ? root.peek-v : root.peek-u)
-            + (root.vertical ? 4px : 10px) * Theme.text-scale * root.pulse-wave;
-        height: root.drawn-idle-height + (root.vertical ? root.peek-u : root.peek-v)
-            + (root.vertical ? 10px : 4px) * Theme.text-scale * root.pulse-wave;
+        width: root.drawn-core-width + root.drawn-lead-room + root.drawn-trail-room + root.peek-u;
+        height: root.drawn-idle-height + root.peek-v;
         background: root.pill-surface;
         animate background {
             duration: Theme.morph-out;
@@ -1569,13 +1386,12 @@ export component Notch inherits Window {
         }
         // The side against the screen edge stays square, where the shoulders join it;
         // every other corner is round. Each side's roundness runs from 0 (square) to 1
-        // (round), easing between the two as the notch is picked up or floats off, and
-        // sticks again.
+        // (round), easing between the two as the notch is picked up and sticks again.
         property <length> corner: min(min(self.width, self.height) / 2, 22px);
-        property <float> round-top: !root.loose && root.edge == NotchEdge.top ? 0 : 1;
-        property <float> round-bottom: !root.loose && root.edge == NotchEdge.bottom ? 0 : 1;
-        property <float> round-left: !root.loose && root.edge == NotchEdge.left ? 0 : 1;
-        property <float> round-right: !root.loose && root.edge == NotchEdge.right ? 0 : 1;
+        property <float> round-top: !root.floating && root.edge == NotchEdge.top ? 0 : 1;
+        property <float> round-bottom: !root.floating && root.edge == NotchEdge.bottom ? 0 : 1;
+        property <float> round-left: !root.floating && root.edge == NotchEdge.left ? 0 : 1;
+        property <float> round-right: !root.floating && root.edge == NotchEdge.right ? 0 : 1;
         animate round-top, round-bottom, round-left, round-right {
             duration: Theme.morph-out;
             easing: spring(0);
@@ -1617,7 +1433,7 @@ export component Notch inherits Window {
             // pointing at the notch and does not close it.
 
             // The tucked sliver's mark, in the colour of the usage ring, or Claude's while
-            // it works, since a tucked notch has no room for the bubble.
+            // it works, since a tucked notch has no room for its ears.
             Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
@@ -1633,14 +1449,13 @@ export component Notch inherits Window {
             idle-row := Rectangle {
                 x: root.rise-x(self.opacity);
                 y: root.rise-y(self.opacity);
-                // The provider leads; the system readings follow, quieter. Both layouts
-                // always exist, so the pill can size itself to the one that shows. Each
-                // keeps its own size and its distance from the pill's leading end, so when
-                // a reading arrives the others stay put and the growing pill reveals it.
+                // The provider leads; the system readings follow, quieter. Centred between
+                // the ears, keeping its distance from the core's leading end, so when a
+                // reading arrives the others stay put and the growing pill reveals it.
                 idle-wide := HorizontalLayout {
-                    x: (parent.width - self.width) / 2 - (root.drawn-idle-width - root.idle-width) / 2;
+                    x: root.drawn-lead-room + (parent.width - root.drawn-lead-room - root.drawn-trail-room - self.width) / 2
+                        - (root.drawn-core-width - root.core-width) / 2;
                     width: self.preferred-width;
-                    visible: !root.vertical;
                     alignment: center;
                     spacing: 16px;
                     if root.show-usage: HorizontalLayout {
@@ -1652,6 +1467,9 @@ export component Notch inherits Window {
                             mark: root.accent;
                             pulse: root.ring-pulse;
                             pulse-color: root.ring-pulse-color;
+                            working: root.ears-shown && root.mark-in-ring;
+                            animate-rays: root.animate-agent;
+                            burst: root.burst;
                         }
                         Value {
                             text: root.usage-short;
@@ -1676,38 +1494,32 @@ export component Notch inherits Window {
                         }
                     }
                 }
-                idle-tall := VerticalLayout {
-                    y: (parent.height - self.height) / 2 - (root.drawn-idle-height - root.idle-height) / 2;
-                    height: self.preferred-height;
-                    visible: root.vertical;
-                    alignment: center;
-                    spacing: 12px;
-                    if root.show-usage: VerticalLayout {
-                        spacing: 4px;
-                        HorizontalLayout {
-                            alignment: center;
-                            MarkRing {
-                                size: 26px * Theme.text-scale;
-                                provider: root.usage-provider;
-                                fraction: root.usage-fraction;
-                                level: Theme.level(root.usage-fraction);
-                                mark: root.accent;
-                                pulse: root.ring-pulse;
-                                pulse-color: root.ring-pulse-color;
-                            }
-                        }
-                        Value {
-                            text: root.usage-short;
-                            horizontal-alignment: center;
-                        }
+                // The ears ride the pill's ends, so they slide out as it widens.
+                lead-ear := HorizontalLayout {
+                    x: root.ear-inset;
+                    width: self.preferred-width;
+                    opacity: root.lead-shown ? 1 : 0;
+                    animate opacity { duration: Theme.fade; }
+                    if root.request-pulsing && root.request-agent == Provider.gemini: Logo {
+                        provider: Provider.gemini;
+                        fill: Theme.gemini;
                     }
-                    if root.show-cpu: StackedPair {
-                        label: "CPU";
-                        value: "\{round(root.cpu * 100)}%";
+                    if !(root.request-pulsing && root.request-agent == Provider.gemini): WorkingLogo {
+                        animate-rays: root.animate-agent && root.lead-shown;
+                        burst: root.burst;
                     }
-                    if root.show-gpu: StackedPair {
-                        label: "GPU";
-                        value: "\{round(root.gpu * 100)}%";
+                }
+                trail-ear := HorizontalLayout {
+                    x: parent.width - self.width - root.ear-inset;
+                    width: self.preferred-width;
+                    spacing: 4px;
+                    opacity: root.ears-shown && root.working ? 1 : 0;
+                    animate opacity { duration: Theme.fade; }
+                    Value {
+                        text: root.activity;
+                    }
+                    if root.activity-sessions > 1: Label {
+                        text: "×\{root.activity-sessions}";
                     }
                 }
             }
@@ -2334,20 +2146,9 @@ export component Notch inherits Window {
             radius-bottom-right: pill.border-bottom-right-radius;
             stroke: 1px;
             fill: Theme.outline;
-            open-edge: !root.loose;
+            open-edge: !root.floating;
             edge: root.edge;
         }
-        if root.request-pulsing: PillOutline {
-            pill-width: pill.width;
-            pill-height: pill.height;
-            radius-top-left: pill.border-top-left-radius;
-            radius-top-right: pill.border-top-right-radius;
-            radius-bottom-left: pill.border-bottom-left-radius;
-            radius-bottom-right: pill.border-bottom-right-radius;
-            stroke: 2px;
-            fill: Theme.claude.with-alpha(0.35 + 0.65 * root.pulse-wave);
-        }
-
         states [
             request-spring when root.has-request && !root.request-pulsing && root.animate-agent: {
                 pill.width: root.request-width;

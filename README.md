@@ -77,13 +77,13 @@ so moving it later means installing the hooks again.
 Start `notchling.exe`. Only one copy runs at a time; launching it again opens and pins
 the detail panel in the running instance.
 
-The notch flows out of its screen edge in concave curves. It shows the selected
+The notch flows out of its screen edge in long, soft curves. It shows the selected
 provider's logo inside a ring with the share of its limit, then CPU and GPU. The ring
 is green, turns amber at 80% and red at 95%. While Claude Code is working, the notch
-peels off its edge and floats just clear of it as an island, and a small bubble splits
-off beside it, like a drop pulling free, with Claude's turning mark and how long it
-has worked, such as "12m", with "×2" when two sessions are. Both dock again when the
-panel opens or a request arrives.
+grows ears, like an iPhone's island for a live activity: Claude's mark turns, its rays
+rippling, and how long it has worked, such as "12m", with "×2" when two sessions are,
+rides the far end. When the ring shows another provider, Claude's mark gets the
+leading ear instead. Before a request card opens, the mark bursts once.
 
 Every change of shape rides a spring that keeps its speed when interrupted, so a
 pointer that leaves mid-morph turns the notch around smoothly. The pill leans toward a
@@ -102,8 +102,8 @@ screen edge as it fades in.
   close it.
 - **Drag** it with the left button anywhere, on any display. Let go and it glides
   onto the screen edge nearest the cursor (top, bottom, left or right), flat side
-  against it, and expands away from that edge. On the left or right edge it stands
-  upright, with its readings stacked. It stays put next time. Turn on tucking in the
+  against it, and expands away from that edge. On the left or right edge it lies flat
+  as a tab pointing into the screen. It stays put next time. Turn on tucking in the
   settings and, on a side edge, it waits as a thin sliver until you point at it.
 - **Right-click** it to pick the provider shown (Claude, ChatGPT or Gemini, as many as
   you track), open the settings, or quit. While notchling runs, its button also appears

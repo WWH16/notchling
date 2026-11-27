@@ -381,31 +381,26 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
     // the notch sticks to another edge, the morph starts from the old size.
     let target = Rc::new(move || {
         let notch = weak.upgrade()?;
-        let scale = notch.window().scale_factor();
-        let bubble = [
-            notch.get_bubble_left(),
-            notch.get_bubble_top(),
-            notch.get_bubble_right(),
-            notch.get_bubble_bottom(),
-        ];
-        let outline = |width, height, shoulder| {
+        let outline = |width, height, reach, depth| {
             Outline::new(
                 window_size(&notch),
                 slint::LogicalSize::new(width, height),
-                shoulder,
-                scale,
+                reach,
+                depth,
+                notch.window().scale_factor(),
                 Edge::from(notch.get_edge()),
             )
-            .with_bubble(bubble, scale)
         };
         let heading = outline(
             notch.get_shape_width(),
             notch.get_shape_height(),
+            notch.get_target_shoulder_reach(),
             notch.get_target_shoulder(),
         );
         let drawn = outline(
             notch.get_drawn_width(),
             notch.get_drawn_height(),
+            notch.get_shoulder_reach(),
             notch.get_shoulder(),
         );
         Some((heading, heading.union(drawn)))

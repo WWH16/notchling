@@ -520,6 +520,14 @@ Suggested UI polish:
   its edge corners round and it floats 8 px off the edge as an island, with the bubble
   beside it. It docks again to open, take a card or tuck. Checked live on the left
   edge. Commit `feat: float the notch off its edge while Claude works`.
+- [x] **11.13** Wide ears instead of detaching (style 4 of the ten proposed): the notch
+  stays on its edge and, while Claude works, widens with Claude's turning mark leading
+  (inside the ring when it shows Claude) and the working time trailing, each riding
+  its end of the pill. Shoulders become long cubic flares, 26 px along the edge and
+  14 px out. On a side edge the idle notch is a flat tab, not an upright column. The
+  request pulse and its outline are gone; the mark bursts for the beat before a card.
+  The bubble, its neck and the floating island are removed. Checked live on the left
+  edge. Commit `feat: wide ears and soft shoulders for the notch`.
 
 ## Deviations from SPEC.md
 
@@ -539,9 +547,9 @@ Suggested UI polish:
 - Start with Windows: not included; add later if wanted.
 - Motion beyond "~200 ms ease-out, no bounce" (Phase 10, 11.11): every morph rides an
   interruptible spring with a slight overshoot when it grows, the request card with
-  `spring(0.2)`, the pill pulses before a card, and Claude's working time splits off
-  into a bubble. Windows "Show animations" off stops all of it; `agent_motion` off
-  stops the card's spring, the pulses, the turning mark and the bubble's glide. The
+  `spring(0.2)`, Claude's mark bursts before a card, and while Claude works the notch
+  grows ears with its turning mark and working time. Windows "Show animations" off
+  stops all of it; `agent_motion` off stops the card's spring and the turning mark. The
   500 ms arming delay starts after the spring's start,
   so the buttons have settled before they take a click.
 - Slint software renderer instead of OpenGL (femtovg): same look, a third of the RAM.

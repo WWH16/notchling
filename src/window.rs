@@ -1,4 +1,4 @@
-//! Win32 window tweaks that Slint does not expose: tool-window styles and placement.
+//! Win32 window tweaks that Slint does not expose: taskbar styles and placement.
 
 use std::cell::RefCell;
 use std::env;
@@ -545,8 +545,8 @@ impl NotchWindow {
         Ok(Self { hwnd })
     }
 
-    /// Removes the window from the taskbar and Alt+Tab, stops clicks from stealing focus,
-    /// and drops the caption and frame styles.
+    /// Shows the window on the taskbar, keeps clicks from stealing focus, and drops the
+    /// caption and frame styles.
     ///
     /// winit keeps a caption on frameless windows and hides it in `WM_NCCALCSIZE`. Once
     /// the window has a region, Windows paints that caption over the notch whenever the
@@ -558,8 +558,8 @@ impl NotchWindow {
             let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
             let style = (style & !(frame.0 as isize)) | WS_POPUP.0 as isize;
             let ex_style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-            let ex_style = (ex_style & !((WS_EX_APPWINDOW | WS_EX_WINDOWEDGE).0 as isize))
-                | WS_EX_TOOLWINDOW.0 as isize
+            let ex_style = (ex_style & !((WS_EX_TOOLWINDOW | WS_EX_WINDOWEDGE).0 as isize))
+                | WS_EX_APPWINDOW.0 as isize
                 | WS_EX_NOACTIVATE.0 as isize;
             // The taskbar only re-reads the style when the window is shown again.
             let _ = ShowWindow(self.hwnd, SW_HIDE);

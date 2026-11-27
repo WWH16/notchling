@@ -24,6 +24,8 @@ pub struct Origin {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
+    /// A second launch asks the running instance to open the detail panel.
+    ShowPanel,
     /// Claude wants to use a tool; the hook waits for a [`Decision`].
     PermissionRequest {
         origin: Origin,

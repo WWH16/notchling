@@ -4,12 +4,13 @@
 //! connection is a plain [`File`], so the [`crate::protocol`] line helpers work on it.
 
 use std::ffi::c_void;
+use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::mem;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, LocalFree,
 };
@@ -27,6 +28,22 @@ use windows::Win32::System::Pipes::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{HSTRING, PWSTR};
+
+/// The current user's pipe is already owned by a running notchling instance.
+#[derive(Debug)]
+pub struct AlreadyRunning(String);
+
+impl fmt::Display for AlreadyRunning {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "another notchling is already running ({} is taken)",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for AlreadyRunning {}
 
 /// Pipe buffer size in each direction; messages are single short JSON lines.
 const BUFFER_BYTES: u32 = 64 * 1024;
@@ -143,7 +160,7 @@ impl Listener {
         let next = match create_instance(&name, &sddl, Instance::First) {
             Ok(handle) => handle,
             Err(err) if err.raw_os_error() == Some(ERROR_ACCESS_DENIED.0 as i32) => {
-                bail!("another notchling is already running ({name} is taken)")
+                return Err(AlreadyRunning(name.to_string()).into());
             }
             Err(err) => return Err(err).with_context(|| format!("creating pipe {name}")),
         };

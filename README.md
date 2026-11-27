@@ -34,6 +34,8 @@ and shows:
 - **Agent activity.** How long Claude has been working, and a short alert when it
   finishes or needs your input.
 - **System load.** CPU and GPU load, plus RAM and VRAM on hover.
+- **Taskbar access.** Keep a familiar Windows taskbar button while notchling runs;
+  launch it again to open the detail panel in the existing instance.
 
 One `.exe`: no installer, no background service, no telemetry. About 35 MB of RAM and
 under 0.2% CPU when idle. Written in Rust with [Slint](https://slint.dev).
@@ -61,7 +63,8 @@ exe's path, so moving it later means installing the hooks again.
 
 ## Use
 
-Start `notchling.exe`. Only one copy runs at a time.
+Start `notchling.exe`. Only one copy runs at a time; launching it again opens and pins
+the detail panel in the running instance.
 
 The notch flows out of its screen edge in concave curves. It shows the selected
 provider's logo inside a ring with the share of its limit, then CPU and GPU. The ring
@@ -85,7 +88,8 @@ circles the notch's outline in Claude's colour.
   upright, with its readings stacked. It stays put next time. Turn on tucking in the
   settings and, on a side edge, it waits as a thin sliver until you point at it.
 - **Right-click** it to pick the provider shown (Claude, ChatGPT or Gemini, as many as
-  you track), open the settings, or quit.
+  you track), open the settings, or quit. While notchling runs, its button also appears
+  on the Windows taskbar, where you can pin it for quick access.
 - **Click** a "Needs your input" alert to bring that Claude Code window to the front.
 
 The notch grows with Windows' text size (Settings, Accessibility, Text size), and the

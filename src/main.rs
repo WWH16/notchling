@@ -35,6 +35,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
 use awake::KeepAwake;
 use chrono::{DateTime, Local, Utc};
 use config::Config;
@@ -129,8 +130,21 @@ fn main() -> anyhow::Result<()> {
 
     crash::install(crash::Report::NoteAndDialog);
 
-    // Claiming the pipe first also stops a second notch from starting.
-    let listener = Listener::bind(&pipe::pipe_name()?)?;
+    // Claiming the pipe first also stops a second notch from starting. A taskbar
+    // launch forwards to the running instance and opens its detail panel instead.
+    let pipe_name = pipe::pipe_name()?;
+    let listener = match Listener::bind(&pipe_name) {
+        Ok(listener) => listener,
+        Err(error) if error.downcast_ref::<pipe::AlreadyRunning>().is_some() => {
+            let connection = pipe::connect(&pipe_name)
+                .map_err(anyhow::Error::from)
+                .context("connecting to the running notchling instance")?;
+            protocol::write_line(&mut &connection, &Event::ShowPanel)
+                .context("asking the running notchling to open its detail panel")?;
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
 
     let config = Config::load();
     offer_hooks(&config);
@@ -1172,6 +1186,11 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
         let awake = Arc::clone(&awake);
         // Fails only once the event loop has quit, when nothing needs drawing.
         let _ = weak.upgrade_in_event_loop(move |notch| match update {
+            Update::ShowPanel => {
+                if !window::fullscreen_app_in_front() {
+                    notch.invoke_pin_panel();
+                }
+            }
             Update::Requests => {
                 let mut requests = requests.lock().expect("requests lock poisoned");
                 // A question holds Claude until its hook returns, and behind a
@@ -1249,7 +1268,9 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                 show_activity(&notch, &awake);
             }
             // The server turns these into `Update::Requests`.
-            Update::Session(Event::PermissionRequest { .. } | Event::Question { .. }) => {}
+            Update::Session(
+                Event::PermissionRequest { .. } | Event::Question { .. } | Event::ShowPanel,
+            ) => {}
         });
     });
     awake_check

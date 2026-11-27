@@ -20,6 +20,8 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 /// Something the UI should react to.
 #[derive(Debug)]
 pub enum Update {
+    /// A second launch asked the running app to open and pin the detail panel.
+    ShowPanel,
     /// The request queue changed; redraw the request card.
     Requests,
     /// A session event other than a permission request.
@@ -53,6 +55,7 @@ fn handle(connection: &File, requests: &Mutex<Requests>, notify: &impl Fn(Update
         return;
     };
     match event {
+        Event::ShowPanel => notify(Update::ShowPanel),
         Event::PermissionRequest {
             origin,
             tool,

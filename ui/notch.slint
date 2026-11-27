@@ -1261,7 +1261,7 @@ export component Notch inherits Window {
         }
     }
     Timer {
-        interval: 90ms;
+        interval: 250ms;
         running: root.hovered && !root.expanded && !root.dismissed;
         triggered => {
             root.expanded = true;

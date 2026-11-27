@@ -483,6 +483,8 @@ Suggested UI polish:
 - [x] **11.2** Settings hierarchy: group display, usage tracking, and Claude Code
   request controls, with clearer field labels and helper text. Commit
   `style: refine settings hierarchy`.
+- [x] **11.3** Give hover intent time to settle before expanding the panel (250 ms).
+  Commit `fix: delay hover panel expansion`.
 
 ## Deviations from SPEC.md
 

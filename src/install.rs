@@ -25,6 +25,9 @@ const EVENTS: [&str; 8] = [
     "PermissionDenied",
 ];
 
+/// Gemini CLI events notchling uses for tool approvals and end-of-turn replies.
+const GEMINI_EVENTS: [&str; 3] = ["BeforeTool", "AfterTool", "AfterAgent"];
+
 /// Events that only tell the notch a tool call was settled. They fire on every tool
 /// call, so Claude Code runs them in the background instead of waiting for them.
 const BACKGROUND_EVENTS: [&str; 3] = ["PostToolUse", "PostToolUseFailure", "PermissionDenied"];
@@ -61,6 +64,22 @@ pub fn install_hooks() -> anyhow::Result<Outcome> {
     update_settings(|settings| install(settings, &command, permission_timeout))
 }
 
+/// Adds Gemini CLI hooks to the current user's `.gemini/settings.json`.
+///
+/// # Errors
+///
+/// Fails when the settings file is not valid JSON, or cannot be backed up or written.
+pub fn install_gemini_hooks() -> anyhow::Result<Outcome> {
+    let exe = env::current_exe().context("locating notchling.exe")?;
+    let command = gemini_hook_command(&exe);
+    let timeout_ms = u64::try_from(Config::load().hook_timeout().as_millis())
+        .unwrap_or(u64::MAX)
+        .saturating_add(HOOK_ENTRY_MARGIN_SECS.saturating_mul(1_000));
+    update_settings_at(gemini_settings_path()?, |settings| {
+        install_gemini(settings, &command, timeout_ms)
+    })
+}
+
 /// Whether every notch hook in `settings.json` runs the running exe. `false` when the
 /// hooks are missing, or name another copy, such as one that has since been moved.
 ///
@@ -89,10 +108,25 @@ pub fn uninstall_hooks() -> anyhow::Result<Outcome> {
     update_settings(uninstall)
 }
 
+/// Removes notchling's Gemini CLI hooks from the current user's settings.
+///
+/// # Errors
+///
+/// Fails when the settings file is not valid JSON, or cannot be backed up or written.
+pub fn uninstall_gemini_hooks() -> anyhow::Result<Outcome> {
+    update_settings_at(gemini_settings_path()?, uninstall_gemini)
+}
+
 fn update_settings(
     change: impl FnOnce(&mut Value) -> anyhow::Result<()>,
 ) -> anyhow::Result<Outcome> {
-    let path = settings_path()?;
+    update_settings_at(settings_path()?, change)
+}
+
+fn update_settings_at(
+    path: PathBuf,
+    change: impl FnOnce(&mut Value) -> anyhow::Result<()>,
+) -> anyhow::Result<Outcome> {
     let (mut settings, backup) = match fs::read_to_string(&path) {
         Ok(text) => {
             let settings: Value = serde_json::from_str(&text)
@@ -121,6 +155,12 @@ fn update_settings(
 fn settings_path() -> anyhow::Result<PathBuf> {
     let home = env::var_os("USERPROFILE").context("USERPROFILE is not set")?;
     Ok(Path::new(&home).join(".claude").join("settings.json"))
+}
+
+/// `%USERPROFILE%\.gemini\settings.json`.
+fn gemini_settings_path() -> anyhow::Result<PathBuf> {
+    let home = env::var_os("USERPROFILE").context("USERPROFILE is not set")?;
+    Ok(Path::new(&home).join(".gemini").join("settings.json"))
 }
 
 /// Copies the settings next to themselves as `settings.json.notchling-backup-<unix time>`.
@@ -176,6 +216,13 @@ fn hook_command(exe: &Path) -> String {
     )
 }
 
+fn gemini_hook_command(exe: &Path) -> String {
+    format!(
+        "\"{}\" --gemini-hook",
+        exe.display().to_string().replace('\\', "/")
+    )
+}
+
 /// Whether a hook handler is one of ours, including those from before the rename, when
 /// the exe was `ai-notch.exe`.
 fn is_ours(handler: &Value) -> bool {
@@ -187,7 +234,8 @@ fn is_ours(handler: &Value) -> bool {
 
 fn is_ours_command(command: &str) -> bool {
     let Some(executable) = command
-        .strip_suffix(" --hook")
+        .strip_suffix(" --gemini-hook")
+        .or_else(|| command.strip_suffix(" --hook"))
         .and_then(|command| command.strip_prefix('"'))
         .and_then(|command| command.strip_suffix('"'))
     else {
@@ -241,10 +289,47 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
     Ok(())
 }
 
+/// Installs Gemini's synchronous tool approval and final-answer hooks.
+fn install_gemini(settings: &mut Value, command: &str, timeout_ms: u64) -> anyhow::Result<()> {
+    uninstall_gemini(settings)?;
+    let hooks = hooks_object(settings)?;
+    for event in GEMINI_EVENTS {
+        let timeout = if event == "AfterTool" {
+            QUICK_EVENT_TIMEOUT_SECS.saturating_mul(1_000)
+        } else {
+            timeout_ms
+        };
+        let handler = json!({
+            "name": "notchling",
+            "type": "command",
+            "command": command,
+            "timeout": timeout,
+        });
+        let mut entry = json!({ "hooks": [handler] });
+        if event == "BeforeTool" {
+            entry["matcher"] = "*".into();
+        }
+        let groups = hooks.entry(event).or_insert_with(|| json!([]));
+        let Some(groups) = groups.as_array_mut() else {
+            bail!("hooks.{event} in settings.json is not a list");
+        };
+        groups.push(entry);
+    }
+    Ok(())
+}
+
 /// Removes every notchling handler, and any group or event list left empty by that.
 fn uninstall(settings: &mut Value) -> anyhow::Result<()> {
+    uninstall_events(settings, &EVENTS)
+}
+
+fn uninstall_gemini(settings: &mut Value) -> anyhow::Result<()> {
+    uninstall_events(settings, &GEMINI_EVENTS)
+}
+
+fn uninstall_events(settings: &mut Value, events: &[&str]) -> anyhow::Result<()> {
     let hooks = hooks_object(settings)?;
-    for event in EVENTS {
+    for &event in events {
         let Some(groups) = hooks.get_mut(event).and_then(Value::as_array_mut) else {
             continue;
         };

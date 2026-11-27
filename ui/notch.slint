@@ -980,10 +980,13 @@ export component Notch inherits Window {
         : self.usage-provider == Provider.gemini ? Theme.gemini : Theme.claude;
     private property <string> provider-name: self.usage-provider == Provider.chatgpt ? "ChatGPT"
         : self.usage-provider == Provider.gemini ? "Gemini" : "Claude";
+    private property <string> request-agent-name: self.request-agent == Provider.gemini
+        ? "Gemini" : "Claude";
 
     // The permission request on screen, if any. Rust keeps the queue.
     in property <bool> has-request;
     in property <int> request-id;
+    in property <Provider> request-agent: Provider.claude;
     in property <string> request-tool;
     // What Claude says the call does, such as "Build release binary"; often empty.
     in property <string> request-description;
@@ -1757,18 +1760,18 @@ export component Notch inherits Window {
             padding-bottom: 14px;
             spacing: 10px;
             accessible-role: groupbox;
-            accessible-label: "Claude wants to use \{root.request-tool}";
+            accessible-label: "\{root.request-agent-name} wants to use \{root.request-tool}";
             accessible-description: root.request-description != ""
                 ? "\{root.request-description}: \{root.request-detail}" : root.request-detail;
 
             HorizontalLayout {
                 spacing: 8px;
                 Logo {
-                    provider: Provider.claude;
-                    fill: Theme.claude;
+                    provider: root.request-agent;
+                    fill: root.request-agent == Provider.gemini ? Theme.gemini : Theme.claude;
                 }
                 Value {
-                    text: "Claude wants to use \{root.request-tool}";
+                    text: "\{root.request-agent-name} wants to use \{root.request-tool}";
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
@@ -1896,7 +1899,7 @@ export component Notch inherits Window {
             HorizontalLayout {
                 spacing: 8px;
                 LinkButton {
-                    label: "Open in app";
+                    label: root.request-agent == Provider.gemini ? "Back to Gemini" : "Open in app";
                     clicked => {
                         root.decide(root.request-id, Choice.ask-in-app);
                     }
@@ -2046,17 +2049,17 @@ export component Notch inherits Window {
             padding-bottom: 14px;
             spacing: 10px;
             accessible-role: groupbox;
-            accessible-label: "Claude finished in \{root.request-project}";
+            accessible-label: "\{root.request-agent-name} finished in \{root.request-project}";
             accessible-description: root.reply-message;
 
             HorizontalLayout {
                 spacing: 8px;
                 Logo {
-                    provider: Provider.claude;
-                    fill: Theme.claude;
+                    provider: root.request-agent;
+                    fill: root.request-agent == Provider.gemini ? Theme.gemini : Theme.claude;
                 }
                 Value {
-                    text: "Claude finished";
+                    text: "\{root.request-agent-name} finished";
                 }
                 Label {
                     text: root.request-project;
@@ -2070,7 +2073,7 @@ export component Notch inherits Window {
                     color: Theme.text;
                 }
                 LinkButton {
-                    label: "Open in app";
+                    label: root.request-agent == Provider.gemini ? "Back to Gemini" : "Open in app";
                     clicked => {
                         root.reply-opened(root.request-id);
                     }
@@ -2122,7 +2125,7 @@ export component Notch inherits Window {
 
                     if root.reply-text == "": Label {
                         x: 14px;
-                        text: "Reply to Claude";
+                        text: "Reply to \{root.request-agent-name}";
                     }
                     reply-input := TextInput {
                         x: 14px;
@@ -2135,7 +2138,7 @@ export component Notch inherits Window {
                         selection-background-color: Theme.outline;
                         font-family: Theme.font;
                         font-size: Theme.size-value;
-                        accessible-label: "Reply to Claude";
+                        accessible-label: "Reply to \{root.request-agent-name}";
                         accepted => {
                             root.send-reply();
                         }

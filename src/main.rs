@@ -4,6 +4,7 @@ mod atomic_file;
 mod awake;
 mod config;
 mod crash;
+mod gemini_hook;
 mod gpu;
 mod hook;
 mod http;
@@ -41,7 +42,7 @@ use chrono::{DateTime, Local, Utc};
 use config::Config;
 use gpu::GpuLoad;
 use pipe::Listener;
-use protocol::{Decision, Event, Question};
+use protocol::{Agent, Decision, Event, Question};
 use requests::{Answering, Ask, RequestId, Requests};
 use server::Update;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
@@ -117,12 +118,29 @@ fn main() -> anyhow::Result<()> {
             hook::run();
             return Ok(());
         }
+        Some("--gemini-hook") => {
+            crash::install(crash::Report::NoteOnly);
+            gemini_hook::run();
+            return Ok(());
+        }
         Some("--install-hooks") => {
-            report_settings_change("added to", install::install_hooks());
+            report_settings_change("Claude Code", "added to", install::install_hooks());
             return Ok(());
         }
         Some("--uninstall-hooks") => {
-            report_settings_change("removed from", install::uninstall_hooks());
+            report_settings_change("Claude Code", "removed from", install::uninstall_hooks());
+            return Ok(());
+        }
+        Some("--install-gemini-hooks") => {
+            report_settings_change("Gemini CLI", "added to", install::install_gemini_hooks());
+            return Ok(());
+        }
+        Some("--uninstall-gemini-hooks") => {
+            report_settings_change(
+                "Gemini CLI",
+                "removed from",
+                install::uninstall_gemini_hooks(),
+            );
             return Ok(());
         }
         _ => {}
@@ -283,16 +301,16 @@ fn offer_hooks(config: &Config) {
         it up. Your other settings and hooks are kept.\n\n\
         Choose No to not be asked again; notchling.exe --install-hooks adds them later.";
     if window::ask("notchling", question) {
-        report_settings_change("added to", install::install_hooks());
+        report_settings_change("Claude Code", "added to", install::install_hooks());
     } else {
         // Failing to save only means the question comes back next start.
         let _ = Config::update(|config| config.set_offer_hooks(false));
     }
 }
 
-/// Tells the user what `--install-hooks` or `--uninstall-hooks` did. A message box,
-/// because the release exe has no console to print to.
-fn report_settings_change(verb: &str, outcome: anyhow::Result<install::Outcome>) {
+/// Tells the user what a hook install or uninstall did. A message box, because the
+/// release exe has no console to print to.
+fn report_settings_change(product: &str, verb: &str, outcome: anyhow::Result<install::Outcome>) {
     match outcome {
         Ok(outcome) => {
             let backup = outcome.backup.map_or_else(
@@ -300,7 +318,7 @@ fn report_settings_change(verb: &str, outcome: anyhow::Result<install::Outcome>)
                 |path| format!("The previous file was backed up to:\n{}", path.display()),
             );
             let text = format!(
-                "The notchling hooks were {verb}\n{}\n\n{backup}\n\nClaude Code picks up the change automatically.",
+                "The notchling hooks were {verb} {product} settings:\n{}\n\n{backup}\n\n{product} picks up the change automatically.",
                 outcome.settings.display()
             );
             window::message_box("notchling", &text, MessageKind::Info);
@@ -1267,16 +1285,15 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
             }
             Update::Requests => {
                 let mut requests = requests.lock().expect("requests lock poisoned");
-                // A question holds Claude until its hook returns, and behind a
-                // fullscreen app nobody sees the card, so Claude Code's own dialog
-                // asks at once and a toast says so. A permission request needs no
-                // such care: Claude Code shows its dialog alongside the card.
+                // A question holds its agent until the hook returns. Behind a
+                // fullscreen app nobody sees the card, so hand questions back to the
+                // agent's own UI and settle them. Permission requests get a toast.
                 // ponytail: only when the card arrives; one already showing when the
                 // notch hides waits out the hook. Hand it back on hide if that bites.
                 let hidden = alert.lock().expect("alert lock poisoned").hidden;
                 if hidden {
-                    // Nobody sees a permission card there either, so a toast says
-                    // Claude Code is asking, once per request.
+                    // Nobody sees a permission card there, so a toast says which
+                    // agent is asking, once per request.
                     if let Some(text) = unseen_permission_text(&notch, &requests) {
                         // A toast that fails to show is lost; the card still waits.
                         let _ = toast::show(&text);
@@ -1300,7 +1317,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                 awake.stopped(&origin.session_id, Instant::now());
                 show_activity(&notch, &awake);
                 // The reply card says it is done; behind a fullscreen app nobody can
-                // reply, so Claude stops at once and a toast says so instead.
+                // reply, so the agent stops at once and a toast says so instead.
                 let hidden = alert.lock().expect("alert lock poisoned").hidden;
                 if hidden {
                     let mut requests = requests.lock().expect("requests lock poisoned");
@@ -1311,7 +1328,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                         &notch,
                         &alert,
                         AlertKind::Done,
-                        Provider::Claude,
+                        origin.agent.into(),
                         text,
                         origin.ancestors,
                     );
@@ -1326,7 +1343,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                     &notch,
                     &alert,
                     AlertKind::NeedsInput,
-                    Provider::Claude,
+                    origin.agent.into(),
                     text,
                     origin.ancestors,
                 );
@@ -1446,14 +1463,14 @@ fn unseen_permission_text(notch: &Notch, requests: &Requests) -> Option<String> 
         return None;
     };
     let shown = notch.get_has_request() && notch.get_request_id() == front.id.to_ui();
-    (!shown).then(|| permission_toast_text(tool, &front.request.project))
+    (!shown).then(|| permission_toast_text(front.request.agent, tool, &front.request.project))
 }
 
-fn permission_toast_text(tool: &str, project: &str) -> String {
+fn permission_toast_text(agent: Agent, tool: &str, project: &str) -> String {
     if project.is_empty() {
-        format!("Claude wants to use {tool}")
+        format!("{} wants to use {tool}", agent.name())
     } else {
-        format!("Claude wants to use {tool} in {project}")
+        format!("{} wants to use {tool} in {project}", agent.name())
     }
 }
 
@@ -1468,6 +1485,7 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
     };
     let next_id = front.id.to_ui();
     let new_request = !notch.get_has_request() || notch.get_request_id() != next_id;
+    notch.set_request_agent(front.request.agent.into());
     notch.set_request_id(next_id);
     notch.set_request_project(front.request.project.as_str().into());
     notch.set_request_more(i32::try_from(requests.behind_front()).unwrap_or(i32::MAX));
@@ -1574,6 +1592,24 @@ impl From<usage::Provider> for ui::Provider {
             usage::Provider::Claude => Self::Claude,
             usage::Provider::ChatGpt => Self::Chatgpt,
             usage::Provider::Gemini => Self::Gemini,
+        }
+    }
+}
+
+impl From<Agent> for ui::Provider {
+    fn from(agent: Agent) -> Self {
+        match agent {
+            Agent::Claude => Self::Claude,
+            Agent::Gemini => Self::Gemini,
+        }
+    }
+}
+
+impl From<Agent> for usage::Provider {
+    fn from(agent: Agent) -> Self {
+        match agent {
+            Agent::Claude => Self::Claude,
+            Agent::Gemini => Self::Gemini,
         }
     }
 }
@@ -1808,11 +1844,11 @@ mod tests {
     #[test]
     fn permission_toasts_name_the_tool_and_project() {
         assert_eq!(
-            permission_toast_text("Bash", "notchling"),
+            permission_toast_text(Agent::Claude, "Bash", "notchling"),
             "Claude wants to use Bash in notchling"
         );
         assert_eq!(
-            permission_toast_text("Edit", ""),
+            permission_toast_text(Agent::Claude, "Edit", ""),
             "Claude wants to use Edit"
         );
     }

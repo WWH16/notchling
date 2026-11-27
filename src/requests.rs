@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::mem;
 use std::sync::mpsc::Sender;
 
-use crate::protocol::{Decision, Question};
+use crate::protocol::{Agent, Decision, Question};
 
 /// Identifies one request for the lifetime of the notch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,9 +26,10 @@ impl RequestId {
     }
 }
 
-/// Something a Claude Code session waits on the user for.
+/// Something a supported coding-agent session waits on the user for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
+    pub agent: Agent,
     pub session_id: String,
     pub project: String,
     pub ask: Ask,
@@ -37,7 +38,7 @@ pub struct Request {
 /// What a [`Request`] asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    /// Claude wants to use a tool, answered with Allow or Deny.
+    /// The agent wants to use a tool, answered with Allow or Deny.
     Permission {
         tool: String,
         /// What Claude says the call does; empty when it gave no description.
@@ -51,11 +52,11 @@ pub enum Ask {
     /// Claude asks the user to pick among options, answered with
     /// [`Decision::Answered`].
     Questions(Vec<Question>),
-    /// Claude finished its turn and the user may reply, with [`Decision::Replied`].
+    /// The agent finished its turn and the user may reply, with [`Decision::Replied`].
     Reply {
-        /// Claude's final reply of the turn.
+        /// The agent's final reply of the turn.
         message: String,
-        /// Process ids above the hook, to bring that Claude window to the front.
+        /// Process ids above the hook, to bring the agent's terminal to the front.
         ancestors: Vec<u32>,
     },
 }
@@ -313,6 +314,7 @@ mod tests {
 
     fn reply(session_id: &str) -> Request {
         Request {
+            agent: Agent::Claude,
             session_id: session_id.to_owned(),
             project: "proj".to_owned(),
             ask: Ask::Reply {
@@ -353,6 +355,7 @@ mod tests {
 
     fn request(session_id: &str, tool: &str, detail: &str) -> Request {
         Request {
+            agent: Agent::Claude,
             session_id: session_id.to_owned(),
             project: "proj".to_owned(),
             ask: Ask::Permission {
@@ -436,6 +439,7 @@ mod tests {
         let mut requests = Requests::default();
         let (asked, answer) = mpsc::channel();
         let ask = Request {
+            agent: Agent::Claude,
             session_id: "s2".to_owned(),
             project: "site".to_owned(),
             ask: Ask::Questions(vec![question("Framework?", &["React"], false)]),

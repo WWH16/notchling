@@ -13,6 +13,9 @@ pub const MAX_LINE_BYTES: u64 = 1024 * 1024;
 /// Where an event came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origin {
+    /// Which CLI sent this event. Missing on messages from older notchling hooks.
+    #[serde(default)]
+    pub agent: Agent,
     pub session_id: String,
     /// Project folder name, for display.
     pub project: String,
@@ -20,13 +23,33 @@ pub struct Origin {
     pub ancestors: Vec<u32>,
 }
 
-/// Something that happened in a Claude Code session.
+/// An AI coding CLI whose activity can arrive through hooks.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Agent {
+    #[default]
+    Claude,
+    Gemini,
+}
+
+impl Agent {
+    /// The name shown on a permission or completion card.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Gemini => "Gemini",
+        }
+    }
+}
+
+/// Something that happened in a supported coding-agent session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
     /// A second launch asks the running instance to open the detail panel.
     ShowPanel,
-    /// Claude wants to use a tool; the hook waits for a [`Decision`].
+    /// An agent wants to use a tool; the hook waits for a [`Decision`].
     PermissionRequest {
         origin: Origin,
         tool: String,
@@ -50,8 +73,8 @@ pub enum Event {
     },
     /// Claude is waiting for the user, e.g. idle or asking a question.
     NeedsInput { origin: Origin, message: String },
-    /// Claude finished its turn; the hook waits for a [`Decision::Replied`] that keeps
-    /// the conversation going, or anything else to let Claude stop.
+    /// The agent finished its turn; the hook waits for a [`Decision::Replied`] that
+    /// keeps the conversation going, or anything else to let it stop.
     TaskDone {
         origin: Origin,
         /// Claude's final reply of the turn; empty when Claude Code sent none.
@@ -153,6 +176,7 @@ mod tests {
 
     fn origin() -> Origin {
         Origin {
+            agent: Agent::Claude,
             session_id: "s1".to_owned(),
             project: "notchling".to_owned(),
             ancestors: vec![10, 20],

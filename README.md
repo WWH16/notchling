@@ -6,8 +6,8 @@
 </picture>
 
 **A Dynamic Island for Windows that watches your AI agents.**
-Answer Claude Code's requests, follow your usage limits and see your system load from
-a small notch at the edge of the screen.
+Review Claude Code and Gemini CLI tool calls, follow your usage limits and see your
+system load from a small notch at the edge of the screen.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078d4)
@@ -15,7 +15,7 @@ a small notch at the edge of the screen.
 [![Slint](https://img.shields.io/badge/UI-Slint-2379f4)](https://slint.dev)
 
 [Features](#features) · [Install](#install) · [Use](#use) ·
-[Claude Code hooks](#claude-code-hooks) · [Settings](#settings) ·
+[Claude Code hooks](#claude-code-hooks) · [Gemini CLI hooks](#gemini-cli-hooks) · [Settings](#settings) ·
 [Privacy](#network-and-files) · [Uninstall](#uninstall)
 
 </div>
@@ -29,6 +29,8 @@ and shows:
   multiple-choice questions, or reply to Claude when it finishes a turn, without
   switching windows. The full command is always shown, and nothing is ever approved
   for you.
+- **Gemini CLI approvals.** Review each tool call on the notch, allow or deny it, and
+  send a reply back to Gemini after a turn.
 - **AI usage limits.** How much of your Claude, ChatGPT (Codex) or Gemini limit is
   used, when it resets, tokens, burn rate and the provider's status.
 - **Agent activity.** How long Claude has been working, and a short alert when it
@@ -164,6 +166,22 @@ The notch talks to the hooks over a named pipe that only your Windows user can o
 While Claude Code is working, notchling keeps the PC from going to sleep. It lets go
 when Claude finishes or waits for you, and after two hours at the latest.
 
+## Gemini CLI hooks
+
+Install these hooks separately when you want Gemini tool calls and replies on the notch:
+
+```powershell
+notchling.exe --install-gemini-hooks
+```
+
+This backs up `%USERPROFILE%\.gemini\settings.json`, then adds notchling to Gemini's+`BeforeTool`, `AfterTool` and `AfterAgent` hooks. Existing settings and hooks are kept.+The `BeforeTool` hook matches every tool, so each call pauses for your decision. Review+the full input before allowing it. If notchling is unavailable or the request times out,+the hook denies the tool call; Gemini's hook system otherwise continues when a hook+does not return output. Choosing **Back to Gemini** denies the current call and returns+focus to the terminal. A reply typed after Gemini finishes asks Gemini to retry with+that reply. See [Gemini CLI's hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)+for its input and output rules.
+
+Remove the hooks with:
+
+```powershell
+notchling.exe --uninstall-gemini-hooks
+```
+
 ## Usage data
 
 | Provider | Source | Exact or estimated |
@@ -248,6 +266,8 @@ It writes:
 - `%LOCALAPPDATA%\notchling\crash.log`, only if it crashes;
 - `%USERPROFILE%\.claude\settings.json` and its backups, when you install or remove
   the hooks;
+- `%USERPROFILE%\.gemini\settings.json` and its backups, when you install or remove
+  the Gemini CLI hooks;
 - the registry key `HKCU\Software\Classes\AppUserModelId\notchling`, the first time it
   shows a Windows notification. Windows only shows notifications from apps it knows.
 
@@ -268,6 +288,8 @@ notchling's own logo and icons are in [assets/logo](assets/logo), with how to us
    ```powershell
    notchling.exe --uninstall-hooks
    ```
+
+   If you installed Gemini CLI hooks, also run `notchling.exe --uninstall-gemini-hooks`.
 
 2. Quit notchling (right-click, **Quit notchling**) and delete the exe, plus its
    shortcut in `shell:startup` if you made one.

@@ -139,6 +139,7 @@ fn wait_for_answer(
 fn queue(requests: &Mutex<Requests>, origin: Origin, ask: Ask) -> (RequestId, Receiver<Decision>) {
     let (reply, decision) = mpsc::channel();
     let request = Request {
+        agent: origin.agent,
         session_id: origin.session_id,
         project: origin.project,
         ask,

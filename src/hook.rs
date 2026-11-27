@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::config::Config;
 use crate::pipe;
 use crate::process;
-use crate::protocol::{self, Decision, Event, Origin, Question};
+use crate::protocol::{self, Agent, Decision, Event, Origin, Question};
 
 /// Largest stdin payload accepted from Claude Code.
 const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
@@ -94,6 +94,7 @@ fn handle_stdin() -> Option<String> {
 /// Turns a hook payload into a notch event, or `None` for events the notch ignores.
 fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
     let origin = Origin {
+        agent: Agent::Claude,
         session_id: input.session_id.clone(),
         project: project_name(&input.cwd),
         ancestors,

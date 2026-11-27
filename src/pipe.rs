@@ -266,7 +266,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::protocol::{self, Decision, Event, Origin};
+    use crate::protocol::{self, Agent, Decision, Event, Origin};
 
     fn unique_name() -> String {
         static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -298,6 +298,7 @@ mod tests {
         let client = connect(&name).expect("server is listening");
         let sent = Event::TaskDone {
             origin: Origin {
+                agent: Agent::Claude,
                 session_id: "s".to_owned(),
                 project: "p".to_owned(),
                 ancestors: vec![1],

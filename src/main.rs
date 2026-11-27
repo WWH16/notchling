@@ -194,7 +194,7 @@ fn main() -> anyhow::Result<()> {
             let shape_clip = Rc::clone(&clip);
             notch.on_shape_changed(move || shape_clip());
             drag_and_stick(&notch, &placement, &clip);
-            answer_with_shortcuts(&notch, &native);
+            install_shortcuts(&notch, &native);
             let typing = Rc::clone(&native);
             notch.on_reply_focus_requested(move || typing.activate());
             let weak = notch.as_weak();
@@ -225,8 +225,14 @@ fn main() -> anyhow::Result<()> {
                         select_provider(&notch, &menu_usages, &status_switch, Some(provider));
                     }
                     Some(MenuChoice::Settings) => {
-                        let saved =
-                            apply_settings(&notch, &menu_usages, &status_switch, &placement, &clip);
+                        let saved = apply_settings(
+                            &notch,
+                            &menu_usages,
+                            &status_switch,
+                            &placement,
+                            &clip,
+                            &native,
+                        );
                         // A window that cannot open leaves everything as it is.
                         let _ = settings::open(&menu_settings, saved);
                     }
@@ -385,17 +391,21 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
     })
 }
 
-/// Lets Ctrl+Alt+Y and Ctrl+Alt+N answer the request on the notch, when the config allows
-/// it. The keys are claimed only while a permission request shows, the one card they
-/// answer, and the notch is not hidden behind a fullscreen app.
-fn answer_with_shortcuts(notch: &Notch, native: &Rc<NotchWindow>) {
+/// Installs Ctrl+Alt+P for the pinned panel and Ctrl+Alt+Y/N for permission requests.
+/// Request keys are claimed only while a permission card is visible and answer that card.
+fn install_shortcuts(notch: &Notch, native: &Rc<NotchWindow>) {
+    native.set_panel_shortcut(Config::load().panel_shortcut());
     let weak = notch.as_weak();
     native.on_shortcut(move |shortcut| {
         let weak = weak.clone();
         // Answered once the window procedure has returned, not inside it.
         Timer::single_shot(Duration::ZERO, move || {
             if let Some(notch) = weak.upgrade() {
-                notch.invoke_answer(shortcut.into());
+                match shortcut {
+                    Shortcut::Allow => notch.invoke_answer(Choice::Allow),
+                    Shortcut::Deny => notch.invoke_answer(Choice::Deny),
+                    Shortcut::OpenPanel => notch.invoke_pin_panel(),
+                }
             }
         });
     });
@@ -564,12 +574,14 @@ fn apply_settings(
     status_switch: &Sender<Option<Provider>>,
     placement: &Rc<RefCell<Placement>>,
     clip: &Rc<dyn Fn()>,
+    native: &Rc<NotchWindow>,
 ) -> impl Fn(&Config) + 'static {
     let weak = notch.as_weak();
     let usages = Arc::clone(usages);
     let status_switch = status_switch.clone();
     let placement = Rc::clone(placement);
     let clip = Rc::clone(clip);
+    let native = Rc::clone(native);
     move |config| {
         let shown = {
             let mut usages = lock_usages(&usages);
@@ -582,6 +594,7 @@ fn apply_settings(
         let Some(notch) = weak.upgrade() else {
             return;
         };
+        native.set_panel_shortcut(config.panel_shortcut());
         show_preferences(&notch, config);
         let next = config.shown_provider();
         if next != shown {
@@ -1424,15 +1437,6 @@ impl From<Health> for ui::Health {
             Health::Operational => Self::Operational,
             Health::Degraded => Self::Degraded,
             Health::Down => Self::Down,
-        }
-    }
-}
-
-impl From<Shortcut> for Choice {
-    fn from(shortcut: Shortcut) -> Self {
-        match shortcut {
-            Shortcut::Allow => Self::Allow,
-            Shortcut::Deny => Self::Deny,
         }
     }
 }

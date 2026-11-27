@@ -1142,6 +1142,13 @@ export component Notch inherits Window {
         }
     }
 
+    /// Opens the detail panel and keeps it pinned until the user closes it.
+    public function pin-panel() {
+        self.dismissed = false;
+        self.expanded = true;
+        self.pinned = true;
+    }
+
     // A short attention message; Rust sets and clears it. Its mark is the provider it
     // is about: Claude for a session, the provider for a usage alert.
     in property <bool> alert-active;

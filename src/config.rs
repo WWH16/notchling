@@ -51,6 +51,9 @@ pub struct Config {
     /// Whether Ctrl+Alt+Y and Ctrl+Alt+N answer the permission request on the notch.
     /// Off by default: a global key that allows commands is opt-in.
     request_shortcuts: bool,
+    /// Whether Ctrl+Alt+P opens and pins the detail panel. Off by default because it is
+    /// a global shortcut.
+    panel_shortcut: bool,
     /// Whether Windows plays a notification chime when a request card arrives.
     request_sound: bool,
     /// Whether the idle notch tucks into a thin sliver on the left and right edges until
@@ -89,6 +92,7 @@ impl Default for Config {
             monitor: None,
             claude_account: None,
             request_shortcuts: false,
+            panel_shortcut: false,
             request_sound: false,
             tuck: false,
             show_cpu: true,
@@ -212,6 +216,16 @@ impl Config {
 
     pub fn set_request_shortcuts(&mut self, enabled: bool) {
         self.request_shortcuts = enabled;
+    }
+
+    /// Whether Ctrl+Alt+P opens and pins the detail panel.
+    #[must_use]
+    pub fn panel_shortcut(&self) -> bool {
+        self.panel_shortcut
+    }
+
+    pub fn set_panel_shortcut(&mut self, enabled: bool) {
+        self.panel_shortcut = enabled;
     }
 
     /// Whether a sound plays when a request card arrives on the notch.

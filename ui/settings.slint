@@ -40,6 +40,7 @@ export component Settings inherits Window {
     in-out property <int> permission-wait;
     in-out property <int> gemini-limit;
     in-out property <bool> request-shortcuts;
+    in-out property <bool> panel-shortcut;
     in-out property <bool> request-sound;
     in-out property <bool> tuck;
     in-out property <bool> show-cpu;
@@ -124,6 +125,11 @@ export component Settings inherits Window {
                 text: "Animate activity and request transitions";
                 checked <=> root.agent-motion;
             }
+            CheckBox {
+                text: "Ctrl+Alt+P opens and pins the detail panel";
+                checked <=> root.panel-shortcut;
+            }
+            Hint { text: "This global shortcut is off by default."; }
         }
 
         Rectangle {

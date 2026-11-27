@@ -485,6 +485,8 @@ Suggested UI polish:
   `style: refine settings hierarchy`.
 - [x] **11.3** Give hover intent time to settle before expanding the panel (250 ms).
   Commit `fix: delay hover panel expansion`.
+- [x] **11.4** Add opt-in Ctrl+Alt+P to open and pin the detail panel. Commit
+  `feat: add a shortcut to pin the panel`.
 
 ## Deviations from SPEC.md
 

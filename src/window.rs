@@ -19,7 +19,7 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegG
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, SetFocus, UnregisterHotKey, VIRTUAL_KEY,
-    VK_N, VK_Y,
+    VK_N, VK_P, VK_Y,
 };
 use windows::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
@@ -58,24 +58,27 @@ thread_local! {
     static ON_SHORTCUT: RefCell<Option<ShortcutHandler>> = const { RefCell::new(None) };
 }
 
-/// A global shortcut that answers the permission request on the notch: Ctrl+Alt and a
-/// letter.
+/// A global shortcut for a permission request or the panel: Ctrl+Alt and a letter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
     /// Ctrl+Alt+Y.
     Allow,
     /// Ctrl+Alt+N.
     Deny,
+    /// Ctrl+Alt+P.
+    OpenPanel,
 }
 
 impl Shortcut {
-    const ALL: [Self; 2] = [Self::Allow, Self::Deny];
+    const REQUEST: [Self; 2] = [Self::Allow, Self::Deny];
+    const ALL: [Self; 3] = [Self::Allow, Self::Deny, Self::OpenPanel];
 
     /// The hotkey id, unique within the notch window.
     fn id(self) -> i32 {
         match self {
             Self::Allow => 1,
             Self::Deny => 2,
+            Self::OpenPanel => 3,
         }
     }
 
@@ -83,6 +86,7 @@ impl Shortcut {
         match self {
             Self::Allow => VK_Y,
             Self::Deny => VK_N,
+            Self::OpenPanel => VK_P,
         }
     }
 
@@ -627,7 +631,7 @@ impl NotchWindow {
     /// Claims the [`Shortcut`]s from every other app. A key another app already holds
     /// stays with it.
     pub fn claim_shortcuts(&self) {
-        for shortcut in Shortcut::ALL {
+        for shortcut in Shortcut::REQUEST {
             let modifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
             // SAFETY: `hwnd` is a live window of this thread, which receives WM_HOTKEY.
             let _ = unsafe {
@@ -643,7 +647,27 @@ impl NotchWindow {
 
     /// Gives the [`Shortcut`]s back to other apps; harmless when they were not claimed.
     pub fn release_shortcuts(&self) {
-        for shortcut in Shortcut::ALL {
+        for shortcut in Shortcut::REQUEST {
+            // SAFETY: `hwnd` is a live window of this thread.
+            let _ = unsafe { UnregisterHotKey(Some(self.hwnd), shortcut.id()) };
+        }
+    }
+
+    /// Registers or releases the opt-in shortcut that opens and pins the panel.
+    pub fn set_panel_shortcut(&self, enabled: bool) {
+        let shortcut = Shortcut::OpenPanel;
+        if enabled {
+            let modifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+            // SAFETY: `hwnd` is a live window of this thread, which receives WM_HOTKEY.
+            let _ = unsafe {
+                RegisterHotKey(
+                    Some(self.hwnd),
+                    shortcut.id(),
+                    modifiers,
+                    shortcut.key().0.into(),
+                )
+            };
+        } else {
             // SAFETY: `hwnd` is a live window of this thread.
             let _ = unsafe { UnregisterHotKey(Some(self.hwnd), shortcut.id()) };
         }

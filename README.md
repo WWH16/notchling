@@ -79,9 +79,15 @@ the detail panel in the running instance.
 
 The notch flows out of its screen edge in concave curves. It shows the selected
 provider's logo inside a ring with the share of its limit, then CPU and GPU. The ring
-is green, turns amber at 80% and red at 95%. While Claude Code is working, Claude's
-mark shows how long, such as "12m", with "×2" when two sessions are, and a soft light
-circles the notch's outline in Claude's colour.
+is green, turns amber at 80% and red at 95%. While Claude Code is working, a small
+bubble splits off beside the notch, like a drop pulling free, with Claude's turning
+mark and how long it has worked, such as "12m", with "×2" when two sessions are. It
+merges back when the panel opens or a request arrives.
+
+Every change of shape rides a spring that keeps its speed when interrupted, so a
+pointer that leaves mid-morph turns the notch around smoothly. The pill leans toward a
+pointer resting on it and gives a little under a press, and content slides out of the
+screen edge as it fades in.
 
 - **Hover** the pill and, after a moment's rest, the panel opens with every limit the
   provider has, each as a bar in the same green, amber and red, with how much is used
@@ -181,7 +187,15 @@ Install these hooks separately when you want Gemini tool calls and replies on th
 notchling.exe --install-gemini-hooks
 ```
 
-This backs up `%USERPROFILE%\.gemini\settings.json`, then adds notchling to Gemini's+`BeforeTool`, `AfterTool` and `AfterAgent` hooks. Existing settings and hooks are kept.+The `BeforeTool` hook matches every tool, so each call pauses for your decision. Review+the full input before allowing it. If notchling is unavailable or the request times out,+the hook denies the tool call; Gemini's hook system otherwise continues when a hook+does not return output. Choosing **Back to Gemini** denies the current call and returns+focus to the terminal. A reply typed after Gemini finishes asks Gemini to retry with+that reply. See [Gemini CLI's hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)+for its input and output rules.
+This backs up `%USERPROFILE%\.gemini\settings.json`, then adds notchling to Gemini's
++`BeforeTool`, `AfterTool` and `AfterAgent` hooks. Existing settings and hooks are kept.
++The `BeforeTool` hook matches every tool, so each call pauses for your decision. Review
++the full input before allowing it. If notchling is unavailable or the request times out,
++the hook denies the tool call; Gemini's hook system otherwise continues when a hook
++does not return output. Choosing **Back to Gemini** denies the current call and returns
++focus to the terminal. A reply typed after Gemini finishes asks Gemini to retry with
++that reply. See [Gemini CLI's hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)
++for its input and output rules.
 
 Remove the hooks with:
 
@@ -237,7 +251,7 @@ Right-click the notch and choose **Settings…**, or edit
 | `tuck` | `false` | On the left or right edge, the notch waits as a thin sliver until you point at it |
 | `show_cpu` | `true` | Show CPU load on the pill, and RAM in the panel |
 | `show_gpu` | `true` | Show GPU load on the pill, and VRAM in the panel |
-| `agent_motion` | `true` | Animate the notch while Claude works and when a request arrives; a still outline when off |
+| `agent_motion` | `true` | Animate the notch while Claude works and when a request arrives; the bubble appears and the mark rests still when off |
 | `edge` | `"top"` | The screen edge the notch sticks to: `"top"`, `"bottom"`, `"left"` or `"right"`; set by dragging |
 | `position` | `0.5` | Where along that edge it sits, from 0 to 1 (left to right, or top to bottom on a side edge); set by dragging |
 | `offer_hooks` | `true` | Ask at start to add the Claude Code hooks when they are missing; turned off when you answer No |

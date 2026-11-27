@@ -51,11 +51,18 @@ export global Theme {
     // Windows "Show animations" is off: shapes change at once and only fades remain.
     in property <bool> reduce-motion;
     // Motion: what leaves fades for `quick`; what arrives waits that long and fades for
-    // `fade`, inside a morph that takes a third longer on the way in than on the way out.
-    out property <duration> quick: 80ms;
-    out property <duration> fade: 140ms;
-    out property <duration> morph: self.reduce-motion ? 0ms : 240ms;
-    out property <duration> morph-out: self.reduce-motion ? 0ms : 180ms;
+    // `fade`. The shape rides springs, which keep their speed when a new target cuts in,
+    // so a pointer that leaves mid-morph turns the shape around instead of restarting it.
+    // `morph` is the spring growing the shape, with a slight overshoot; `morph-out` the
+    // one settling it back, with none.
+    out property <duration> quick: 90ms;
+    out property <duration> fade: 180ms;
+    out property <duration> morph: self.reduce-motion ? 0ms : 440ms;
+    out property <duration> morph-out: self.reduce-motion ? 0ms : 340ms;
+    // The working session's bubble splitting off the notch and merging back.
+    out property <duration> drop: self.reduce-motion ? 0ms : 620ms;
+    // How far content slides out of the screen edge as it fades in.
+    out property <length> rise: self.reduce-motion ? 0px : 6px * self.text-scale;
     // A ring or a bar easing to a new reading.
     out property <duration> reading: self.reduce-motion ? 0ms : 300ms;
 }
@@ -484,122 +491,6 @@ component PillOutline inherits Rectangle {
     border-bottom-right-radius: self.radius-bottom-right;
 }
 
-// While an agent works, an outline in its colour that breathes over 2 s; a still
-// outline when motion is off. This one rings a notch that floats free of any edge.
-component WorkingGlow inherits Rectangle {
-    in property <color> fill;
-    in property <bool> animate-glow: true;
-    in property <length> radius-top-left;
-    in property <length> radius-top-right;
-    in property <length> radius-bottom-left;
-    in property <length> radius-bottom-right;
-
-    // Only read while `animate-glow` is on, so a still outline redraws once.
-    private property <float> breath: self.animate-glow
-        ? 0.5 - 0.5 * cos(mod(animation-tick(), 2s) / 2s * 360deg) : 0.5;
-
-    PillOutline {
-        pill-width: root.width;
-        pill-height: root.height;
-        radius-top-left: root.radius-top-left;
-        radius-top-right: root.radius-top-right;
-        radius-bottom-left: root.radius-bottom-left;
-        radius-bottom-right: root.radius-bottom-right;
-        fill: root.fill.with-alpha(0.45 + 0.55 * root.breath);
-    }
-}
-
-// The same outline for a notch stuck to an edge: one line along the whole silhouette,
-// down one shoulder's curve, around the body and up the other shoulder, open against
-// the screen edge. Laid out along the edge: `u` runs along it, `v` away from it.
-component SilhouetteGlow inherits Path {
-    in property <NotchEdge> edge;
-    in property <color> glow;
-    in property <bool> animate-glow: true;
-    // The body's length along the edge and how far it reaches out from it.
-    in property <length> span;
-    in property <length> depth;
-    in property <length> corner;
-    // How far each shoulder reaches along the edge and out from it.
-    in property <length> shoulder-span;
-    in property <length> shoulder-depth;
-    in property <length> line: 1.5px;
-
-    private property <bool> upright: self.edge == NotchEdge.left || self.edge == NotchEdge.right;
-    // The bottom and left edges mirror the top one, which turns every arc the other way.
-    private property <bool> mirrored: self.edge == NotchEdge.bottom || self.edge == NotchEdge.left;
-    // Slint fits the viewbox inside the element less the line's width, so a viewbox
-    // that much smaller draws one unit per pixel, with the whole line inside the shape
-    // and the window's region.
-    private property <float> thick: self.line / 1px;
-    private property <float> su: self.shoulder-span / 1px;
-    private property <float> sv: self.shoulder-depth / 1px;
-    private property <float> near: self.su;
-    private property <float> far: self.su + self.span / 1px - self.thick;
-    private property <float> out: self.depth / 1px - self.thick;
-    private property <float> turn: max(self.corner / 1px - self.thick / 2, 0);
-    private property <float> breath: self.animate-glow
-        ? 0.5 - 0.5 * cos(mod(animation-tick(), 2s) / 2s * 360deg) : 0.5;
-    pure function px(u: float, v: float) -> float {
-        return !self.upright ? u : self.edge == NotchEdge.right ? self.out - v : v;
-    }
-    pure function py(u: float, v: float) -> float {
-        return self.upright ? u : self.edge == NotchEdge.bottom ? self.out - v : v;
-    }
-
-    width: self.upright ? self.depth : self.span + 2 * self.shoulder-span;
-    height: self.upright ? self.span + 2 * self.shoulder-span : self.depth;
-    viewbox-width: (self.width - self.line) / 1px;
-    viewbox-height: (self.height - self.line) / 1px;
-    stroke: self.glow.with-alpha(0.45 + 0.55 * self.breath);
-    stroke-width: self.line;
-
-    MoveTo {
-        x: root.px(0, 0);
-        y: root.py(0, 0);
-    }
-    ArcTo {
-        x: root.px(root.near, root.sv);
-        y: root.py(root.near, root.sv);
-        radius-x: root.upright ? root.sv : root.near;
-        radius-y: root.upright ? root.near : root.sv;
-        sweep: !root.mirrored;
-    }
-    LineTo {
-        x: root.px(root.near, root.out - root.turn);
-        y: root.py(root.near, root.out - root.turn);
-    }
-    ArcTo {
-        x: root.px(root.near + root.turn, root.out);
-        y: root.py(root.near + root.turn, root.out);
-        radius-x: root.turn;
-        radius-y: root.turn;
-        sweep: root.mirrored;
-    }
-    LineTo {
-        x: root.px(root.far - root.turn, root.out);
-        y: root.py(root.far - root.turn, root.out);
-    }
-    ArcTo {
-        x: root.px(root.far, root.out - root.turn);
-        y: root.py(root.far, root.out - root.turn);
-        radius-x: root.turn;
-        radius-y: root.turn;
-        sweep: root.mirrored;
-    }
-    LineTo {
-        x: root.px(root.far, root.sv);
-        y: root.py(root.far, root.sv);
-    }
-    ArcTo {
-        x: root.px(root.far + root.near, 0);
-        y: root.py(root.far + root.near, 0);
-        radius-x: root.upright ? root.sv : root.near;
-        radius-y: root.upright ? root.near : root.sv;
-        sweep: !root.mirrored;
-    }
-}
-
 // One flared, rounded-tip petal of Claude's starburst in a 100x100 viewbox, radiating
 // from the hub at `angle` with fixed length and thickness.
 component ClaudeRay inherits Path {
@@ -692,6 +583,115 @@ component WorkingLogo inherits Rectangle {
             angle: base-angle + 2.5deg * self.w1 + 1.0deg * self.w2;
         }
     }
+}
+
+// The working session, split off the notch as a small capsule of its own: Claude's
+// turning mark and how long it has worked. Upright on a side edge, so it stays narrower
+// than the notch above it.
+component SessionBubble inherits Rectangle {
+    in property <string> time;
+    in property <int> sessions;
+    in property <bool> upright;
+    in property <bool> animate-rays;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+    private property <length> side: 26px * Theme.text-scale;
+    width: max(self.side, self.upright ? column.preferred-width : row.preferred-width);
+    height: self.upright ? max(self.width, column.preferred-height) : self.side;
+    border-radius: min(self.width, self.height) / 2;
+
+    row := HorizontalLayout {
+        visible: !root.upright;
+        alignment: center;
+        padding-left: 7px;
+        padding-right: 9px;
+        spacing: 5px;
+        WorkingLogo {
+            animate-rays: root.animate-rays;
+        }
+        Value {
+            text: root.time;
+            font-size: Theme.size-label;
+        }
+        if root.sessions > 1: Label {
+            text: "×\{root.sessions}";
+        }
+    }
+    column := VerticalLayout {
+        visible: root.upright;
+        alignment: center;
+        padding: 6px;
+        spacing: 2px;
+        HorizontalLayout {
+            alignment: center;
+            WorkingLogo {
+                animate-rays: root.animate-rays;
+            }
+        }
+        Value {
+            text: root.time;
+            font-size: Theme.size-label;
+            horizontal-alignment: center;
+        }
+        if root.sessions > 1: Label {
+            text: "×\{root.sessions}";
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The bridge between the notch and its bubble as they split or merge: a band whose two
+// sides curve in and pinch to a point as `waist` runs from 1 to 0, like a drop of ink
+// pulling free. Laid out along the edge: `span` runs along it, `thickness` across.
+component Neck inherits Path {
+    in property <bool> upright;
+    in property <length> span;
+    in property <length> thickness;
+    in property <float> waist;
+    private property <float> l: self.span / 1px;
+    private property <float> t: self.thickness / 1px;
+    // A quadratic curve's middle lies halfway between its ends' midpoint and its control
+    // point, so these controls leave each side's middle `waist` of half the band.
+    private property <float> in-near: self.t * (1 - self.waist);
+    private property <float> in-far: self.t * self.waist;
+    pure function px(u: float, v: float) -> float {
+        return self.upright ? v : u;
+    }
+    pure function py(u: float, v: float) -> float {
+        return self.upright ? u : v;
+    }
+    width: self.upright ? self.thickness : self.span;
+    height: self.upright ? self.span : self.thickness;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+
+    MoveTo {
+        x: root.px(0, 0);
+        y: root.py(0, 0);
+    }
+    QuadraticTo {
+        x: root.px(root.l, 0);
+        y: root.py(root.l, 0);
+        control-x: root.px(root.l / 2, root.in-near);
+        control-y: root.py(root.l / 2, root.in-near);
+    }
+    LineTo {
+        x: root.px(root.l, root.t);
+        y: root.py(root.l, root.t);
+    }
+    QuadraticTo {
+        x: root.px(0, root.t);
+        y: root.py(0, root.t);
+        control-x: root.px(root.l / 2, root.in-far);
+        control-y: root.py(root.l / 2, root.in-far);
+    }
+    Close { }
 }
 
 // One option of a question: its label over its description, the whole row a button.
@@ -1196,7 +1196,9 @@ export component Notch inherits Window {
     // The size the shape is heading to, shoulders included, with room for the request
     // card's spring. Rust clips the window to it, growing the region at once and
     // shrinking it after the animation, so clicks elsewhere pass through.
-    private property <length> spring-room: self.has-request && self.animate-agent ? 16px * Theme.text-scale : 0;
+    private property <length> spring-room: Theme.reduce-motion ? 0
+        : (self.has-request && self.animate-agent ? 16px
+            : self.expanded || self.alert-active ? 8px : 0) * Theme.text-scale;
     out property <length> shape-width: min(self.fixed-width,
         self.target-width + (self.vertical ? 0 : 2 * self.target-shoulder) + self.spring-room);
     out property <length> shape-height: min(self.fixed-height,
@@ -1260,7 +1262,8 @@ export component Notch inherits Window {
     }
     private property <bool> pinned;
     private property <bool> dismissed;
-    private property <bool> hovered: hover.has-hover;
+    // The bubble counts as the notch, so pointing at it opens the panel it merges into.
+    private property <bool> hovered: hover.has-hover || bubble.hovered;
     changed hovered => {
         if !self.hovered {
             self.dismissed = false;
@@ -1301,21 +1304,90 @@ export component Notch inherits Window {
 
     private property <length> target-width: self.has-request ? request-width
         : self.alert-active ? alert-width
-        : self.expanded ? open-width : idle-width;
+        : self.expanded ? open-width : idle-width + (self.peeking && !self.vertical ? self.peek-along : 0);
     private property <length> target-height: self.has-request ? request-height
         : self.alert-active ? alert-height
-        : self.expanded ? open-height : idle-height;
+        : self.expanded ? open-height : idle-height + (self.peeking && self.vertical ? self.peek-along : 0);
     // On a side edge the notch stands upright; requests and alerts stay wide, since their
     // text needs the room.
     private property <bool> vertical: self.edge == NotchEdge.left || self.edge == NotchEdge.right;
     private property <bool> tucked: self.tuck && self.vertical && !self.hovered && !self.expanded
         && !self.has-request && !self.alert-active && !self.floating;
     private property <bool> working: self.activity != "";
-    // The working outline shows on the idle pill only: an open panel or a card keeps to
-    // its content. It is Claude's colour, since the sessions timed are Claude's.
-    private property <bool> glowing: self.working && !self.expanded && !self.has-request && !self.alert-active;
-    // Stuck to its edge with its shoulders out, not picked up or gliding back.
-    private property <bool> attached: self.edge-round < 0.01;
+    // The idle pill leans toward a pointer resting on it, before the panel opens, and
+    // gives a little under a press; it grows `peek-along` along the edge and a quarter
+    // of that out from it.
+    private property <bool> peeking: self.hovered && !self.expanded && !self.has-request
+        && !self.alert-active && !self.tucked && !self.floating && !Theme.reduce-motion;
+    private property <length> peek-along: 10px * Theme.text-scale;
+    private property <float> peek: self.peeking ? (hover.pressed ? -0.4 : 1) : 0;
+    animate peek {
+        duration: 320ms;
+        easing: spring(0.3);
+    }
+    private property <length> peek-u: self.peek-along * self.peek;
+    private property <length> peek-v: self.peek-along / 4 * self.peek;
+
+    // While Claude works, its session splits off the idle notch into a bubble beside it
+    // along the edge, and merges back when the notch opens, takes a card or tucks away.
+    // `split` runs from 0, hidden under the notch's far end, to 1, out at `bubble-gap`.
+    private property <bool> bubble-shown: self.working && !self.expanded && !self.has-request
+        && !self.alert-active && !self.tucked;
+    private property <float> split: self.bubble-shown ? 1 : 0;
+    animate split {
+        duration: root.animate-agent ? Theme.drop : 0ms;
+        // Out only once a closing card or panel has mostly settled, so the bubble drops
+        // from the notch and not from under the card; in at once.
+        delay: root.bubble-shown && root.animate-agent ? Theme.fade : 0ms;
+        easing: spring(0.32);
+    }
+    private property <length> bubble-gap: 8px * Theme.text-scale;
+    private property <length> bubble-along: self.vertical ? bubble.height : bubble.width;
+    // Where the notch ends along the edge, and the bubble's centre across it, held at the
+    // idle notch's middle so a merge into the growing panel stays on the edge.
+    private property <length> notch-end: self.vertical ? pill.y + pill.height : pill.x + pill.width;
+    private property <length> bubble-cross: self.edge == NotchEdge.top ? self.drawn-idle-height / 2
+        : self.edge == NotchEdge.bottom ? self.height - self.drawn-idle-height / 2
+        : self.edge == NotchEdge.left ? self.drawn-idle-width / 2 : self.width - self.drawn-idle-width / 2;
+    private property <length> bubble-start: self.notch-end - self.bubble-along
+        + self.split * (self.bubble-along + self.bubble-gap);
+    // How far the bubble has pulled clear of the notch; the neck between them thins as
+    // it does and snaps just before the bubble comes to rest.
+    private property <length> bubble-clear: self.bubble-start - self.notch-end;
+    private property <float> neck-waist: sqrt(clamp(1 - self.bubble-clear / (self.bubble-gap * 0.85), 0, 1));
+    // The room the bubble and its neck may take at rest, overshoot included, in window
+    // coordinates; empty while it is in. Rust adds it to the window's clickable region.
+    private property <bool> bubble-out: self.bubble-shown || self.split > 0.01;
+    private property <length> bubble-room-start: self.bubble-out
+        ? (self.vertical ? self.height : self.width) / 2
+            + ((self.vertical ? self.idle-height : self.idle-width) - 2 * pill.corner) / 2
+        : 0;
+    private property <length> bubble-room-end: self.bubble-out
+        ? (self.vertical ? self.height : self.width) / 2
+            + ((self.vertical ? self.idle-height : self.idle-width) + self.peek-along) / 2
+            + self.bubble-gap + self.bubble-along + 6px * Theme.text-scale
+        : 0;
+    private property <length> bubble-cross-size: (self.vertical ? bubble.width : bubble.height) + 2px;
+    out property <length> bubble-left: !self.bubble-out ? 0 : self.vertical
+        ? self.bubble-cross - self.bubble-cross-size / 2 : self.bubble-room-start;
+    out property <length> bubble-right: !self.bubble-out ? 0 : self.vertical
+        ? self.bubble-cross + self.bubble-cross-size / 2 : self.bubble-room-end;
+    out property <length> bubble-top: !self.bubble-out ? 0 : self.vertical
+        ? self.bubble-room-start : self.bubble-cross - self.bubble-cross-size / 2;
+    out property <length> bubble-bottom: !self.bubble-out ? 0 : self.vertical
+        ? self.bubble-room-end : self.bubble-cross + self.bubble-cross-size / 2;
+    changed bubble-left => {
+        self.shape-changed();
+    }
+    changed bubble-right => {
+        self.shape-changed();
+    }
+    changed bubble-top => {
+        self.shape-changed();
+    }
+    changed bubble-bottom => {
+        self.shape-changed();
+    }
     // The idle pill fits what it shows, so turning readings off shrinks it.
     private property <length> idle-width: self.tucked ? 6px
         : self.vertical ? 56px * Theme.text-scale
@@ -1336,8 +1408,8 @@ export component Notch inherits Window {
     private property <length> drawn-open-width: self.open-width;
     private property <length> drawn-open-height: self.open-height;
     animate drawn-idle-width, drawn-idle-height, drawn-open-width, drawn-open-height {
-        duration: Theme.morph;
-        easing: ease-out;
+        duration: Theme.morph-out;
+        easing: spring(0);
     }
     // Each view keeps its final size and its place against the screen edge while the pill
     // morphs around it, so its content is revealed, not reflowed.
@@ -1348,6 +1420,16 @@ export component Notch inherits Window {
     pure function pinned-y(height: length) -> length {
         return self.edge == NotchEdge.top ? 0px
             : self.edge == NotchEdge.bottom ? pill.height - height : (pill.height - height) / 2;
+    }
+    // A view sits `Theme.rise` inside the screen edge at no opacity and in place at full,
+    // so content slides out of the edge as it fades in and back as it fades out.
+    pure function rise-x(opacity: float) -> length {
+        return Theme.rise * (1 - opacity)
+            * (self.edge == NotchEdge.left ? -1 : self.edge == NotchEdge.right ? 1 : 0);
+    }
+    pure function rise-y(opacity: float) -> length {
+        return Theme.rise * (1 - opacity)
+            * (self.edge == NotchEdge.top ? -1 : self.edge == NotchEdge.bottom ? 1 : 0);
     }
     private property <length> request-width: 460px * Theme.text-scale;
     // Taller by a line when Claude explains the call; a question is as tall as its
@@ -1396,6 +1478,32 @@ export component Notch inherits Window {
     width: self.fixed-width;
     height: self.fixed-height;
 
+    // Before the body, which covers the neck's end and the bubble while it is in. The
+    // neck runs from inside the notch's round end to the middle of the bubble's.
+    if root.bubble-out && root.neck-waist > 0.04: Neck {
+        private property <length> start: root.notch-end - pill.corner;
+        upright: root.vertical;
+        span: root.bubble-start + min(bubble.width, bubble.height) / 2 - self.start;
+        thickness: min(bubble.width, bubble.height) * 0.86;
+        waist: root.neck-waist;
+        x: root.vertical ? root.bubble-cross - self.thickness / 2 : self.start;
+        y: root.vertical ? self.start : root.bubble-cross - self.thickness / 2;
+        fill: pill.background;
+    }
+    bubble := SessionBubble {
+        visible: root.bubble-out;
+        x: root.vertical ? root.bubble-cross - self.width / 2 : root.bubble-start;
+        y: root.vertical ? root.bubble-start : root.bubble-cross - self.height / 2;
+        upright: root.vertical;
+        time: root.activity;
+        sessions: root.activity-sessions;
+        animate-rays: root.animate-agent && root.bubble-out;
+        background: pill.background;
+        clicked => {
+            root.toggle-panel();
+        }
+    }
+
     // Before the body, so the body covers their overlap.
     if root.shoulder > 0.5px: Shoulder {
         width: root.shoulder;
@@ -1433,8 +1541,10 @@ export component Notch inherits Window {
         y: root.edge == NotchEdge.top ? 0
             : root.edge == NotchEdge.bottom ? parent.height - self.height
             : (parent.height - self.height) / 2;
-        width: root.drawn-idle-width + (root.vertical ? 4px : 10px) * Theme.text-scale * root.pulse-wave;
-        height: root.drawn-idle-height + (root.vertical ? 10px : 4px) * Theme.text-scale * root.pulse-wave;
+        width: root.drawn-idle-width + (root.vertical ? root.peek-v : root.peek-u)
+            + (root.vertical ? 4px : 10px) * Theme.text-scale * root.pulse-wave;
+        height: root.drawn-idle-height + (root.vertical ? root.peek-u : root.peek-v)
+            + (root.vertical ? 10px : 4px) * Theme.text-scale * root.pulse-wave;
         background: root.pill-surface;
         animate background {
             duration: Theme.morph-out;
@@ -1449,8 +1559,8 @@ export component Notch inherits Window {
         property <float> round-left: !root.floating && root.edge == NotchEdge.left ? 0 : 1;
         property <float> round-right: !root.floating && root.edge == NotchEdge.right ? 0 : 1;
         animate round-top, round-bottom, round-left, round-right {
-            duration: Theme.morph;
-            easing: ease-out;
+            duration: Theme.morph-out;
+            easing: spring(0);
         }
         border-top-left-radius: self.corner * min(self.round-top, self.round-left);
         border-top-right-radius: self.corner * min(self.round-top, self.round-right);
@@ -1488,7 +1598,8 @@ export component Notch inherits Window {
             // The panel sits inside, so pointing at one of its chips still counts as
             // pointing at the notch and does not close it.
 
-            // The tucked sliver's mark, in the colour of the usage ring.
+            // The tucked sliver's mark, in the colour of the usage ring, or Claude's while
+            // it works, since a tucked notch has no room for the bubble.
             Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
@@ -1497,10 +1608,13 @@ export component Notch inherits Window {
                 border-radius: 1px;
                 opacity: root.tucked ? 1 : 0;
                 animate opacity { duration: Theme.fade; }
-                background: root.show-usage && root.usage-fraction >= 0 ? Theme.level(root.usage-fraction) : Theme.muted;
+                background: root.working ? Theme.claude
+                    : root.show-usage && root.usage-fraction >= 0 ? Theme.level(root.usage-fraction) : Theme.muted;
             }
 
             idle-row := Rectangle {
+                x: root.rise-x(self.opacity);
+                y: root.rise-y(self.opacity);
                 // The provider leads; the system readings follow, quieter. Both layouts
                 // always exist, so the pill can size itself to the one that shows. Each
                 // keeps its own size and its distance from the pill's leading end, so when
@@ -1543,18 +1657,6 @@ export component Notch inherits Window {
                             text: "\{round(root.gpu * 100)}%";
                         }
                     }
-                    if root.working: HorizontalLayout {
-                        spacing: 5px;
-                        WorkingLogo {
-                            animate-rays: root.animate-agent;
-                        }
-                        Value {
-                            text: root.activity;
-                        }
-                        if root.activity-sessions > 1: Label {
-                            text: "×\{root.activity-sessions}";
-                        }
-                    }
                 }
                 idle-tall := VerticalLayout {
                     y: (parent.height - self.height) / 2 - (root.drawn-idle-height - root.idle-height) / 2;
@@ -1589,24 +1691,6 @@ export component Notch inherits Window {
                         label: "GPU";
                         value: "\{round(root.gpu * 100)}%";
                     }
-                    if root.working: VerticalLayout {
-                        spacing: 3px;
-                        HorizontalLayout {
-                            alignment: center;
-                            WorkingLogo {
-                                animate-rays: root.animate-agent;
-                            }
-                        }
-                        Value {
-                            text: root.activity;
-                            font-size: Theme.size-label;
-                            horizontal-alignment: center;
-                        }
-                        if root.activity-sessions > 1: Label {
-                            text: "×\{root.activity-sessions}";
-                            horizontal-alignment: center;
-                        }
-                    }
                 }
             }
 
@@ -1614,8 +1698,8 @@ export component Notch inherits Window {
                 opacity: 0;
                 // Unseen, its provider chips must not take the idle pill's clicks.
                 visible: self.opacity > 0;
-                x: root.pinned-x(self.width);
-                y: root.pinned-y(self.height);
+                x: root.pinned-x(self.width) + root.rise-x(self.opacity);
+                y: root.pinned-y(self.height) + root.rise-y(self.opacity);
                 width: root.open-width;
                 height: root.open-height;
 
@@ -1750,8 +1834,8 @@ export component Notch inherits Window {
         request-view := VerticalLayout {
             opacity: 0;
             visible: self.opacity > 0;
-            x: root.pinned-x(self.width);
-            y: root.pinned-y(self.height);
+            x: root.pinned-x(self.width) + root.rise-x(self.opacity);
+            y: root.pinned-y(self.height) + root.rise-y(self.opacity);
             width: root.request-width;
             height: root.request-height;
             padding-left: 18px;
@@ -1940,8 +2024,8 @@ export component Notch inherits Window {
         question-view := VerticalLayout {
             opacity: 0;
             visible: self.opacity > 0;
-            x: root.pinned-x(self.width);
-            y: root.pinned-y(self.height);
+            x: root.pinned-x(self.width) + root.rise-x(self.opacity);
+            y: root.pinned-y(self.height) + root.rise-y(self.opacity);
             width: root.request-width;
             height: root.request-height;
             alignment: start;
@@ -2038,8 +2122,8 @@ export component Notch inherits Window {
         reply-view := VerticalLayout {
             opacity: 0;
             visible: self.opacity > 0;
-            x: root.pinned-x(self.width);
-            y: root.pinned-y(self.height);
+            x: root.pinned-x(self.width) + root.rise-x(self.opacity);
+            y: root.pinned-y(self.height) + root.rise-y(self.opacity);
             width: root.request-width;
             height: root.request-height;
             alignment: start;
@@ -2171,8 +2255,8 @@ export component Notch inherits Window {
         alert-view := HorizontalLayout {
             opacity: 0;
             visible: self.opacity > 0;
-            x: root.pinned-x(self.width);
-            y: root.pinned-y(self.height);
+            x: root.pinned-x(self.width) + root.rise-x(self.opacity);
+            y: root.pinned-y(self.height) + root.rise-y(self.opacity);
             width: root.alert-width;
             height: root.alert-height;
             alignment: center;
@@ -2235,15 +2319,6 @@ export component Notch inherits Window {
             open-edge: !root.floating;
             edge: root.edge;
         }
-        // Picked up or gliding back, the notch has no shoulders and the glow rings it.
-        if root.glowing && !root.attached: WorkingGlow {
-            fill: Theme.claude;
-            animate-glow: root.animate-agent;
-            radius-top-left: pill.border-top-left-radius;
-            radius-top-right: pill.border-top-right-radius;
-            radius-bottom-left: pill.border-bottom-left-radius;
-            radius-bottom-right: pill.border-bottom-right-radius;
-        }
         if root.request-pulsing: PillOutline {
             pill-width: pill.width;
             pill-height: pill.height;
@@ -2270,16 +2345,16 @@ export component Notch inherits Window {
                         easing: spring(0.2);
                     }
                     animate idle-row.opacity, detail.opacity { duration: Theme.quick; }
-                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
                 out {
                     animate pill.width, pill.height {
                         // The way out does not bounce.
                         duration: Theme.morph-out;
-                        easing: ease-out;
+                        easing: spring(0);
                     }
                     animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.quick; }
-                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
             }
             request when root.has-request && !root.request-pulsing: {
@@ -2291,14 +2366,14 @@ export component Notch inherits Window {
                 question-view.opacity: root.request-kind == RequestKind.question ? root.card-fresh : 0;
                 reply-view.opacity: root.request-kind == RequestKind.reply ? root.card-fresh : 0;
                 in {
-                    animate pill.width, pill.height { duration: Theme.morph; easing: ease-out; }
+                    animate pill.width, pill.height { duration: Theme.morph; easing: spring(0); }
                     animate idle-row.opacity, detail.opacity { duration: Theme.quick; }
-                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
                 out {
-                    animate pill.width, pill.height { duration: Theme.morph-out; easing: ease-out; }
+                    animate pill.width, pill.height { duration: Theme.morph-out; easing: spring(0); }
                     animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.quick; }
-                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
             }
             alert when root.alert-active: {
@@ -2308,14 +2383,14 @@ export component Notch inherits Window {
                 detail.opacity: 0;
                 alert-view.opacity: 1;
                 in {
-                    animate pill.width, pill.height { duration: Theme.morph; easing: ease-out; }
+                    animate pill.width, pill.height { duration: Theme.morph; easing: spring(0.16); }
                     animate idle-row.opacity, detail.opacity { duration: Theme.quick; }
-                    animate alert-view.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate alert-view.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
                 out {
-                    animate pill.width, pill.height { duration: Theme.morph-out; easing: ease-out; }
+                    animate pill.width, pill.height { duration: Theme.morph-out; easing: spring(0); }
                     animate alert-view.opacity { duration: Theme.quick; }
-                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
             }
             tucked when root.tucked: {
@@ -2324,7 +2399,7 @@ export component Notch inherits Window {
                     animate idle-row.opacity { duration: Theme.quick; }
                 }
                 out {
-                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
             }
             open when root.expanded: {
@@ -2333,32 +2408,16 @@ export component Notch inherits Window {
                 idle-row.opacity: 0;
                 detail.opacity: 1;
                 in {
-                    animate pill.width, pill.height { duration: Theme.morph; easing: ease-out; }
+                    animate pill.width, pill.height { duration: Theme.morph; easing: spring(0.16); }
                     animate idle-row.opacity { duration: Theme.quick; }
-                    animate detail.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate detail.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
                 out {
-                    animate pill.width, pill.height { duration: Theme.morph-out; easing: ease-out; }
+                    animate pill.width, pill.height { duration: Theme.morph-out; easing: spring(0); }
                     animate detail.opacity { duration: Theme.quick; }
-                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; }
+                    animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
             }
         ]
-    }
-
-    // Above the body and its shoulders, so the line runs along both without a break.
-    if root.glowing && root.attached: SilhouetteGlow {
-        x: !root.vertical ? pill.x - self.shoulder-span
-            : root.edge == NotchEdge.left ? 0 : parent.width - self.width;
-        y: root.vertical ? pill.y - self.shoulder-span
-            : root.edge == NotchEdge.top ? 0 : parent.height - self.height;
-        edge: root.edge;
-        glow: Theme.claude;
-        animate-glow: root.animate-agent;
-        span: root.vertical ? pill.height : pill.width;
-        depth: root.vertical ? pill.width : pill.height;
-        corner: pill.corner;
-        shoulder-span: root.shoulder - root.shoulder-overlap;
-        shoulder-depth: root.shoulder;
     }
 }

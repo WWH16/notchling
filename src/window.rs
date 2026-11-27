@@ -687,19 +687,20 @@ impl NotchWindow {
     /// Limits drawing and mouse input to `outline`; clicks outside it reach the windows
     /// below.
     pub fn clip_to(&self, outline: Outline) {
-        let Outline { body, shoulders } = outline;
-        // SAFETY: `hwnd` is live. CombineRgn copies `strip`, which we then delete. On
+        let Outline {
+            body,
+            shoulders,
+            bubble,
+        } = outline;
+        // SAFETY: `hwnd` is live. CombineRgn copies each part, which we then delete. On
         // success the system owns `region`; on failure we still own it and delete it.
         unsafe {
             let region = CreateRectRgn(body.left, body.top, body.right, body.bottom);
-            let strip = CreateRectRgn(
-                shoulders.left,
-                shoulders.top,
-                shoulders.right,
-                shoulders.bottom,
-            );
-            CombineRgn(Some(region), Some(region), Some(strip), RGN_OR);
-            let _ = DeleteObject(strip.into());
+            for part in [Some(shoulders), bubble].into_iter().flatten() {
+                let part = CreateRectRgn(part.left, part.top, part.right, part.bottom);
+                CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+                let _ = DeleteObject(part.into());
+            }
             if SetWindowRgn(self.hwnd, Some(region), true) == 0 {
                 let _ = DeleteObject(region.into());
             }
@@ -890,13 +891,15 @@ pub fn shape_rect(
     }
 }
 
-/// The notch's outline in physical pixels: its body, and the strip along its screen edge
-/// that holds the shoulders. The space beside the body, past the shoulders, is left out,
-/// so clicks there reach the windows below.
+/// The notch's outline in physical pixels: its body, the strip along its screen edge
+/// that holds the shoulders, and the room of a bubble split off beside it. The space
+/// beside the body, past the shoulders, is left out, so clicks there reach the windows
+/// below.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Outline {
     pub body: RECT,
     pub shoulders: RECT,
+    pub bubble: Option<RECT>,
 }
 
 impl Outline {
@@ -952,7 +955,26 @@ impl Outline {
                 },
             ),
         };
-        Self { body, shoulders }
+        Self {
+            body,
+            shoulders,
+            bubble: None,
+        }
+    }
+
+    /// The outline with room for a bubble covering `room`, a rectangle of logical pixels
+    /// inside the window; an empty `room` means no bubble.
+    #[must_use]
+    pub fn with_bubble(self, room: [f32; 4], scale: f32) -> Self {
+        let [left, top, right, bottom] = room;
+        // Pixel coordinates are far inside i32 range; truncation after floor/ceil is intended.
+        let bubble = (right > left && bottom > top).then(|| RECT {
+            left: (left * scale).floor() as i32,
+            top: (top * scale).floor() as i32,
+            right: (right * scale).ceil() as i32,
+            bottom: (bottom * scale).ceil() as i32,
+        });
+        Self { bubble, ..self }
     }
 
     /// An outline holding both `self` and `other`.
@@ -961,6 +983,10 @@ impl Outline {
         Self {
             body: union(self.body, other.body),
             shoulders: union(self.shoulders, other.shoulders),
+            bubble: match (self.bubble, other.bubble) {
+                (Some(a), Some(b)) => Some(union(a, b)),
+                (a, b) => a.or(b),
+            },
         }
     }
 }
@@ -974,7 +1000,9 @@ mod tests {
         let window = slint::LogicalSize::new(520.0, 280.0);
         let shape = slint::LogicalSize::new(190.0, 30.0);
         let parts = |edge| {
-            let Outline { body, shoulders } = Outline::new(window, shape, 14.0, 1.0, edge);
+            let Outline {
+                body, shoulders, ..
+            } = Outline::new(window, shape, 14.0, 1.0, edge);
             let sides = |rect: RECT| (rect.left, rect.top, rect.right, rect.bottom);
             (sides(body), sides(shoulders))
         };
@@ -984,9 +1012,29 @@ mod tests {
             ((179, 250, 341, 280), (165, 266, 355, 280))
         );
         let tall = slint::LogicalSize::new(30.0, 190.0);
-        let Outline { body, shoulders } = Outline::new(window, tall, 14.0, 1.0, Edge::Right);
+        let Outline {
+            body, shoulders, ..
+        } = Outline::new(window, tall, 14.0, 1.0, Edge::Right);
         assert_eq!((body.top, body.bottom), (59, 221));
         assert_eq!((shoulders.left, shoulders.right), (506, 520));
+    }
+
+    #[test]
+    fn outline_keeps_a_bubble_through_unions() {
+        let window = slint::LogicalSize::new(520.0, 280.0);
+        let shape = slint::LogicalSize::new(190.0, 30.0);
+        let plain = Outline::new(window, shape, 14.0, 1.5, Edge::Top);
+        assert_eq!(plain.with_bubble([0.0; 4], 1.5).bubble, None);
+        let split = plain.with_bubble([350.2, 2.0, 420.0, 29.5], 1.5);
+        let room = RECT {
+            left: 525,
+            top: 3,
+            right: 630,
+            bottom: 45,
+        };
+        assert_eq!(split.bubble, Some(room));
+        assert_eq!(plain.union(split).bubble, Some(room));
+        assert_eq!(split.union(plain).bubble, Some(room));
     }
 
     #[test]

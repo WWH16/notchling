@@ -507,6 +507,15 @@ Suggested UI polish:
   notch cannot answer is denied. Commit `feat: add Gemini CLI hook approvals`.
 - [x] **11.10** Opt-in local usage history: rounded usage snapshots, at most one per
   provider every 5 minutes, kept for 7 days. Commit `feat: add opt-in local usage history`.
+- [x] **11.11** Native-feeling motion. Every morph rides an interruptible spring
+  (`spring(0.16)` growing, `spring(0)` settling), content slides 6 px out of the screen
+  edge as it fades in, and the idle pill leans toward a resting pointer and gives under
+  a press. While Claude works, its mark and time split off into a bubble beside the
+  notch on a neck that pinches and snaps, and merge back when the notch opens, takes a
+  card or tucks; the window region includes the bubble's room. The breathing outline is
+  gone; a tucked sliver turns Claude's colour instead. Checked live on the left edge:
+  merge into a reply card and split back out with the neck. Commit
+  `feat: spring motion and a detached working bubble`.
 
 ## Deviations from SPEC.md
 
@@ -524,10 +533,12 @@ Suggested UI polish:
 - One exe for app and `--hook` mode. If V1 shows stdin/stdout problems with the GUI
   subsystem, split the hook into a second binary in the same crate.
 - Start with Windows: not included; add later if wanted.
-- Motion beyond "~200 ms ease-out, no bounce" (Phase 10): the request card opens with
-  a light spring (`spring(0.2)`, 260 ms), the pill pulses before it, and an outline
-  breathes on the idle pill while Claude works. All of it stops with `agent_motion` off or Windows
-  "Show animations" off, and the 500 ms arming delay starts after the spring's start,
+- Motion beyond "~200 ms ease-out, no bounce" (Phase 10, 11.11): every morph rides an
+  interruptible spring with a slight overshoot when it grows, the request card with
+  `spring(0.2)`, the pill pulses before a card, and Claude's working time splits off
+  into a bubble. Windows "Show animations" off stops all of it; `agent_motion` off
+  stops the card's spring, the pulses, the turning mark and the bubble's glide. The
+  500 ms arming delay starts after the spring's start,
   so the buttons have settled before they take a click.
 - Slint software renderer instead of OpenGL (femtovg): same look, a third of the RAM.
 - Taskbar button (11.7): the notch uses `WS_EX_APPWINDOW` instead of

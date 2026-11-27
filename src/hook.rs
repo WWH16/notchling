@@ -11,6 +11,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::config::Config;
@@ -18,7 +19,7 @@ use crate::pipe;
 use crate::process;
 use crate::protocol::{self, Agent, Decision, Event, Origin, Question};
 
-/// Largest stdin payload accepted from Claude Code.
+/// Largest stdin payload accepted from Claude Code or Gemini CLI.
 const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Message Claude sees when a request is denied from the notch.
@@ -57,21 +58,29 @@ pub fn run() {
 }
 
 fn handle_stdin() -> Option<String> {
+    let input: HookInput = read_stdin()?;
+    let event = to_event(&input, process::ancestors())?;
+    let decision = ask_notch(&event)?;
+    decision_output(&input, decision)
+}
+
+/// The hook payload on stdin, or `None` when it is too large or not the expected JSON.
+pub(crate) fn read_stdin<T: DeserializeOwned>() -> Option<T> {
     let mut text = String::new();
     io::stdin()
         .take(MAX_INPUT_BYTES)
         .read_to_string(&mut text)
         .ok()?;
-    let input: HookInput = serde_json::from_str(&text).ok()?;
-    let event = to_event(&input, process::ancestors())?;
-    let wants_reply = matches!(
-        event,
-        Event::PermissionRequest { .. } | Event::Question { .. } | Event::TaskDone { .. }
-    );
+    serde_json::from_str(&text).ok()
+}
 
+/// Sends `event` to the notch and, when the event waits for one, returns its
+/// [`Decision`]. `None` when the notch cannot be reached, the configured wait passes,
+/// or the event waits for nothing.
+pub(crate) fn ask_notch(event: &Event) -> Option<Decision> {
     let connection = pipe::connect(&pipe::pipe_name().ok()?).ok()?;
-    protocol::write_line(&mut &connection, &event).ok()?;
-    if !wants_reply {
+    protocol::write_line(&mut &connection, event).ok()?;
+    if !event.awaits_decision() {
         return None;
     }
 
@@ -84,11 +93,10 @@ fn handle_stdin() -> Option<String> {
         // The receiver is gone only after a timeout, when nobody needs the reply.
         let _ = sender.send(reply);
     });
-    let decision = receiver
+    receiver
         .recv_timeout(Config::load().hook_timeout())
         .ok()?
-        .ok()??;
-    decision_output(&input, decision)
+        .ok()?
 }
 
 /// Turns a hook payload into a notch event, or `None` for events the notch ignores.
@@ -175,7 +183,7 @@ fn reply_context(message: &str) -> String {
 
 /// What Claude says a call does, from the tool input's `description`, as Claude Code
 /// shows it above the command; empty when there is none.
-fn tool_description(tool_input: &Value) -> String {
+pub(crate) fn tool_description(tool_input: &Value) -> String {
     tool_input
         .get("description")
         .and_then(Value::as_str)
@@ -185,7 +193,7 @@ fn tool_description(tool_input: &Value) -> String {
 }
 
 /// The full command for shell tools, otherwise the whole tool input as indented JSON.
-fn tool_detail(tool_input: &Value) -> String {
+pub(crate) fn tool_detail(tool_input: &Value) -> String {
     match tool_input.get("command").and_then(Value::as_str) {
         Some(command) => command.to_owned(),
         None => serde_json::to_string_pretty(tool_input).unwrap_or_default(),
@@ -228,7 +236,7 @@ fn always_allow(suggestions: &[Value]) -> Option<(&Value, String)> {
 }
 
 /// The last component of the session's working directory, e.g. `notchling`.
-fn project_name(cwd: &str) -> String {
+pub(crate) fn project_name(cwd: &str) -> String {
     Path::new(cwd)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

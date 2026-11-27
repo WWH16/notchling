@@ -93,6 +93,18 @@ pub enum Event {
     },
 }
 
+impl Event {
+    /// Whether the hook that sent this event waits for a [`Decision`] on the same
+    /// connection.
+    #[must_use]
+    pub fn awaits_decision(&self) -> bool {
+        matches!(
+            self,
+            Self::PermissionRequest { .. } | Self::Question { .. } | Self::TaskDone { .. }
+        )
+    }
+}
+
 /// One question of an `AskUserQuestion` call, in the tool input's own shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

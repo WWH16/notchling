@@ -3,21 +3,12 @@
 //! Gemini defaults to continuing when a hook fails. A tool request therefore gets an
 //! explicit denial if the notch is unavailable, the user times out, or the pipe fails.
 
-use std::io::{self, BufReader, Read};
-use std::path::Path;
-use std::sync::mpsc;
-use std::thread;
-
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::config::Config;
-use crate::pipe;
+use crate::hook;
 use crate::process;
-use crate::protocol::{self, Agent, Decision, Event, Origin};
-
-/// Largest stdin payload accepted from Gemini CLI.
-const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
+use crate::protocol::{Agent, Decision, Event, Origin};
 
 /// Message Gemini receives when a tool request could not be answered on the notch.
 const UNAVAILABLE: &str = "Notchling did not respond. Run Notchling and retry this tool.";
@@ -41,129 +32,67 @@ pub fn run() {
 }
 
 fn handle_stdin() -> Option<String> {
-    let mut text = String::new();
-    io::stdin()
-        .take(MAX_INPUT_BYTES)
-        .read_to_string(&mut text)
-        .ok()?;
-    let input: HookInput = serde_json::from_str(&text).ok()?;
-    let (event, wants_reply) = to_event(&input)?;
-    let is_tool_request = matches!(event, Event::PermissionRequest { .. });
-
-    let Some(name) = pipe::pipe_name().ok() else {
-        return is_tool_request.then(|| deny(UNAVAILABLE));
-    };
-    let connection = match pipe::connect(&name) {
-        Ok(connection) => connection,
-        Err(_) => return is_tool_request.then(|| deny(UNAVAILABLE)),
-    };
-    if protocol::write_line(&mut &connection, &event).is_err() {
-        return is_tool_request.then(|| deny(UNAVAILABLE));
-    }
-    if !wants_reply {
-        return None;
-    }
-
-    // Synchronous Windows pipes cannot time out a read; leave the reader thread behind
-    // only until this process exits if Gemini's configured wait expires first.
-    let reader = match connection.try_clone() {
-        Ok(reader) => reader,
-        Err(_) => return is_tool_request.then(|| deny(UNAVAILABLE)),
-    };
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let reply = protocol::read_line::<Decision>(&mut BufReader::new(reader));
-        let _ = sender.send(reply);
-    });
-    let decision = receiver
-        .recv_timeout(Config::load().hook_timeout())
-        .ok()
-        .and_then(Result::ok)
-        .flatten();
-    match decision {
-        Some(decision) => decision_output(&input, decision),
-        None if is_tool_request => Some(deny(UNAVAILABLE)),
-        None => None,
-    }
+    let input: HookInput = hook::read_stdin()?;
+    let event = to_event(&input)?;
+    decision_output(&input, hook::ask_notch(&event))
 }
 
-fn to_event(input: &HookInput) -> Option<(Event, bool)> {
+/// Turns a Gemini hook payload into a notch event, or `None` for events the notch
+/// ignores.
+fn to_event(input: &HookInput) -> Option<Event> {
     let origin = Origin {
         agent: Agent::Gemini,
         session_id: input.session_id.clone(),
-        project: project_name(&input.cwd),
+        project: hook::project_name(&input.cwd),
         ancestors: process::ancestors(),
     };
     match input.hook_event_name.as_str() {
-        "BeforeTool" => Some((
-            Event::PermissionRequest {
-                origin,
-                tool: if input.tool_name.is_empty() {
-                    "Tool".to_owned()
-                } else {
-                    input.tool_name.clone()
-                },
-                description: input
-                    .tool_input
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                detail: tool_detail(&input.tool_input),
-                always: String::new(),
+        "BeforeTool" => Some(Event::PermissionRequest {
+            origin,
+            tool: if input.tool_name.is_empty() {
+                "Tool".to_owned()
+            } else {
+                input.tool_name.clone()
             },
-            true,
-        )),
-        "AfterTool" => Some((
-            Event::ToolSettled {
-                origin,
-                tool: input.tool_name.clone(),
-                detail: tool_detail(&input.tool_input),
-            },
-            false,
-        )),
-        "AfterAgent" => Some((
-            Event::TaskDone {
-                origin,
-                message: input.prompt_response.trim().to_owned(),
-            },
-            true,
-        )),
+            description: hook::tool_description(&input.tool_input),
+            detail: hook::tool_detail(&input.tool_input),
+            always: String::new(),
+        }),
+        "AfterTool" => Some(Event::ToolSettled {
+            origin,
+            tool: input.tool_name.clone(),
+            detail: hook::tool_detail(&input.tool_input),
+        }),
+        "AfterAgent" => Some(Event::TaskDone {
+            origin,
+            message: input.prompt_response.trim().to_owned(),
+        }),
         _ => None,
     }
 }
 
-fn decision_output(input: &HookInput, decision: Decision) -> Option<String> {
+/// The JSON Gemini expects for the notch's `decision`, where `None` means the notch
+/// gave none. A tool request without an answer is denied, because Gemini would
+/// otherwise run it.
+fn decision_output(input: &HookInput, decision: Option<Decision>) -> Option<String> {
     match (input.hook_event_name.as_str(), decision) {
-        ("BeforeTool", Decision::Deny) => Some(deny("The user denied this tool request.")),
-        ("BeforeTool", Decision::AskInApp) => Some(deny(
+        ("BeforeTool", Some(Decision::Allow | Decision::AllowAlways)) => {
+            Some(json!({}).to_string())
+        }
+        ("BeforeTool", Some(Decision::Deny)) => Some(deny("The user denied this tool request.")),
+        ("BeforeTool", Some(Decision::AskInApp)) => Some(deny(
             "The user returned to Gemini CLI. Retry there to handle this request.",
         )),
-        ("BeforeTool", Decision::Allow | Decision::AllowAlways) => Some(json!({}).to_string()),
-        ("AfterAgent", Decision::Replied { message }) => Some(deny(&format!(
+        ("BeforeTool", _) => Some(deny(UNAVAILABLE)),
+        ("AfterAgent", Some(Decision::Replied { message })) => Some(deny(&format!(
             "The user replied from the Notchling overlay: {}",
             message.trim()
         ))),
-        ("AfterAgent", _) => Some(json!({}).to_string()),
-        ("BeforeTool", _) => Some(deny(UNAVAILABLE)),
+        ("AfterAgent", Some(_)) => Some(json!({}).to_string()),
         _ => None,
     }
 }
 
 fn deny(reason: &str) -> String {
     json!({ "decision": "deny", "reason": reason }).to_string()
-}
-
-fn tool_detail(tool_input: &Value) -> String {
-    match tool_input.get("command").and_then(Value::as_str) {
-        Some(command) => command.to_owned(),
-        None => serde_json::to_string_pretty(tool_input).unwrap_or_default(),
-    }
-}
-
-fn project_name(cwd: &str) -> String {
-    Path::new(cwd)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }

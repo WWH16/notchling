@@ -346,7 +346,8 @@ fn update_file(path: &Path, change: impl FnOnce(&mut Config)) -> anyhow::Result<
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let text = toml::to_string(&config).context("writing the config as TOML")?;
-    fs::write(path, text).with_context(|| format!("writing {}", path.display()))?;
+    crate::atomic_file::write(path, text.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))?;
     Ok(config)
 }
 

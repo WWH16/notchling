@@ -109,7 +109,8 @@ fn update_settings(
     }
     let mut text = serde_json::to_string_pretty(&settings)?;
     text.push('\n');
-    fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+    crate::atomic_file::write(&path, text.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))?;
     Ok(Outcome {
         settings: path,
         backup,

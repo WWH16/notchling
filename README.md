@@ -55,17 +55,22 @@ under 0.2% CPU when idle. Written in Rust with [Slint](https://slint.dev).
 
 ## Install
 
-There are no prebuilt releases yet, so build it from source:
+Download the latest [Windows x64 release](https://github.com/WWH16/notchling/releases/latest),
+extract the ZIP and compare its SHA-256 checksum with the `.sha256` file on the release.
+The ZIP is named `notchling-vX.Y.Z-windows-x86_64.zip` and contains the executable,
+README and license. Pushing a `vX.Y.Z` tag builds and publishes the ZIP and checksum.
+Or build it from source:
 
 ```powershell
 git clone https://github.com/WWH16/notchling.git
 cd notchling
-cargo build --release
+cargo build --locked --release
 ```
 
-The program is `target\release\notchling.exe`. Copy it to a folder where it will stay,
-for example `%LOCALAPPDATA%\Programs\notchling\`. The Claude Code hooks point at the
-exe's path, so moving it later means installing the hooks again.
+The exe is at the root of the extracted ZIP, or at `target\release\notchling.exe`
+after a source build. Copy it to a folder where it will stay, for example
+`%LOCALAPPDATA%\Programs\notchling\`. The Claude Code hooks point at the exe's path,
+so moving it later means installing the hooks again.
 
 ## Use
 

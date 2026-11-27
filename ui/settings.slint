@@ -1,6 +1,6 @@
 // Settings window: a normal framed window, opened from the notch's right-click menu.
 
-import { Button, CheckBox, ComboBox, Palette, SpinBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, Palette, ScrollView, SpinBox } from "std-widgets.slint";
 
 export struct ConnectionInfo {
     provider: string,
@@ -36,7 +36,15 @@ component FieldLabel inherits Text {
 
 export component Settings inherits Window {
     title: "Notchling settings";
-    preferred-width: 520px;
+    // The size it opens at, short enough for a 1366x768 screen's work area; the sections
+    // scroll between the fixed header and the Save and Cancel buttons, which stay in
+    // reach. Rust fits it to the display and centres it there.
+    out property <length> open-width: 520px;
+    out property <length> open-height: 700px;
+    preferred-width: self.open-width;
+    preferred-height: self.open-height;
+    min-width: 420px;
+    min-height: 420px;
     background: Palette.background;
 
     in property <[string]> monitors;
@@ -73,10 +81,9 @@ export component Settings inherits Window {
     private property <color> divider: Palette.foreground.transparentize(82%);
 
     VerticalLayout {
-        padding: 22px;
-        spacing: 14px;
-
         VerticalLayout {
+            padding: 22px;
+            padding-bottom: 14px;
             spacing: 4px;
             Text {
                 text: "Settings";
@@ -95,209 +102,231 @@ export component Settings inherits Window {
             background: root.divider;
         }
 
+        scroll := ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            content-height: body.preferred-height;
+
+            body := VerticalLayout {
+                width: scroll.visible-width;
+                padding: 22px;
+                spacing: 14px;
+
+                VerticalLayout {
+                    spacing: 9px;
+                    accessible-role: groupbox;
+                    accessible-label: "Display settings";
+
+                    SectionHeading { text: "Display"; }
+
+                    GridLayout {
+                        spacing: 8px;
+                        Row {
+                            Label { text: "Monitor"; }
+                            ComboBox {
+                                model: root.monitors;
+                                current-index <=> root.monitor-index;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 18px;
+                        alignment: start;
+                        CheckBox {
+                            text: "Show CPU and RAM";
+                            checked <=> root.show-cpu;
+                        }
+                        CheckBox {
+                            text: "Show GPU and VRAM";
+                            checked <=> root.show-gpu;
+                        }
+                    }
+
+                    CheckBox {
+                        text: "Tuck away at a side edge when idle";
+                        checked <=> root.tuck;
+                    }
+                    CheckBox {
+                        text: "Animate activity and request transitions";
+                        checked <=> root.agent-motion;
+                    }
+                    CheckBox {
+                        text: "Ctrl+Alt+P opens and pins the detail panel";
+                        checked <=> root.panel-shortcut;
+                    }
+                    Hint { text: "This global shortcut is off by default."; }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: root.divider;
+                }
+
+                VerticalLayout {
+                    spacing: 9px;
+                    accessible-role: groupbox;
+                    accessible-label: "Usage tracking settings";
+
+                    SectionHeading { text: "Usage tracking"; }
+
+                    HorizontalLayout {
+                        spacing: 18px;
+                        alignment: start;
+                        CheckBox {
+                            text: "Claude";
+                            checked <=> root.track-claude;
+                        }
+                        CheckBox {
+                            text: "ChatGPT";
+                            checked <=> root.track-chatgpt;
+                        }
+                        CheckBox {
+                            text: "Gemini";
+                            checked <=> root.track-gemini;
+                        }
+                    }
+
+                    GridLayout {
+                        spacing: 12px;
+                        Row {
+                            VerticalLayout {
+                                spacing: 4px;
+                                FieldLabel { text: "First usage alert (%)"; }
+                                SpinBox {
+                                    minimum: 0;
+                                    maximum: 100;
+                                    value <=> root.first-alert;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 4px;
+                                FieldLabel { text: "Second usage alert (%)"; }
+                                SpinBox {
+                                    minimum: 0;
+                                    maximum: 100;
+                                    value <=> root.second-alert;
+                                }
+                            }
+                        }
+                    }
+
+                    Hint { text: "Set an alert to 0 to turn it off."; }
+
+                    CheckBox {
+                        text: "Keep local usage history for 7 days";
+                        checked <=> root.usage-history;
+                    }
+                    Hint {
+                        text: "Off by default. Stores only usage percentages, token counts, provider names and estimate status on this PC. No prompts, commands or session IDs.";
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        FieldLabel { text: "Gemini requests per day"; }
+                        SpinBox {
+                            minimum: 1;
+                            maximum: 100000;
+                            step-size: 100;
+                            value <=> root.gemini-limit;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: root.divider;
+                }
+
+                VerticalLayout {
+                    spacing: 9px;
+                    accessible-role: groupbox;
+                    accessible-label: "Claude Code request settings";
+
+                    SectionHeading { text: "Claude Code requests"; }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        FieldLabel { text: "Permission wait (seconds)"; }
+                        SpinBox {
+                            minimum: 5;
+                            maximum: 580;
+                            value <=> root.permission-wait;
+                        }
+                        Hint {
+                            text: "Run notchling --install-hooks again to apply wait-time changes in Claude Code.";
+                        }
+                    }
+
+                    CheckBox {
+                        text: "Ctrl+Alt+Y allows and Ctrl+Alt+N denies";
+                        checked <=> root.request-shortcuts;
+                    }
+                    CheckBox {
+                        text: "Play a sound when Claude asks for something";
+                        checked <=> root.request-sound;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: root.divider;
+                }
+
+                VerticalLayout {
+                    spacing: 9px;
+                    accessible-role: groupbox;
+                    accessible-label: "Provider connection health";
+
+                    SectionHeading { text: "Connection health"; }
+                    Hint { text: "Usage data and public service status update automatically."; }
+
+                    for connection in root.connections: VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: connection.provider;
+                            color: Palette.foreground;
+                            font-size: 13px;
+                            font-weight: 600;
+                        }
+                        Hint { text: "Usage · " + connection.usage; }
+                        Hint { text: "Service · " + connection.service; }
+                        Hint { text: "History · " + connection.history; }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: root.divider;
+        }
+
         VerticalLayout {
-            spacing: 9px;
-            accessible-role: groupbox;
-            accessible-label: "Display settings";
+            padding: 22px;
+            padding-top: 14px;
+            spacing: 10px;
 
-            SectionHeading { text: "Display"; }
+            if root.error != "": Text {
+                text: root.error;
+                wrap: word-wrap;
+                color: root.light ? #c9190b : #ff453a;
+            }
 
-            GridLayout {
+            HorizontalLayout {
+                alignment: end;
                 spacing: 8px;
-                Row {
-                    Label { text: "Monitor"; }
-                    ComboBox {
-                        model: root.monitors;
-                        current-index <=> root.monitor-index;
+                Button {
+                    text: "Cancel";
+                    clicked => {
+                        root.cancel();
                     }
                 }
-            }
-
-            HorizontalLayout {
-                spacing: 18px;
-                alignment: start;
-                CheckBox {
-                    text: "Show CPU and RAM";
-                    checked <=> root.show-cpu;
-                }
-                CheckBox {
-                    text: "Show GPU and VRAM";
-                    checked <=> root.show-gpu;
-                }
-            }
-
-            CheckBox {
-                text: "Tuck away at a side edge when idle";
-                checked <=> root.tuck;
-            }
-            CheckBox {
-                text: "Animate activity and request transitions";
-                checked <=> root.agent-motion;
-            }
-            CheckBox {
-                text: "Ctrl+Alt+P opens and pins the detail panel";
-                checked <=> root.panel-shortcut;
-            }
-            Hint { text: "This global shortcut is off by default."; }
-        }
-
-        Rectangle {
-            height: 1px;
-            background: root.divider;
-        }
-
-        VerticalLayout {
-            spacing: 9px;
-            accessible-role: groupbox;
-            accessible-label: "Usage tracking settings";
-
-            SectionHeading { text: "Usage tracking"; }
-
-            HorizontalLayout {
-                spacing: 18px;
-                alignment: start;
-                CheckBox {
-                    text: "Claude";
-                    checked <=> root.track-claude;
-                }
-                CheckBox {
-                    text: "ChatGPT";
-                    checked <=> root.track-chatgpt;
-                }
-                CheckBox {
-                    text: "Gemini";
-                    checked <=> root.track-gemini;
-                }
-            }
-
-            GridLayout {
-                spacing: 12px;
-                Row {
-                    VerticalLayout {
-                        spacing: 4px;
-                        FieldLabel { text: "First usage alert (%)"; }
-                        SpinBox {
-                            minimum: 0;
-                            maximum: 100;
-                            value <=> root.first-alert;
-                        }
+                Button {
+                    text: "Save";
+                    primary: true;
+                    clicked => {
+                        root.save();
                     }
-                    VerticalLayout {
-                        spacing: 4px;
-                        FieldLabel { text: "Second usage alert (%)"; }
-                        SpinBox {
-                            minimum: 0;
-                            maximum: 100;
-                            value <=> root.second-alert;
-                        }
-                    }
-                }
-            }
-
-            Hint { text: "Set an alert to 0 to turn it off."; }
-
-            CheckBox {
-                text: "Keep local usage history for 7 days";
-                checked <=> root.usage-history;
-            }
-            Hint {
-                text: "Off by default. Stores only usage percentages, token counts, provider names and estimate status on this PC. No prompts, commands or session IDs.";
-            }
-
-            VerticalLayout {
-                spacing: 4px;
-                FieldLabel { text: "Gemini requests per day"; }
-                SpinBox {
-                    minimum: 1;
-                    maximum: 100000;
-                    step-size: 100;
-                    value <=> root.gemini-limit;
-                }
-            }
-        }
-
-        Rectangle {
-            height: 1px;
-            background: root.divider;
-        }
-
-        VerticalLayout {
-            spacing: 9px;
-            accessible-role: groupbox;
-            accessible-label: "Claude Code request settings";
-
-            SectionHeading { text: "Claude Code requests"; }
-
-            VerticalLayout {
-                spacing: 4px;
-                FieldLabel { text: "Permission wait (seconds)"; }
-                SpinBox {
-                    minimum: 5;
-                    maximum: 580;
-                    value <=> root.permission-wait;
-                }
-                Hint {
-                    text: "Run notchling --install-hooks again to apply wait-time changes in Claude Code.";
-                }
-            }
-
-            CheckBox {
-                text: "Ctrl+Alt+Y allows and Ctrl+Alt+N denies";
-                checked <=> root.request-shortcuts;
-            }
-            CheckBox {
-                text: "Play a sound when Claude asks for something";
-                checked <=> root.request-sound;
-            }
-        }
-
-        Rectangle {
-            height: 1px;
-            background: root.divider;
-        }
-
-        VerticalLayout {
-            spacing: 9px;
-            accessible-role: groupbox;
-            accessible-label: "Provider connection health";
-
-            SectionHeading { text: "Connection health"; }
-            Hint { text: "Usage data and public service status update automatically."; }
-
-            for connection in root.connections: VerticalLayout {
-                spacing: 2px;
-                Text {
-                    text: connection.provider;
-                    color: Palette.foreground;
-                    font-size: 13px;
-                    font-weight: 600;
-                }
-                Hint { text: "Usage · " + connection.usage; }
-                Hint { text: "Service · " + connection.service; }
-                Hint { text: "History · " + connection.history; }
-            }
-        }
-
-        if root.error != "": Text {
-            text: root.error;
-            wrap: word-wrap;
-            color: root.light ? #c9190b : #ff453a;
-        }
-
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            Button {
-                text: "Cancel";
-                clicked => {
-                    root.cancel();
-                }
-            }
-            Button {
-                text: "Save";
-                primary: true;
-                clicked => {
-                    root.save();
                 }
             }
         }

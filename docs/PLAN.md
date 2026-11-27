@@ -540,6 +540,11 @@ Suggested UI polish:
   a notch or a tab; off with motion. The provider's mark fills more of its ring (24 px
   ring, mark at 64%). Checked live on the left and top edges. Commit
   `feat: sweep a working sheen and enlarge the provider mark`.
+- [x] **11.16** Settings fits the screen: it was about 1,300 px tall, taller than any
+  work area, so Save and Cancel sat below it. The sections now scroll between a fixed
+  header and the Save and Cancel row, and the window opens at 520 x 700, shrunk to the
+  work area if needed and centred on the notch's display, clear of the notch. Checked
+  live. Commit `fix: keep settings in reach and centred`.
 
 ## Deviations from SPEC.md
 

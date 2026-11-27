@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use windows::Win32::Foundation::RECT;
 
 use crate::config::Config;
 use crate::ui::{ConnectionInfo, Settings};
@@ -36,6 +37,8 @@ pub fn open(
         .position(|monitor| Some(monitor.device.as_str()) == config.monitor())
         .or_else(|| monitors.iter().position(|monitor| monitor.primary))
         .unwrap_or(0);
+    // The notch's display, where the window opens.
+    let work = monitors.get(selected).map(|monitor| monitor.work);
     let alerts = config.usage_alerts();
     let alert = |index: usize| alerts.get(index).map_or(0, |&percent| int(percent));
     settings.set_monitors(ModelRc::new(VecModel::from(labels)));
@@ -125,7 +128,35 @@ pub fn open(
     });
 
     settings.show()?;
+    if let Some(work) = work {
+        center_in(&settings, work);
+    }
     Ok(())
+}
+
+/// Room left around the window inside the work area, in physical pixels, for its frame
+/// and title bar, which the window's own size leaves out.
+const FRAME_ROOM: i32 = 64;
+
+/// Sizes the window to its opening size, or the work area `area` less its frame if that
+/// is smaller, and places it in the middle of `area`, clear of the notch on its edge.
+/// Done once shown, since until then Windows reports only its minimum size.
+fn center_in(settings: &Settings, area: RECT) {
+    let window = settings.window();
+    let wanted = slint::LogicalSize::new(settings.get_open_width(), settings.get_open_height())
+        .to_physical(window.scale_factor());
+    let fit = |span: i32, length: u32| {
+        let room = u32::try_from(span - FRAME_ROOM).unwrap_or(length);
+        length.min(room)
+    };
+    let (span_x, span_y) = (area.right - area.left, area.bottom - area.top);
+    let size = slint::PhysicalSize::new(fit(span_x, wanted.width), fit(span_y, wanted.height));
+    let offset = |span: i32, length: u32| (span - i32::try_from(length).unwrap_or(span)).max(0) / 2;
+    window.set_size(size);
+    window.set_position(slint::PhysicalPosition::new(
+        area.left + offset(span_x, size.width),
+        area.top + offset(span_y, size.height),
+    ));
 }
 
 /// Updates the health rows while Settings is open; a closed window needs no redraw.

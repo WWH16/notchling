@@ -328,7 +328,9 @@ component MarkRing inherits Rectangle {
     // The ring's colour, which turns amber and then red as the limit runs out.
     in property <color> level;
     in property <color> mark;
-    in property <length> size: 22px * Theme.text-scale;
+    in property <length> size: 24px * Theme.text-scale;
+    // The mark's share of the ring, large enough to read at a glance.
+    private property <float> mark-share: 0.64;
     // From 0 to 1 during a usage-alert pulse; 0 when still.
     in property <float> pulse;
     in property <color> pulse-color: self.level;
@@ -362,7 +364,7 @@ component MarkRing inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         height: self.size;
-        size: root.size * 0.55;
+        size: root.size * root.mark-share;
         provider: root.provider;
         fill: root.mark;
     }
@@ -370,7 +372,7 @@ component MarkRing inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         height: root.size;
-        mark-size: root.size * 0.55;
+        mark-size: root.size * root.mark-share;
         animate-rays: root.animate-rays;
         burst: root.burst;
     }
@@ -1130,6 +1132,31 @@ export component Notch inherits Window {
     // `drift` clear of it as an island: shoulders folded, every corner round. It stays
     // adrift through a request's beat and docks again as a card, an alert or the panel
     // grows, or when it tucks.
+    // While Claude works on the idle notch, a soft band of Claude's colour sweeps across
+    // it, under the readings; with motion off the notch only floats. One sweep, eased in
+    // and out and brightest midway, then a rest.
+    private property <bool> sheen-on: self.working && !self.expanded && !self.has-request
+        && !self.alert-active && !self.tucked && self.animate-agent;
+    private property <float> sheen-travel: self.sheen-on
+        ? clamp(mod(animation-tick(), 2600ms) / 1800ms, 0, 1) : 0;
+    private property <float> sheen-at: self.sheen-travel * self.sheen-travel * (3 - 2 * self.sheen-travel);
+    private property <float> sheen-strength: sin(self.sheen-at * 180deg);
+    // How far inside a corner of `radius` the outline lies at `from-end` from that end
+    // of the pill: the full radius at the end, nothing past the corner.
+    pure function corner-inset(radius: length, from-end: length) -> length {
+        return from-end >= radius ? 0px
+            : (radius / 1px - sqrt(max(pow(radius / 1px, 2)
+                - pow((radius - max(from-end, 0px)) / 1px, 2), 0))) * 1px;
+    }
+    // How far the pill's outline lies inside its top and bottom at `u` along it.
+    pure function inset-top(u: length) -> length {
+        return max(self.corner-inset(pill.border-top-left-radius, u),
+            self.corner-inset(pill.border-top-right-radius, pill.width - u));
+    }
+    pure function inset-bottom(u: length) -> length {
+        return max(self.corner-inset(pill.border-bottom-left-radius, u),
+            self.corner-inset(pill.border-bottom-right-radius, pill.width - u));
+    }
     private property <bool> adrift: self.working && !self.expanded
         && (!self.has-request || self.request-pulsing) && !self.alert-active && !self.tucked
         && !self.floating;
@@ -1429,6 +1456,31 @@ export component Notch inherits Window {
             + (root.show-cpu ? ", CPU \{round(root.cpu * 100)}%" : "")
             + (root.show-gpu ? ", GPU \{round(root.gpu * 100)}%" : "")
             + (root.working ? ", Claude working \{root.activity}" : "");
+
+        // First, so the readings draw over it: a band of soft strips, each trimmed to the
+        // pill's outline where it stands, so the sweep keeps to a capsule, a notch or a
+        // tab alike. Strips, since a gradient's middle stop drew a dark seam in the
+        // software renderer.
+        if root.sheen-on: sheen := Rectangle {
+            private property <int> strips: 64;
+            private property <length> strip: self.width / self.strips;
+            width: max(parent.width * 0.5, 80px);
+            x: -self.width + (parent.width + self.width) * root.sheen-at;
+            height: parent.height;
+            for i in self.strips: Rectangle {
+                // The strip's two sides along the pill; it takes the tighter of the two,
+                // so no corner of it pokes out of a round end.
+                private property <length> near: sheen.x + i * sheen.strip;
+                private property <length> far: self.near + sheen.strip;
+                x: i * sheen.strip;
+                y: max(root.inset-top(self.near), root.inset-top(self.far));
+                width: sheen.strip;
+                height: max(sheen.height - self.y
+                    - max(root.inset-bottom(self.near), root.inset-bottom(self.far)), 0px);
+                background: Theme.claude.with-alpha(0.24 * root.sheen-strength
+                    * pow(sin((i + 0.5) / sheen.strips * 180deg), 2));
+            }
+        }
 
         hover := TouchArea {
             mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;

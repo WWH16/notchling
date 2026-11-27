@@ -534,6 +534,12 @@ Suggested UI polish:
   or panel grows. The ears sit just outside the readings, so the widening pill
   uncovers them instead of sliding them over the readings. Checked live on the left
   edge. Commit `feat: float the notch with its ears while Claude works`.
+- [x] **11.15** A working sheen: while Claude works, a soft band of Claude's colour
+  sweeps across the idle notch every 2.6 s, under the readings. It is drawn as thin
+  strips, each trimmed to the pill's outline where it stands, so it keeps to a capsule,
+  a notch or a tab; off with motion. The provider's mark fills more of its ring (24 px
+  ring, mark at 64%). Checked live on the left and top edges. Commit
+  `feat: sweep a working sheen and enlarge the provider mark`.
 
 ## Deviations from SPEC.md
 

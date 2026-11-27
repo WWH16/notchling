@@ -449,6 +449,17 @@ mod tests {
     }
 
     #[test]
+    fn an_expiry_near_the_minimum_does_not_overflow() {
+        let text = CREDENTIALS.replace(
+            "\"expiresAt\":1793000000000",
+            &format!("\"expiresAt\":{}", i64::MIN),
+        );
+        let login = parse_login(&text).expect("fixture parses");
+        let epoch = DateTime::from_timestamp_millis(0).expect("valid time");
+        assert!(login.expires_by(epoch));
+    }
+
+    #[test]
     fn refresh_replaces_only_the_token_fields() {
         let refreshed: Refreshed = serde_json::from_str(
             r#"{"token_type":"Bearer","access_token":"synthetic-new-access","refresh_token":"synthetic-new-refresh","expires_in":28800,"refresh_token_expires_in":2592000,"scope":"user:inference user:profile user:sessions:claude_code"}"#,

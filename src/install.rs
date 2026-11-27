@@ -485,6 +485,46 @@ mod tests {
     }
 
     #[test]
+    fn only_quoted_notchling_executables_count_as_ours() {
+        for command in [
+            COMMAND,
+            "\"C:/tools/NOTCHLING.EXE\" --hook",
+            "\"C:/old/ai-notch.exe\" --hook",
+            "\"C:/tools/notchling.exe\" --gemini-hook",
+        ] {
+            assert!(is_ours_command(command), "{command}");
+        }
+        for command in [
+            "\"C:/notchling/other.exe\" --hook",
+            "\"C:/tools/not-notchling.exe\" --hook",
+            "C:/tools/notchling.exe --hook",
+            "\"C:/tools/notchling.exe\" --hook --verbose",
+            "\"C:/tools/notchling.exe\"",
+        ] {
+            assert!(!is_ours_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn backups_never_overwrite_each_other() {
+        let dir = env::temp_dir().join(format!("notchling-backup-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir is created");
+        let settings = dir.join("settings.json");
+        let first = back_up(&settings, "first").expect("first backup");
+        let second = back_up(&settings, "second").expect("second backup");
+        assert_ne!(first, second);
+        assert_eq!(
+            fs::read_to_string(&first).expect("first backup exists"),
+            "first"
+        );
+        assert_eq!(
+            fs::read_to_string(&second).expect("second backup exists"),
+            "second"
+        );
+        fs::remove_dir_all(&dir).expect("temp dir is removed");
+    }
+
+    #[test]
     fn malformed_settings_are_refused() {
         assert!(install(&mut json!([]), COMMAND, 130).is_err());
         assert!(install(&mut json!({ "hooks": [] }), COMMAND, 130).is_err());

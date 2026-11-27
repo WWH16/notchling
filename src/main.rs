@@ -176,6 +176,7 @@ fn main() -> anyhow::Result<()> {
     }
     show_provider_rings(&notch, &lock_usages(&usages));
     notch.show()?;
+    let settings = Rc::new(RefCell::new(None));
     let status_switch = start_status(&notch, &usages);
     {
         let weak = notch.as_weak();
@@ -189,7 +190,6 @@ fn main() -> anyhow::Result<()> {
     }
 
     let menu_usages = Arc::clone(&usages);
-    let settings = Rc::new(RefCell::new(None));
     let menu_settings = Rc::clone(&settings);
     let fullscreen_check = Rc::new(Timer::default());
     let fullscreen_timer = Rc::clone(&fullscreen_check);
@@ -252,7 +252,8 @@ fn main() -> anyhow::Result<()> {
                             &native,
                         );
                         // A window that cannot open leaves everything as it is.
-                        let _ = settings::open(&menu_settings, saved);
+                        let rows = connection_rows(&lock_usages(&menu_usages));
+                        let _ = settings::open(&menu_settings, rows, saved);
                     }
                     None => {}
                 }
@@ -263,7 +264,7 @@ fn main() -> anyhow::Result<()> {
     let _stats = start_stats(&notch);
     let _system_settings = follow_system_settings(&notch, &settings);
     start_usage(&notch, &usages, &alert);
-    let _usage_freshness = start_usage_freshness(&notch, &usages);
+    let _usage_freshness = start_usage_freshness(&notch, &usages, &settings);
     let _awake_check = serve_hooks(&notch, listener, &alert);
 
     slint::run_event_loop()?;
@@ -717,6 +718,8 @@ struct Usages {
     tracked: Vec<Provider>,
     latest: HashMap<Provider, Usage>,
     last_success: HashMap<Provider, Instant>,
+    last_attempt: HashMap<Provider, (bool, Instant)>,
+    status_check: HashMap<Provider, (Option<Health>, Instant)>,
     thresholds: Thresholds,
 }
 
@@ -727,6 +730,8 @@ impl Usages {
             tracked,
             latest: HashMap::new(),
             last_success: HashMap::new(),
+            last_attempt: HashMap::new(),
+            status_check: HashMap::new(),
             thresholds,
         }
     }
@@ -756,6 +761,10 @@ fn start_usage(notch: &Notch, usages: &Arc<Mutex<Usages>>, alert: &Arc<Mutex<Ale
             if !usages.tracked.contains(&reading.provider) {
                 return;
             }
+            let succeeded = reading.usage.is_ok();
+            usages
+                .last_attempt
+                .insert(reading.provider, (succeeded, Instant::now()));
             // A failed read drops the old numbers instead of leaving them up as current.
             match reading.usage {
                 Ok(usage) => {
@@ -794,15 +803,21 @@ fn start_usage(notch: &Notch, usages: &Arc<Mutex<Usages>>, alert: &Arc<Mutex<Ale
 }
 
 /// Advances the shown provider's freshness label without re-reading usage sources.
-fn start_usage_freshness(notch: &Notch, usages: &Arc<Mutex<Usages>>) -> Timer {
+fn start_usage_freshness(
+    notch: &Notch,
+    usages: &Arc<Mutex<Usages>>,
+    settings: &Rc<RefCell<Option<ui::Settings>>>,
+) -> Timer {
     let timer = Timer::default();
     let weak = notch.as_weak();
     let usages = Arc::clone(usages);
+    let settings = Rc::clone(settings);
     timer.start(TimerMode::Repeated, USAGE_FRESHNESS_INTERVAL, move || {
         let Some(notch) = weak.upgrade() else {
             return;
         };
         let usages = lock_usages(&usages);
+        settings::refresh_connections(&settings, connection_rows(&usages));
         if let Some(provider) = usages.shown {
             set_usage_freshness(
                 &notch,
@@ -826,12 +841,71 @@ fn start_status(notch: &Notch, usages: &Arc<Mutex<Usages>>) -> Sender<Option<Pro
         let usages = Arc::clone(&usages);
         // Fails only once the event loop has quit, when nothing needs drawing.
         let _ = weak.upgrade_in_event_loop(move |notch| {
+            let mut usages = lock_usages(&usages);
+            usages
+                .status_check
+                .insert(provider, (health.as_ref().ok().copied(), Instant::now()));
             // A status that arrives after a switch belongs to the old provider.
-            if lock_usages(&usages).shown == Some(provider) {
+            if usages.shown == Some(provider) {
                 notch.set_status(health.map_or(ui::Health::Unknown, ui::Health::from));
             }
         });
     })
+}
+
+/// The usage reader and provider status page for each provider, with local freshness.
+fn connection_rows(usages: &Usages) -> Vec<ui::ConnectionInfo> {
+    Provider::ALL
+        .into_iter()
+        .map(|provider| {
+            let usage = if !usages.tracked.contains(&provider) {
+                "Not tracked".to_owned()
+            } else if let Some((false, checked)) = usages.last_attempt.get(&provider) {
+                format!(
+                    "Unavailable · check failed {}",
+                    format_usage_age(checked.elapsed())
+                )
+            } else if let Some(usage) = usages.latest.get(&provider) {
+                let source = usage.via.unwrap_or(match provider {
+                    Provider::Claude if usage.estimated => "Claude Code logs",
+                    Provider::Claude => "Claude usage API",
+                    Provider::ChatGpt => "Codex CLI",
+                    Provider::Gemini => "Gemini CLI",
+                });
+                let estimated = if usage.estimated { " · estimated" } else { "" };
+                let checked = usages
+                    .last_attempt
+                    .get(&provider)
+                    .map(|(_, at)| format_usage_age(at.elapsed()))
+                    .unwrap_or_else(|| "unknown".to_owned());
+                format!("{source}{estimated} · checked {checked}")
+            } else {
+                "Waiting for the first reading".to_owned()
+            };
+
+            let service = if !usages.tracked.contains(&provider) {
+                "Not checked · provider is not tracked".to_owned()
+            } else if let Some((health, checked)) = usages.status_check.get(&provider) {
+                let label = match health {
+                    Some(Health::Operational) => "Operational",
+                    Some(Health::Degraded) => "Degraded",
+                    Some(Health::Down) => "Outage reported",
+                    None => "Status page unavailable",
+                };
+                format!("{label} · checked {}", format_usage_age(checked.elapsed()))
+            } else if usages.shown == Some(provider) {
+                "Checking provider status".to_owned()
+            } else {
+                "Not checked · select this provider".to_owned()
+            };
+
+            ui::ConnectionInfo {
+                provider: provider.name().into(),
+                usage: usage.into(),
+                service: service.into(),
+            }
+        })
+        .collect()
 }
 
 /// Shows `provider` on the notch from now on, and remembers the choice in the config.

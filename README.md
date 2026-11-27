@@ -36,6 +36,8 @@ and shows:
 - **System load.** CPU and GPU load, plus RAM and VRAM on hover.
 - **Taskbar access.** Keep a familiar Windows taskbar button while notchling runs;
   launch it again to open the detail panel in the existing instance.
+- **Provider diagnostics.** Settings shows whether usage readings are available, which
+  local source supplied them, and the latest public service-status check.
 
 One `.exe`: no installer, no background service, no telemetry. About 35 MB of RAM and
 under 0.2% CPU when idle. Written in Rust with [Slint](https://slint.dev).
@@ -214,6 +216,10 @@ Right-click the notch and choose **Settings…**, or edit
 | `position` | `0.5` | Where along that edge it sits, from 0 to 1 (left to right, or top to bottom on a side edge); set by dragging |
 | `offer_hooks` | `true` | Ask at start to add the Claude Code hooks when they are missing; turned off when you answer No |
 | `monitor` | primary display | Display the notch sits on, as Windows names it: `monitor = '\\.\DISPLAY2'` (single quotes, so the backslashes stay as they are) |
+
+Settings also shows **Connection health** for each provider: the usage source's last
+result and freshness, plus the provider's public status-page result. Providers you
+have not selected are not polled for public status.
 
 A longer permission wait reaches Claude Code only after running `--install-hooks`
 again, since the hook entry carries its own timeout. A config file with a typo is

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::config::Config;
-use crate::ui::Settings;
+use crate::ui::{ConnectionInfo, Settings};
 use crate::usage::Provider;
 use crate::window;
 
@@ -17,6 +17,7 @@ use crate::window;
 /// Fails when Slint cannot create or show the window.
 pub fn open(
     slot: &RefCell<Option<Settings>>,
+    connections: Vec<ConnectionInfo>,
     saved: impl Fn(&Config) + 'static,
 ) -> anyhow::Result<()> {
     let settings = {
@@ -54,6 +55,7 @@ pub fn open(
     settings.set_track_chatgpt(config.tracks(Provider::ChatGpt));
     settings.set_track_gemini(config.tracks(Provider::Gemini));
     settings.set_light(window::light_theme());
+    set_connections(&settings, connections);
     settings.set_error(SharedString::new());
 
     let weak = settings.as_weak();
@@ -121,6 +123,17 @@ pub fn open(
 
     settings.show()?;
     Ok(())
+}
+
+/// Updates the health rows while Settings is open; a closed window needs no redraw.
+pub fn refresh_connections(slot: &RefCell<Option<Settings>>, connections: Vec<ConnectionInfo>) {
+    if let Some(settings) = slot.borrow().as_ref() {
+        set_connections(settings, connections);
+    }
+}
+
+fn set_connections(settings: &Settings, connections: Vec<ConnectionInfo>) {
+    settings.set_connections(ModelRc::new(VecModel::from(connections)));
 }
 
 /// A count or setting for a Slint `int`; none of them come near `i32::MAX`.

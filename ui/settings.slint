@@ -2,6 +2,12 @@
 
 import { Button, CheckBox, ComboBox, Palette, SpinBox } from "std-widgets.slint";
 
+export struct ConnectionInfo {
+    provider: string,
+    usage: string,
+    service: string,
+}
+
 component Label inherits Text {
     vertical-alignment: center;
     color: Palette.foreground;
@@ -50,6 +56,7 @@ export component Settings inherits Window {
     in-out property <bool> track-chatgpt;
     in-out property <bool> track-gemini;
     in property <bool> light;
+    in property <[ConnectionInfo]> connections;
     changed light => {
         Palette.color-scheme = self.light ? ColorScheme.light : ColorScheme.dark;
     }
@@ -231,6 +238,32 @@ export component Settings inherits Window {
             CheckBox {
                 text: "Play a sound when Claude asks for something";
                 checked <=> root.request-sound;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: root.divider;
+        }
+
+        VerticalLayout {
+            spacing: 9px;
+            accessible-role: groupbox;
+            accessible-label: "Provider connection health";
+
+            SectionHeading { text: "Connection health"; }
+            Hint { text: "Usage data and public service status update automatically."; }
+
+            for connection in root.connections: VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: connection.provider;
+                    color: Palette.foreground;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                Hint { text: "Usage · " + connection.usage; }
+                Hint { text: "Service · " + connection.service; }
             }
         }
 

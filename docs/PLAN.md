@@ -344,8 +344,9 @@ Releases:
 - [x] **9.5** CI workflow: `cargo fmt --check`, `clippy -D warnings` and `test` on
   `windows-latest` for every push and pull request. The release workflow runs the
   same checks before it builds. Commit `ci: check every push`.
-- [ ] **9.6** Release workflow: a `v*` tag builds `notchling.exe` and attaches it to a
-  GitHub Release. Commit `ci: build releases from tags`.
+- [x] **9.6** Release workflow: a `v*` tag builds `notchling.exe` and attaches it to a
+  GitHub Release as a versioned ZIP with its SHA-256 checksum. Commit
+  `ci: publish versioned Windows releases`.
 - [ ] **9.7** First release: bump the version, tag `v0.1.0`, push the tag, write the
   release notes. Commit `chore: release 0.1.0`.
 
@@ -405,8 +406,8 @@ Answering requests:
 - [x] **10.8** Dropped: a second rule engine beside Claude Code's `permissions.allow`
   and `permissions.deny` would match differently and approve without a card, against
   SPEC. Rules live in Claude Code's settings; 10.3 writes them there.
-- [ ] **10.9** Deferred while the focus is Claude: approval hooks for Codex CLI and
-  Gemini CLI.
+- [ ] **10.9** Deferred while the focus is Claude: approval hooks for Codex CLI.
+  Gemini CLI's are done in 11.9.
 - [x] **10.24** Type sizes from the Phase 10 audit: nothing below 12 px (labels,
   hints and the command 12, values 13, titles and questions 14), up from a 10 px floor.
   The permission card is a few pixels taller to hold it. Checked offscreen in every
@@ -419,8 +420,9 @@ Answering requests:
 - [ ] **10.21** "Add Claude Code hooks" in the right-click menu when they are missing
   or name another exe, so a No on the start-up question is not final without the
   command line.
-- [ ] **10.22** A global shortcut to open and pin the panel, opt-in like the request
+- [x] **10.22** A global shortcut to open and pin the panel, opt-in like the request
   shortcuts: the notch never takes the keyboard, so today the panel is mouse-only.
+  Done in 11.4.
 - [ ] **10.23** No card sound and no done alert for a session whose Claude window is
   already in front; subagent stops never alert.
 
@@ -490,6 +492,21 @@ Suggested UI polish:
   `feat: add a shortcut to pin the panel`.
 - [x] **11.5** Show the age of the last successful usage read and mark it stale after
   two polling intervals. Commit `feat: show usage data freshness`.
+- [x] **11.6** Settings and credential hardening: hooks count as notchling's only when
+  their quoted exe is `notchling.exe` or `ai-notch.exe`; config and settings files are
+  replaced atomically; backups never overwrite each other; a login expiry near
+  `i64::MIN` cannot overflow. Commits `fix: match owned hook executable exactly`,
+  `fix: atomically replace user settings`, `fix: keep settings backups collision-safe`,
+  `fix: saturate credential expiry arithmetic`.
+- [x] **11.7** Taskbar button while notchling runs; launching it again opens and pins
+  the detail panel in the running instance. Commit `feat: add taskbar quick access`.
+- [x] **11.8** Connection health in Settings: each provider's usage source, its last
+  check, and the status page result. Commit `feat: show provider connection health`.
+- [x] **11.9** Gemini CLI hooks: `BeforeTool` approvals, `AfterTool` settles and
+  `AfterAgent` replies, installed with `--install-gemini-hooks`. A tool request the
+  notch cannot answer is denied. Commit `feat: add Gemini CLI hook approvals`.
+- [x] **11.10** Opt-in local usage history: rounded usage snapshots, at most one per
+  provider every 5 minutes, kept for 7 days. Commit `feat: add opt-in local usage history`.
 
 ## Deviations from SPEC.md
 
@@ -513,5 +530,10 @@ Suggested UI polish:
   "Show animations" off, and the 500 ms arming delay starts after the spring's start,
   so the buttons have settled before they take a click.
 - Slint software renderer instead of OpenGL (femtovg): same look, a third of the RAM.
+- Taskbar button (11.7): the notch uses `WS_EX_APPWINDOW` instead of
+  `WS_EX_TOOLWINDOW`, so it shows on the taskbar and in Alt+Tab. A second launch opens
+  the panel instead of failing.
+- Gemini CLI approvals (11.9) beside Claude Code's. Unlike Claude Code, Gemini continues
+  when a hook gives no answer, so the Gemini hook denies a tool call it cannot settle.
 - Right-click menu is a native Win32 popup: a Slint popup would be clipped by the
   window region.

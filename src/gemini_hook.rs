@@ -13,10 +13,23 @@ use crate::protocol::{Agent, Decision, Event, Origin};
 /// Message Gemini receives when a tool request could not be answered on the notch.
 const UNAVAILABLE: &str = "Notchling did not respond. Run Notchling and retry this tool.";
 
+/// The Gemini CLI hook events notchling installs a hook for.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+enum HookEvent {
+    BeforeTool,
+    AfterTool,
+    AfterAgent,
+    /// Any other event, which notchling ignores.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// The fields of a Gemini CLI hook payload that the notch uses.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct HookInput {
-    hook_event_name: String,
+    hook_event_name: HookEvent,
     session_id: String,
     cwd: String,
     tool_name: String,
@@ -33,21 +46,21 @@ pub fn run() {
 
 fn handle_stdin() -> Option<String> {
     let input: HookInput = hook::read_stdin()?;
-    let event = to_event(&input)?;
-    decision_output(&input, hook::ask_notch(&event))
+    let event = to_event(&input, process::ancestors())?;
+    decision_output(input.hook_event_name, hook::ask_notch(&event))
 }
 
 /// Turns a Gemini hook payload into a notch event, or `None` for events the notch
 /// ignores.
-fn to_event(input: &HookInput) -> Option<Event> {
+fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
     let origin = Origin {
         agent: Agent::Gemini,
         session_id: input.session_id.clone(),
         project: hook::project_name(&input.cwd),
-        ancestors: process::ancestors(),
+        ancestors,
     };
-    match input.hook_event_name.as_str() {
-        "BeforeTool" => Some(Event::PermissionRequest {
+    match input.hook_event_name {
+        HookEvent::BeforeTool => Some(Event::PermissionRequest {
             origin,
             tool: if input.tool_name.is_empty() {
                 "Tool".to_owned()
@@ -58,41 +71,150 @@ fn to_event(input: &HookInput) -> Option<Event> {
             detail: hook::tool_detail(&input.tool_input),
             always: String::new(),
         }),
-        "AfterTool" => Some(Event::ToolSettled {
+        HookEvent::AfterTool => Some(Event::ToolSettled {
             origin,
             tool: input.tool_name.clone(),
             detail: hook::tool_detail(&input.tool_input),
         }),
-        "AfterAgent" => Some(Event::TaskDone {
+        HookEvent::AfterAgent => Some(Event::TaskDone {
             origin,
             message: input.prompt_response.trim().to_owned(),
         }),
-        _ => None,
+        HookEvent::Other => None,
     }
 }
 
 /// The JSON Gemini expects for the notch's `decision`, where `None` means the notch
 /// gave none. A tool request without an answer is denied, because Gemini would
 /// otherwise run it.
-fn decision_output(input: &HookInput, decision: Option<Decision>) -> Option<String> {
-    match (input.hook_event_name.as_str(), decision) {
-        ("BeforeTool", Some(Decision::Allow | Decision::AllowAlways)) => {
+fn decision_output(event: HookEvent, decision: Option<Decision>) -> Option<String> {
+    match (event, decision) {
+        (HookEvent::BeforeTool, Some(Decision::Allow | Decision::AllowAlways)) => {
             Some(json!({}).to_string())
         }
-        ("BeforeTool", Some(Decision::Deny)) => Some(deny("The user denied this tool request.")),
-        ("BeforeTool", Some(Decision::AskInApp)) => Some(deny(
+        (HookEvent::BeforeTool, Some(Decision::Deny)) => {
+            Some(deny("The user denied this tool request."))
+        }
+        (HookEvent::BeforeTool, Some(Decision::AskInApp)) => Some(deny(
             "The user returned to Gemini CLI. Retry there to handle this request.",
         )),
-        ("BeforeTool", _) => Some(deny(UNAVAILABLE)),
-        ("AfterAgent", Some(Decision::Replied { message })) => Some(deny(&format!(
+        (HookEvent::BeforeTool, _) => Some(deny(UNAVAILABLE)),
+        (HookEvent::AfterAgent, Some(Decision::Replied { message })) => Some(deny(&format!(
             "The user replied from the Notchling overlay: {}",
             message.trim()
         ))),
-        ("AfterAgent", Some(_)) => Some(json!({}).to_string()),
+        (HookEvent::AfterAgent, Some(_)) => Some(json!({}).to_string()),
         _ => None,
     }
 }
 
 fn deny(reason: &str) -> String {
     json!({ "decision": "deny", "reason": reason }).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(json: &str) -> HookInput {
+        serde_json::from_str(json).expect("fixture is valid JSON")
+    }
+
+    /// Whether `decision_output` denies the tool request for `decision`.
+    fn denies(decision: Option<Decision>) -> bool {
+        let output = decision_output(HookEvent::BeforeTool, decision)
+            .expect("a tool request always gets an answer");
+        let output: Value = serde_json::from_str(&output).expect("output is JSON");
+        output["decision"] == "deny"
+    }
+
+    #[test]
+    fn before_tool_becomes_a_permission_request() {
+        let input = input(
+            r#"{"hook_event_name":"BeforeTool","session_id":"s1","cwd":"C:/work/site",
+                "tool_name":"run_shell_command",
+                "tool_input":{"command":"npm test","description":" Run the tests "}}"#,
+        );
+        let event = to_event(&input, vec![7]).expect("BeforeTool is handled");
+        assert!(event.awaits_decision());
+        assert_eq!(
+            event,
+            Event::PermissionRequest {
+                origin: Origin {
+                    agent: Agent::Gemini,
+                    session_id: "s1".to_owned(),
+                    project: "site".to_owned(),
+                    ancestors: vec![7],
+                },
+                tool: "run_shell_command".to_owned(),
+                description: "Run the tests".to_owned(),
+                detail: "npm test".to_owned(),
+                always: String::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn after_tool_settles_and_after_agent_waits_for_a_reply() {
+        let settled = to_event(
+            &input(r#"{"hook_event_name":"AfterTool","tool_name":"read_file"}"#),
+            Vec::new(),
+        )
+        .expect("AfterTool is handled");
+        assert!(matches!(settled, Event::ToolSettled { .. }));
+        assert!(!settled.awaits_decision());
+
+        let done = to_event(
+            &input(r#"{"hook_event_name":"AfterAgent","prompt_response":" Done. "}"#),
+            Vec::new(),
+        )
+        .expect("AfterAgent is handled");
+        assert!(matches!(&done, Event::TaskDone { message, .. } if message == "Done."));
+        assert!(done.awaits_decision());
+    }
+
+    #[test]
+    fn other_events_are_ignored() {
+        for json in [r#"{"hook_event_name":"SessionStart"}"#, "{}"] {
+            assert!(to_event(&input(json), Vec::new()).is_none(), "{json}");
+        }
+    }
+
+    #[test]
+    fn a_tool_request_is_allowed_only_by_an_allow() {
+        assert!(!denies(Some(Decision::Allow)));
+        assert!(!denies(Some(Decision::AllowAlways)));
+        assert!(denies(Some(Decision::Deny)));
+        assert!(denies(Some(Decision::AskInApp)));
+        assert!(denies(None), "no notch, or the wait passed");
+        assert!(
+            denies(Some(Decision::Replied {
+                message: "yes".to_owned()
+            })),
+            "an answer meant for another card"
+        );
+    }
+
+    #[test]
+    fn a_reply_after_a_turn_asks_gemini_to_continue() {
+        let output = decision_output(
+            HookEvent::AfterAgent,
+            Some(Decision::Replied {
+                message: " add tests ".to_owned(),
+            }),
+        )
+        .expect("a reply gets an answer");
+        let output: Value = serde_json::from_str(&output).expect("output is JSON");
+        assert_eq!(output["decision"], "deny");
+        assert_eq!(
+            output["reason"],
+            "The user replied from the Notchling overlay: add tests"
+        );
+        assert_eq!(
+            decision_output(HookEvent::AfterAgent, Some(Decision::AskInApp)).as_deref(),
+            Some("{}")
+        );
+        assert_eq!(decision_output(HookEvent::AfterAgent, None), None);
+        assert_eq!(decision_output(HookEvent::AfterTool, None), None);
+    }
 }

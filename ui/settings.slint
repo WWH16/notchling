@@ -6,6 +6,7 @@ export struct ConnectionInfo {
     provider: string,
     usage: string,
     service: string,
+    history: string,
 }
 
 component Label inherits Text {
@@ -48,6 +49,7 @@ export component Settings inherits Window {
     in-out property <bool> request-shortcuts;
     in-out property <bool> panel-shortcut;
     in-out property <bool> request-sound;
+    in-out property <bool> usage-history;
     in-out property <bool> tuck;
     in-out property <bool> show-cpu;
     in-out property <bool> show-gpu;
@@ -194,6 +196,14 @@ export component Settings inherits Window {
 
             Hint { text: "Set an alert to 0 to turn it off."; }
 
+            CheckBox {
+                text: "Keep local usage history for 7 days";
+                checked <=> root.usage-history;
+            }
+            Hint {
+                text: "Off by default. Stores only usage percentages, token counts, provider names and estimate status on this PC. No prompts, commands or session IDs.";
+            }
+
             VerticalLayout {
                 spacing: 4px;
                 FieldLabel { text: "Gemini requests per day"; }
@@ -264,6 +274,7 @@ export component Settings inherits Window {
                 }
                 Hint { text: "Usage · " + connection.usage; }
                 Hint { text: "Service · " + connection.service; }
+                Hint { text: "History · " + connection.history; }
             }
         }
 

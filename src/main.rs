@@ -19,6 +19,7 @@ mod status;
 mod system;
 mod toast;
 mod usage;
+mod usage_history;
 mod window;
 
 #[allow(missing_debug_implementations, reason = "slint-generated types")]
@@ -32,6 +33,7 @@ use std::env;
 use std::iter;
 use std::mem;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -50,6 +52,7 @@ use status::Health;
 use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind};
 use usage::{Claude, Codex, Crossing, Gemini, Provider, Reading, Thresholds, Usage};
+use usage_history::UsageHistory;
 use window::{Edge, MenuChoice, MessageKind, NotchWindow, Outline, Placement, Shortcut};
 use windows::Win32::Foundation::POINT;
 
@@ -167,6 +170,8 @@ fn main() -> anyhow::Result<()> {
     let config = Config::load();
     offer_hooks(&config);
     let shown = config.shown_provider();
+    let history_enabled = Arc::new(AtomicBool::new(config.usage_history()));
+    let history = Arc::new(Mutex::new(UsageHistory::load()));
     let usages = Arc::new(Mutex::new(Usages::new(
         shown,
         config.providers(),
@@ -208,6 +213,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     let menu_usages = Arc::clone(&usages);
+    let menu_history = Arc::clone(&history);
+    let menu_history_enabled = Arc::clone(&history_enabled);
     let menu_settings = Rc::clone(&settings);
     let fullscreen_check = Rc::new(Timer::default());
     let fullscreen_timer = Rc::clone(&fullscreen_check);
@@ -268,9 +275,14 @@ fn main() -> anyhow::Result<()> {
                             &placement,
                             &clip,
                             &native,
+                            &menu_history_enabled,
                         );
                         // A window that cannot open leaves everything as it is.
-                        let rows = connection_rows(&lock_usages(&menu_usages));
+                        let rows = connection_rows(
+                            &lock_usages(&menu_usages),
+                            &menu_history.lock().expect("history lock poisoned"),
+                            menu_history_enabled.load(Ordering::Relaxed),
+                        );
                         let _ = settings::open(&menu_settings, rows, saved);
                     }
                     None => {}
@@ -281,8 +293,9 @@ fn main() -> anyhow::Result<()> {
 
     let _stats = start_stats(&notch);
     let _system_settings = follow_system_settings(&notch, &settings);
-    start_usage(&notch, &usages, &alert);
-    let _usage_freshness = start_usage_freshness(&notch, &usages, &settings);
+    start_usage(&notch, &usages, &alert, &history, &history_enabled);
+    let _usage_freshness =
+        start_usage_freshness(&notch, &usages, &settings, &history, &history_enabled);
     let _awake_check = serve_hooks(&notch, listener, &alert);
 
     slint::run_event_loop()?;
@@ -613,6 +626,7 @@ fn apply_settings(
     placement: &Rc<RefCell<Placement>>,
     clip: &Rc<dyn Fn()>,
     native: &Rc<NotchWindow>,
+    history_enabled: &Arc<AtomicBool>,
 ) -> impl Fn(&Config) + 'static {
     let weak = notch.as_weak();
     let usages = Arc::clone(usages);
@@ -620,7 +634,9 @@ fn apply_settings(
     let placement = Rc::clone(placement);
     let clip = Rc::clone(clip);
     let native = Rc::clone(native);
+    let history_enabled = Arc::clone(history_enabled);
     move |config| {
+        history_enabled.store(config.usage_history(), Ordering::Relaxed);
         let shown = {
             let mut usages = lock_usages(&usages);
             usages.thresholds.set_percents(config.usage_alerts());
@@ -761,7 +777,13 @@ fn lock_usages(usages: &Mutex<Usages>) -> std::sync::MutexGuard<'_, Usages> {
 
 /// Polls every tracked provider's usage in the background and keeps the notch showing
 /// the selected one. A provider whose source cannot start shows as "no data".
-fn start_usage(notch: &Notch, usages: &Arc<Mutex<Usages>>, alert: &Arc<Mutex<Alert>>) {
+fn start_usage(
+    notch: &Notch,
+    usages: &Arc<Mutex<Usages>>,
+    alert: &Arc<Mutex<Alert>>,
+    history: &Arc<Mutex<UsageHistory>>,
+    history_enabled: &Arc<AtomicBool>,
+) {
     let weak = notch.as_weak();
     let tracked = {
         let usages = Arc::clone(usages);
@@ -769,7 +791,17 @@ fn start_usage(notch: &Notch, usages: &Arc<Mutex<Usages>>, alert: &Arc<Mutex<Ale
     };
     let usages = Arc::clone(usages);
     let alert = Arc::clone(alert);
+    let history = Arc::clone(history);
+    let history_enabled = Arc::clone(history_enabled);
     let notify = move |reading: Reading| {
+        if history_enabled.load(Ordering::Relaxed)
+            && let Ok(usage) = &reading.usage
+        {
+            history
+                .lock()
+                .expect("history lock poisoned")
+                .record(reading.provider, usage);
+        }
         let usages = Arc::clone(&usages);
         let alert = Arc::clone(&alert);
         // Fails only once the event loop has quit, when nothing needs drawing.
@@ -825,17 +857,26 @@ fn start_usage_freshness(
     notch: &Notch,
     usages: &Arc<Mutex<Usages>>,
     settings: &Rc<RefCell<Option<ui::Settings>>>,
+    history: &Arc<Mutex<UsageHistory>>,
+    history_enabled: &Arc<AtomicBool>,
 ) -> Timer {
     let timer = Timer::default();
     let weak = notch.as_weak();
     let usages = Arc::clone(usages);
     let settings = Rc::clone(settings);
+    let history = Arc::clone(history);
+    let history_enabled = Arc::clone(history_enabled);
     timer.start(TimerMode::Repeated, USAGE_FRESHNESS_INTERVAL, move || {
         let Some(notch) = weak.upgrade() else {
             return;
         };
         let usages = lock_usages(&usages);
-        settings::refresh_connections(&settings, connection_rows(&usages));
+        let mut history = history.lock().expect("history lock poisoned");
+        history.prune();
+        settings::refresh_connections(
+            &settings,
+            connection_rows(&usages, &history, history_enabled.load(Ordering::Relaxed)),
+        );
         if let Some(provider) = usages.shown {
             set_usage_freshness(
                 &notch,
@@ -872,7 +913,11 @@ fn start_status(notch: &Notch, usages: &Arc<Mutex<Usages>>) -> Sender<Option<Pro
 }
 
 /// The usage reader and provider status page for each provider, with local freshness.
-fn connection_rows(usages: &Usages) -> Vec<ui::ConnectionInfo> {
+fn connection_rows(
+    usages: &Usages,
+    history: &UsageHistory,
+    history_enabled: bool,
+) -> Vec<ui::ConnectionInfo> {
     Provider::ALL
         .into_iter()
         .map(|provider| {
@@ -917,10 +962,40 @@ fn connection_rows(usages: &Usages) -> Vec<ui::ConnectionInfo> {
                 "Not checked · select this provider".to_owned()
             };
 
+            let summary = history.summary(provider);
+            let history_text = if !summary.available {
+                "Unavailable · local history could not be read or written".to_owned()
+            } else if !history_enabled {
+                if summary.count == 0 {
+                    "Off".to_owned()
+                } else {
+                    format!("Paused · {} readings / 24h", summary.count)
+                }
+            } else if summary.count == 0 {
+                "Recording · waiting for first reading".to_owned()
+            } else {
+                let peak = summary.peak_percent.map_or_else(
+                    || "usage unavailable".to_owned(),
+                    |value| format!("peak {value}%"),
+                );
+                let latest = summary.latest_at.map_or_else(
+                    || "latest time unknown".to_owned(),
+                    |at| {
+                        let age = Utc::now().timestamp().saturating_sub(at).max(0) as u64;
+                        format_usage_age(Duration::from_secs(age))
+                    },
+                );
+                format!(
+                    "Recording · {} readings / 24h · {peak} · latest {latest} ago",
+                    summary.count
+                )
+            };
+
             ui::ConnectionInfo {
                 provider: provider.name().into(),
                 usage: usage.into(),
                 service: service.into(),
+                history: history_text.into(),
             }
         })
         .collect()

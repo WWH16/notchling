@@ -40,6 +40,8 @@ and shows:
   launch it again to open the detail panel in the existing instance.
 - **Provider diagnostics.** Settings shows whether usage readings are available, which
   local source supplied them, and the latest public service-status check.
+- **Optional usage history.** Keep a local seven-day record of sanitized usage
+  snapshots, with a 24-hour summary in Settings. Off by default.
 
 One `.exe`: no installer, no background service, no telemetry. About 35 MB of RAM and
 under 0.2% CPU when idle. Written in Rust with [Slint](https://slint.dev).
@@ -222,6 +224,7 @@ Right-click the notch and choose **Settings…**, or edit
 | `provider` | `"claude"` | Usage shown on the notch: `"claude"`, `"chatgpt"` or `"gemini"` |
 | `providers` | `["claude", "chatgpt", "gemini"]` | Providers whose usage is read and offered in the menu. The others are never read; with none, the ring and limits leave the notch |
 | `usage_alerts` | `[80, 95]` | Percentages that raise an alert |
+| `usage_history` | `false` | Keep sanitized usage snapshots locally for up to seven days |
 | `hook_timeout_secs` | `120` | How long a permission request waits for you (5 to 580) |
 | `gemini_daily_requests` | `1000` | Your Gemini CLI daily request limit |
 | `request_shortcuts` | `false` | Ctrl+Alt+Y allows and Ctrl+Alt+N denies the request on the notch |
@@ -242,6 +245,10 @@ have not selected are not polled for public status.
 A longer permission wait reaches Claude Code only after running `--install-hooks`
 again, since the hook entry carries its own timeout. A config file with a typo is
 ignored, and the settings window will not overwrite it.
+
+When enabled, Settings shows the number of readings from the previous 24 hours, their
+peak usage and the latest reading age. Turning history off pauses new recordings and
+keeps existing entries until their seven-day expiry.
 
 ## Network and files
 
@@ -264,6 +271,7 @@ It writes:
 - `%USERPROFILE%\.claude\.credentials.json`, the new tokens only, when it refreshes
   Claude Code's expired login;
 - `%LOCALAPPDATA%\notchling\crash.log`, only if it crashes;
+- `%LOCALAPPDATA%\notchling\usage-history.json`, only when usage history is enabled;
 - `%USERPROFILE%\.claude\settings.json` and its backups, when you install or remove
   the hooks;
 - `%USERPROFILE%\.gemini\settings.json` and its backups, when you install or remove
@@ -293,7 +301,7 @@ notchling's own logo and icons are in [assets/logo](assets/logo), with how to us
 
 2. Quit notchling (right-click, **Quit notchling**) and delete the exe, plus its
    shortcut in `shell:startup` if you made one.
-3. Delete the settings and the crash log:
+3. Delete the settings, optional local usage history and crash log:
 
    ```powershell
    Remove-Item -Recurse -ErrorAction SilentlyContinue "$env:APPDATA\notchling", "$env:LOCALAPPDATA\notchling"

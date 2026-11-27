@@ -56,6 +56,8 @@ pub struct Config {
     panel_shortcut: bool,
     /// Whether Windows plays a notification chime when a request card arrives.
     request_sound: bool,
+    /// Whether sanitized usage snapshots are retained locally for up to seven days.
+    usage_history: bool,
     /// Whether the idle notch tucks into a thin sliver on the left and right edges until
     /// the pointer reaches it.
     tuck: bool,
@@ -94,6 +96,7 @@ impl Default for Config {
             request_shortcuts: false,
             panel_shortcut: false,
             request_sound: false,
+            usage_history: false,
             tuck: false,
             show_cpu: true,
             show_gpu: true,
@@ -236,6 +239,16 @@ impl Config {
 
     pub fn set_request_sound(&mut self, enabled: bool) {
         self.request_sound = enabled;
+    }
+
+    /// Whether sanitized usage snapshots are retained locally.
+    #[must_use]
+    pub fn usage_history(&self) -> bool {
+        self.usage_history
+    }
+
+    pub fn set_usage_history(&mut self, enabled: bool) {
+        self.usage_history = enabled;
     }
 
     /// Whether the notch offers to add its Claude Code hooks when they are missing.

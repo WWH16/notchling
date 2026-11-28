@@ -523,43 +523,69 @@ component ProviderName inherits HorizontalLayout {
 // stamped. `cx`, `cy` (0 or 1: left or right, top or bottom) name the box's empty
 // corner, the one away from both the edge and the notch.
 component Shoulder inherits Path {
-    in property <int> cx;
-    in property <int> cy;
+    // The edge is vertical (left or right), so "along" runs down the screen.
+    in property <bool> vertical;
+    // The body lies toward lower coordinates along the edge (the trailing shoulder).
+    in property <bool> body-first;
+    // The screen edge lies at the far side of the box (bottom or right edge).
+    in property <bool> edge-far;
+    // How far the curve runs along the edge and out from it.
+    in property <length> reach;
+    in property <length> depth;
+    // A straight strip that tucks under the body, so no seam shows. The curve ends at
+    // the body's side, not inside it, so the join stays tangent and smooth.
+    in property <length> overlap: 1px;
     in property <color> surface: Theme.surface;
     // How far each control point runs toward the full corner; 0.55 would trace a circle.
-    private property <float> pull: 0.64;
-    private property <float> w: self.width / 1px;
-    private property <float> h: self.height / 1px;
+    private property <float> pull: 0.6;
+    private property <float> r: self.reach / 1px;
+    private property <float> a: (self.reach + self.overlap) / 1px;
+    private property <float> d: self.depth / 1px;
+    // Canonical (along, out) to box coordinates.
+    pure function px(along: float, out: float) -> float {
+        return self.vertical ? (self.edge-far ? self.d - out : out)
+            : (self.body-first ? self.a - along : along);
+    }
+    pure function py(along: float, out: float) -> float {
+        return self.vertical ? (self.body-first ? self.a - along : along)
+            : (self.edge-far ? self.d - out : out);
+    }
+    width: self.vertical ? self.depth : self.reach + self.overlap;
+    height: self.vertical ? self.reach + self.overlap : self.depth;
     fill: self.surface;
     animate fill {
         duration: Theme.morph-out;
         easing: ease-out;
     }
-    viewbox-width: self.w;
-    viewbox-height: self.h;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
 
     // On the edge, away from the body.
     MoveTo {
-        x: root.cx * root.w;
-        y: (1 - root.cy) * root.h;
+        x: root.px(0, 0);
+        y: root.py(0, 0);
     }
-    // The full corner, where the edge meets the body.
+    // Along the edge, under the body.
     LineTo {
-        x: (1 - root.cx) * root.w;
-        y: (1 - root.cy) * root.h;
+        x: root.px(root.a, 0);
+        y: root.py(root.a, 0);
     }
-    // On the body's side, away from the edge.
     LineTo {
-        x: (1 - root.cx) * root.w;
-        y: root.cy * root.h;
+        x: root.px(root.a, root.d);
+        y: root.py(root.a, root.d);
+    }
+    // Back out to the body's side, where the curve starts parallel to it.
+    LineTo {
+        x: root.px(root.r, root.d);
+        y: root.py(root.r, root.d);
     }
     CubicTo {
-        x: root.cx * root.w;
-        y: (1 - root.cy) * root.h;
-        control-1-x: (1 - root.cx) * root.w;
-        control-1-y: (root.cy + root.pull * (1 - 2 * root.cy)) * root.h;
-        control-2-x: (root.cx + root.pull * (1 - 2 * root.cx)) * root.w;
-        control-2-y: (1 - root.cy) * root.h;
+        x: root.px(0, 0);
+        y: root.py(0, 0);
+        control-1-x: root.px(root.r, (1 - root.pull) * root.d);
+        control-1-y: root.py(root.r, (1 - root.pull) * root.d);
+        control-2-x: root.px(root.pull * root.r, 0);
+        control-2-y: root.py(root.pull * root.r, 0);
     }
     Close { }
 }
@@ -1157,9 +1183,10 @@ export component Notch inherits Window {
         return max(self.corner-inset(pill.border-bottom-left-radius, u),
             self.corner-inset(pill.border-bottom-right-radius, pill.width - u));
     }
-    private property <bool> adrift: self.working && !self.expanded
-        && (!self.has-request || self.request-pulsing) && !self.alert-active && !self.tucked
-        && !self.floating;
+    // Stays adrift when hovered, opened or picked up, so it never snaps back to the edge
+    // under the pointer.
+    private property <bool> adrift: self.working
+        && (!self.has-request || self.request-pulsing) && !self.alert-active && !self.tucked;
     private property <bool> loose: self.floating || self.adrift;
     private property <length> drift-gap: 8px * Theme.text-scale;
     private property <length> target-drift: self.adrift ? self.drift-gap : 0;
@@ -1220,9 +1247,17 @@ export component Notch inherits Window {
             self.reply-touched = true;
         }
     }
+    // A pressed or dragged notch never opens under the hand, and a drag folds it back to
+    // its pill.
+    changed floating => {
+        if self.floating {
+            self.expanded = false;
+            self.pinned = false;
+        }
+    }
     Timer {
         interval: 250ms;
-        running: root.hovered && !root.expanded && !root.dismissed;
+        running: root.hovered && !root.expanded && !root.dismissed && !hover.pressed && !root.floating;
         triggered => {
             root.expanded = true;
         }
@@ -1375,7 +1410,11 @@ export component Notch inherits Window {
     title: "notchling";
     no-frame: true;
     always-on-top: true;
-    background: transparent;
+    // Rust flips this after changing the window region: both colours are invisible
+    // black, but the change makes Slint repaint the whole window, so no stale pixels
+    // show in the area the region just took in.
+    in-out property <bool> repaint-all;
+    background: self.repaint-all ? #00000001 : #00000000;
     // Fixed size large enough for the biggest state and its shoulders; only the shape is
     // drawn. Exposed because Rust positions the window before Slint knows its size.
     out property <length> fixed-width: 520px * Theme.text-scale;
@@ -1390,29 +1429,33 @@ export component Notch inherits Window {
 
     // Before the body, so the body covers their overlap.
     if root.shoulder > 0.5px: Shoulder {
-        width: root.vertical ? root.shoulder : root.shoulder-reach;
-        height: root.vertical ? root.shoulder-reach : root.shoulder;
+        vertical: root.vertical;
+        body-first: false;
+        edge-far: root.edge == NotchEdge.bottom || root.edge == NotchEdge.right;
+        reach: root.shoulder-reach;
+        depth: root.shoulder;
+        overlap: root.shoulder-overlap;
         x: root.edge == NotchEdge.left ? 0
             : root.edge == NotchEdge.right ? parent.width - self.width
-            : pill.x - self.width + root.shoulder-overlap;
+            : pill.x - root.shoulder-reach;
         y: root.edge == NotchEdge.top ? 0
             : root.edge == NotchEdge.bottom ? parent.height - self.height
-            : pill.y - self.height + root.shoulder-overlap;
-        cx: root.edge == NotchEdge.left ? 1 : 0;
-        cy: root.edge == NotchEdge.top ? 1 : 0;
+            : pill.y - root.shoulder-reach;
         surface: root.pill-surface;
     }
     if root.shoulder > 0.5px: Shoulder {
-        width: root.vertical ? root.shoulder : root.shoulder-reach;
-        height: root.vertical ? root.shoulder-reach : root.shoulder;
+        vertical: root.vertical;
+        body-first: true;
+        edge-far: root.edge == NotchEdge.bottom || root.edge == NotchEdge.right;
+        reach: root.shoulder-reach;
+        depth: root.shoulder;
+        overlap: root.shoulder-overlap;
         x: root.edge == NotchEdge.left ? 0
             : root.edge == NotchEdge.right ? parent.width - self.width
             : pill.x + pill.width - root.shoulder-overlap;
         y: root.edge == NotchEdge.top ? 0
             : root.edge == NotchEdge.bottom ? parent.height - self.height
             : pill.y + pill.height - root.shoulder-overlap;
-        cx: root.edge == NotchEdge.right ? 0 : 1;
-        cy: root.edge == NotchEdge.bottom ? 0 : 1;
         surface: root.pill-surface;
     }
 

@@ -409,6 +409,7 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
     });
     let applied = Rc::new(Cell::new(None));
     let shrink = Rc::new(Timer::default());
+    let weak_repaint = notch.as_weak();
     Rc::new(move || {
         let Some((heading, wanted)) = target() else {
             return;
@@ -419,6 +420,7 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
         if applied.get() != Some(room) {
             native.clip_to(room);
             applied.set(Some(room));
+            repaint_all(&weak_repaint);
         }
         // Compared with where the shape is heading, not with where it is: a morph that
         // has not moved yet still fills its old room, which must shrink all the same.
@@ -428,6 +430,7 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
         }
         let (native, applied, target) =
             (Rc::clone(&native), Rc::clone(&applied), Rc::clone(&target));
+        let weak_repaint = weak_repaint.clone();
         let own = Rc::downgrade(&shrink);
         // Repeats until the morph has ended, however long it takes.
         shrink.start(TimerMode::Repeated, SHRINK_DELAY, move || {
@@ -437,6 +440,7 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
             if applied.get() != Some(wanted) {
                 native.clip_to(wanted);
                 applied.set(Some(wanted));
+                repaint_all(&weak_repaint);
             }
             if wanted == heading
                 && let Some(timer) = own.upgrade()
@@ -445,6 +449,15 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
             }
         });
     })
+}
+
+/// Makes Slint repaint the whole window on its next frame. Only changed areas are copied
+/// to the screen, and only inside the window region, so after the region grows the area
+/// it took in would otherwise show whatever was drawn there before: the black trail.
+fn repaint_all(notch: &Weak<Notch>) {
+    if let Some(notch) = notch.upgrade() {
+        notch.set_repaint_all(!notch.get_repaint_all());
+    }
 }
 
 /// Installs Ctrl+Alt+P for the pinned panel and Ctrl+Alt+Y/N for permission requests.
@@ -524,6 +537,7 @@ fn drag_and_stick(notch: &Notch, placement: &Rc<RefCell<Placement>>, clip: &Rc<d
         }
         // Picked up mid-glide, it stays in the hand; a mere click lets the glide finish.
         caught.stop();
+        window::cancel_move_after_paint();
         notch.set_floating(true);
         notch.window().set_position(slint::PhysicalPosition::new(
             window_start.x + cursor.x - cursor_start.x,
@@ -562,7 +576,8 @@ fn drag_and_stick(notch: &Notch, placement: &Rc<RefCell<Placement>>, clip: &Rc<d
             position.x + was.x - will_be.x,
             position.y + was.y - will_be.y,
         );
-        window.set_position(from);
+        // Moved once the new layout is painted, so the pill never flashes at the old spot.
+        move_after_paint(&notch, from);
         show_placement(&notch, &placement);
         clip();
         glide_window(&notch, &glide, from, target);
@@ -577,6 +592,22 @@ fn drag_and_stick(notch: &Notch, placement: &Rc<RefCell<Placement>>, clip: &Rc<d
             config.set_position(spot.position);
         });
     });
+}
+
+/// How far past its end a glide overshoots before settling; 1.70 is the classic back ease.
+const GLIDE_OVERSHOOT: f32 = 1.2;
+
+/// Back ease-out from 0 to 1, overshooting slightly near the end.
+fn back_out(t: f32) -> f32 {
+    let u = t - 1.0;
+    1.0 + (GLIDE_OVERSHOOT + 1.0) * u.powi(3) + GLIDE_OVERSHOOT * u.powi(2)
+}
+
+/// Moves the notch window to `to` right after Slint paints its next frame, so a layout
+/// change and the move reach the screen together.
+fn move_after_paint(notch: &Notch, to: slint::PhysicalPosition) {
+    window::move_after_paint(POINT { x: to.x, y: to.y });
+    notch.window().request_redraw();
 }
 
 /// How long a glide from `from` to `to` takes: longer the farther it goes, so a long one
@@ -596,7 +627,7 @@ fn glide_window(
 ) {
     if notch.global::<ui::Theme>().get_reduce_motion() {
         timer.stop();
-        notch.window().set_position(to);
+        move_after_paint(notch, to);
         return;
     }
     let weak = notch.as_weak();
@@ -605,13 +636,14 @@ fn glide_window(
     let duration = glide_duration(from, to);
     timer.start(TimerMode::Repeated, FRAME, move || {
         let progress = (started.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0);
-        // Cubic ease-out: quick off the hand, settling softly onto the edge.
-        let eased = 1.0 - (1.0 - progress).powi(3);
+        // Back ease-out: quick off the hand, a touch past the edge spot, then settling onto
+        // it, so the landing reads as a soft snap. The window region keeps it on screen.
+        let eased = back_out(progress);
         // Screen pixels are far inside f32's exact range; rounding to whole ones is intended.
         let step = |from: i32, to: i32| from + ((to - from) as f32 * eased).round() as i32;
         if let Some(notch) = weak.upgrade() {
             let position = slint::PhysicalPosition::new(step(from.x, to.x), step(from.y, to.y));
-            notch.window().set_position(position);
+            move_after_paint(&notch, position);
         }
         if progress >= 1.0
             && let Some(timer) = own.upgrade()

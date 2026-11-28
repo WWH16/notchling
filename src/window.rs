@@ -1,6 +1,6 @@
 //! Win32 window tweaks that Slint does not expose: taskbar styles and placement.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::env;
 use std::ffi::c_void;
 use std::mem;
@@ -33,8 +33,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, WM_HOTKEY, WM_NCACTIVATE, WM_NCPAINT, WM_NULL, WNDPROC,
-    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE,
+    TPM_RIGHTBUTTON, TrackPopupMenu, WM_HOTKEY, WM_NCACTIVATE, WM_NCPAINT, WM_NULL, WM_PAINT,
+    WNDPROC, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SIZEBOX, WS_SYSMENU,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
@@ -56,6 +56,19 @@ type ShortcutHandler = Box<dyn Fn(Shortcut)>;
 
 thread_local! {
     static ON_SHORTCUT: RefCell<Option<ShortcutHandler>> = const { RefCell::new(None) };
+    /// Where the notch window goes once its next frame is painted.
+    static MOVE_AFTER_PAINT: Cell<Option<POINT>> = const { Cell::new(None) };
+}
+
+/// Moves the notch window to `to`, in screen pixels, right after its next paint, so a
+/// layout change and the move show in the same frame. The caller requests the paint.
+pub fn move_after_paint(to: POINT) {
+    MOVE_AFTER_PAINT.set(Some(to));
+}
+
+/// Drops a move that [`move_after_paint`] has not made yet.
+pub fn cancel_move_after_paint() {
+    MOVE_AFTER_PAINT.set(None);
 }
 
 /// A global shortcut for a permission request or the panel: Ctrl+Alt and a letter.
@@ -736,6 +749,17 @@ unsafe extern "system" fn notch_procedure(
                 });
             }
             LRESULT(0)
+        }
+        WM_PAINT => {
+            let winit = WINIT_WNDPROC.get().copied().flatten();
+            // SAFETY: as below; winit paints the frame through Slint before returning.
+            let result = unsafe { CallWindowProcW(winit, hwnd, message, wparam, lparam) };
+            if let Some(to) = MOVE_AFTER_PAINT.take() {
+                let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+                // SAFETY: `hwnd` is the live window this procedure belongs to.
+                let _ = unsafe { SetWindowPos(hwnd, None, to.x, to.y, 0, 0, flags) };
+            }
+            result
         }
         _ => {
             let winit = WINIT_WNDPROC.get().copied().flatten();

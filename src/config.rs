@@ -80,6 +80,8 @@ pub struct Config {
     /// Whether the notch offers to add its Claude Code hooks when they are missing or
     /// name another exe. Turned off when the user says no.
     offer_hooks: bool,
+    /// Secret ntfy topic for phone push notifications; empty disables them.
+    ntfy_topic: String,
 }
 
 impl Default for Config {
@@ -105,6 +107,7 @@ impl Default for Config {
             position: 0.5,
             position_y: None,
             offer_hooks: true,
+            ntfy_topic: String::new(),
         }
     }
 }
@@ -259,6 +262,18 @@ impl Config {
 
     pub fn set_offer_hooks(&mut self, offered: bool) {
         self.offer_hooks = offered;
+    }
+
+    /// The ntfy topic, when it is a valid secret topic name.
+    #[must_use]
+    pub fn ntfy_topic(&self) -> Option<&str> {
+        let topic = self.ntfy_topic.as_str();
+        (!topic.is_empty()
+            && topic.len() <= 64
+            && topic
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
+        .then_some(topic)
     }
 
     /// Whether the idle notch tucks into the left and right edges until pointed at.

@@ -10,6 +10,7 @@ mod gpu;
 mod hook;
 mod http;
 mod install;
+mod phone_notification;
 mod pipe;
 mod process;
 mod protocol;
@@ -1555,6 +1556,22 @@ fn show_alert(
     text: String,
     ancestors: Vec<u32>,
 ) {
+    let provider_name = provider.name();
+    match &kind {
+        AlertKind::NeedsInput => phone_notification::send(
+            &format!("{provider_name} needs your input"),
+            "Open Notchling to see what is waiting.",
+        ),
+        AlertKind::UsageHigh => phone_notification::send(
+            &format!("{provider_name} usage is high"),
+            "A usage limit reached its warning threshold.",
+        ),
+        AlertKind::UsageCritical => phone_notification::send(
+            &format!("{provider_name} usage is almost exhausted"),
+            "A usage limit reached its critical threshold.",
+        ),
+        AlertKind::Done => {}
+    }
     let serial = {
         let mut current = alert.lock().expect("alert lock poisoned");
         if current.hidden {
@@ -1616,6 +1633,23 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
     };
     let next_id = front.id.to_ui();
     let new_request = !notch.get_has_request() || notch.get_request_id() != next_id;
+    if new_request {
+        let (title, message) = match &front.request.ask {
+            Ask::Permission { .. } => (
+                format!("{} needs your approval", front.request.agent.name()),
+                "A tool request is waiting on your PC.",
+            ),
+            Ask::Questions(_) => (
+                format!("{} has a question", front.request.agent.name()),
+                "A response is waiting on your PC.",
+            ),
+            Ask::Reply { .. } => (
+                format!("{} finished a turn", front.request.agent.name()),
+                "Open Notchling on your PC to review and reply.",
+            ),
+        };
+        phone_notification::send(&title, message);
+    }
     notch.set_request_agent(front.request.agent.into());
     notch.set_request_id(next_id);
     notch.set_request_project(front.request.project.as_str().into());

@@ -568,6 +568,10 @@ Suggested UI polish:
   shortcut to the current user's Start menu, from which Start can pin it, and says
   how to pin from the running app's taskbar button. Checked by saving and removing a
   live shortcut. Commit `feat: add notchling to the start menu from settings`.
+- [x] **12.1** Optional phone alerts: publish generic permission, question, completion,
+  needs-input and usage-threshold alerts to an unguessable ntfy topic over HTTPS. The ntfy
+  apps deliver standard notifications to iPhone and Android; request payloads and
+  project names stay on the PC.
 
 ## Deviations from SPEC.md
 

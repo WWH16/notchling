@@ -9,7 +9,11 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, bail};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, RGN_OR, SetWindowRgn,
@@ -205,6 +209,48 @@ pub fn animations_enabled() -> bool {
         )
     };
     enabled.as_bool()
+}
+
+/// Paints a framed window's title bar, its text and its border in the window's own ink
+/// or paper, so the frame reads as part of the window instead of Windows' chrome. Does
+/// nothing before the native window exists. Windows 10 keeps its own caption colours and
+/// only takes the dark mode.
+pub fn tint_frame(window: &slint::Window, light: bool) {
+    let Ok(native) = NotchWindow::attach(window) else {
+        return;
+    };
+    // COLORREF is 0x00BBGGRR: paper #f5f5f7, ink #0b0b0d and the light text #1c1c1e.
+    let (caption, text) = if light {
+        (COLORREF(0x00f7_f5f5), COLORREF(0x001e_1c1c))
+    } else {
+        (COLORREF(0x000d_0b0b), COLORREF(0x00f7_f5f5))
+    };
+    // Each attribute stands alone; one an older Windows rejects leaves the rest.
+    let _ = set_frame_attribute(
+        native.hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+        &BOOL::from(!light),
+    );
+    let _ = set_frame_attribute(native.hwnd, DWMWA_CAPTION_COLOR, &caption);
+    let _ = set_frame_attribute(native.hwnd, DWMWA_TEXT_COLOR, &text);
+    let _ = set_frame_attribute(native.hwnd, DWMWA_BORDER_COLOR, &caption);
+}
+
+fn set_frame_attribute<T>(
+    hwnd: HWND,
+    attribute: DWMWINDOWATTRIBUTE,
+    value: &T,
+) -> windows::core::Result<()> {
+    // SAFETY: `value` points to a live `T` for the whole call, and its size is passed,
+    // which is what each of the attributes above reads.
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            attribute,
+            std::ptr::from_ref(value).cast(),
+            mem::size_of::<T>() as u32,
+        )
+    }
 }
 
 /// Whether Windows' "Choose your default app mode" is Light. Assumed Dark when unset.

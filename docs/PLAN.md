@@ -572,6 +572,22 @@ Suggested UI polish:
   needs-input and usage-threshold alerts to an unguessable ntfy topic over HTTPS. The ntfy
   apps deliver standard notifications to iPhone and Android; request payloads and
   project names stay on the PC.
+- [x] **12.2** Add an off-by-default Settings toggle to allow each Claude or Gemini tool
+  permission once without review. Questions and replies still wait for the user; no
+  persistent allow rules are created. While it is on, the hover panel says so in amber.
+- [x] **12.3** Premium polish that does not feel like Windows. Settings drops
+  std-widgets and draws its own controls in the logo's ink and paper: grouped rows on
+  rounded cards, monochrome switches (amber for automatic approval), steppers with − and
+  + that also take typing, a display picker, pill buttons, keycaps, a thin draggable
+  scrollbar and the notchling mark in the header. Rows flip from a click, Space or
+  Enter; focus rings and accessible roles are set; it follows Windows' app mode and
+  "Show animations". Its title bar and border take the window's own colour through DWM
+  (Windows 11; Windows 10 only takes dark mode). On the notch: the tool on a mono chip
+  in the request header, tinted Deny and a rimmed Allow, command and reply boxes with a
+  hairline edge, numbered discs and Claude-tinted picks on question options, and status
+  and "Estimated" as chips. No gradient touches a round corner and no shape relies on
+  even-odd holes, since the software renderer squares off the first and fills the
+  second. Checked offscreen in dark, light and at 150% text (`snapshot settings`).
 
 ## Deviations from SPEC.md
 

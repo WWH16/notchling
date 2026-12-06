@@ -53,6 +53,7 @@ pub fn open(
     settings.set_request_shortcuts(config.request_shortcuts());
     settings.set_panel_shortcut(config.panel_shortcut());
     settings.set_request_sound(config.request_sound());
+    settings.set_auto_accept_tool_requests(config.auto_accept_tool_requests());
     settings.set_usage_history(config.usage_history());
     settings.set_tuck(config.tuck());
     settings.set_start_with_windows(autostart::enabled());
@@ -63,7 +64,7 @@ pub fn open(
     settings.set_track_claude(config.tracks(Provider::Claude));
     settings.set_track_chatgpt(config.tracks(Provider::ChatGpt));
     settings.set_track_gemini(config.tracks(Provider::Gemini));
-    settings.set_light(window::light_theme());
+    follow_system(&settings);
     set_connections(&settings, connections);
     show_hooks(&settings);
     settings.set_error(SharedString::new());
@@ -120,6 +121,7 @@ pub fn open(
         let shortcuts = settings.get_request_shortcuts();
         let panel_shortcut = settings.get_panel_shortcut();
         let request_sound = settings.get_request_sound();
+        let auto_accept_tool_requests = settings.get_auto_accept_tool_requests();
         let usage_history = settings.get_usage_history();
         let tuck = settings.get_tuck();
         let (show_cpu, show_gpu) = (settings.get_show_cpu(), settings.get_show_gpu());
@@ -150,6 +152,7 @@ pub fn open(
             config.set_request_shortcuts(shortcuts);
             config.set_panel_shortcut(panel_shortcut);
             config.set_request_sound(request_sound);
+            config.set_auto_accept_tool_requests(auto_accept_tool_requests);
             config.set_usage_history(usage_history);
             config.set_tuck(tuck);
             config.set_show_cpu(show_cpu);
@@ -179,6 +182,7 @@ pub fn open(
     });
 
     settings.show()?;
+    window::tint_frame(settings.window(), settings.get_light());
     if let Some(work) = work {
         center_in(&settings, work);
     }
@@ -223,6 +227,18 @@ fn show_hooks(settings: &Settings) {
     };
     settings.set_hooks_ok(ok);
     settings.set_hooks_status(status.into());
+}
+
+/// Matches the window to Windows' app mode and "Show animations", repainting its frame
+/// when the mode changes.
+pub fn follow_system(settings: &Settings) {
+    let light = window::light_theme();
+    let changed = settings.get_light() != light;
+    settings.set_light(light);
+    settings.set_reduce_motion(!window::animations_enabled());
+    if changed {
+        window::tint_frame(settings.window(), light);
+    }
 }
 
 /// Updates the health rows while Settings is open; a closed window needs no redraw.

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use crate::config::Config;
 use crate::pipe::{self, Listener};
 use crate::protocol::{self, Decision, Event, Origin};
 use crate::requests::{Ask, Request, RequestId, Requests};
@@ -63,6 +64,11 @@ fn handle(connection: &File, requests: &Mutex<Requests>, notify: &impl Fn(Update
             detail,
             always,
         } => {
+            if Config::load().auto_accept_tool_requests() {
+                // Auto-accept is one Allow for this call, never a persistent rule.
+                let _ = protocol::write_line(&mut &*connection, &Decision::Allow);
+                return;
+            }
             let ask = Ask::Permission {
                 tool,
                 description,

@@ -1,6 +1,6 @@
-// Settings window: a normal framed window, opened from the notch's right-click menu.
-
-import { Button, CheckBox, ComboBox, Palette, ScrollView, SpinBox } from "std-widgets.slint";
+// Settings window, opened from the notch's right-click menu. It wears the notch's own
+// ink and paper instead of Windows' stock controls: grouped rows, monochrome switches,
+// steppers and a list picker, all drawn here. No std-widgets.
 
 export struct ConnectionInfo {
     provider: string,
@@ -9,47 +9,663 @@ export struct ConnectionInfo {
     history: string,
 }
 
-component Label inherits Text {
-    vertical-alignment: center;
-    color: Palette.foreground;
+// Colours and motion for this window. Settings copies Windows' app mode and "Show
+// animations" into it.
+global Look {
+    in-out property <bool> light;
+    in-out property <bool> reduce-motion;
+    // Ink and paper, the notch's own colours, as in assets/logo.
+    out property <color> base: self.light ? #f5f5f7 : #0b0b0d;
+    // A group of rows, lifted a step off the base.
+    out property <color> card: self.light ? #ffffff : #151517;
+    // A menu floating over the cards.
+    out property <color> raised: self.light ? #ffffff : #1e1e21;
+    // Inputs sink back to the base colour inside a card.
+    out property <color> field: self.light ? #f0f0f3 : #0b0b0d;
+    out property <color> edge: self.light ? #00000017 : #ffffff14;
+    out property <color> rule: self.light ? #0000000f : #ffffff0d;
+    out property <color> hover: self.light ? #0000000a : #ffffff0d;
+    out property <color> text: self.light ? #1c1c1e : #f5f5f7;
+    out property <color> muted: self.light ? #6e6e73 : #8e8e93;
+    out property <color> track: self.light ? #dcdce1 : #2c2c2e;
+    out property <color> knob-off: self.light ? #ffffff : #8e8e93;
+    out property <color> knob-on: self.light ? #ffffff : #0b0b0d;
+    out property <color> good: self.light ? #248a3d : #30d158;
+    out property <color> caution: self.light ? #c93400 : #ff9f0a;
+    out property <color> bad: self.light ? #d70015 : #ff453a;
+    out property <color> claude: #d97757;
+    out property <color> chatgpt: #10a37f;
+    out property <color> gemini: #4c8df6;
+    out property <string> font: "Segoe UI Variable";
+    out property <duration> quick: self.reduce-motion ? 0ms : 120ms;
+    out property <duration> slide: self.reduce-motion ? 0ms : 240ms;
 }
 
-component Hint inherits Text {
-    wrap: word-wrap;
-    font-size: 12px;
-    // Keep helper copy readable in both Windows colour schemes.
-    color: Palette.foreground.transparentize(25%);
-}
-
-component SectionHeading inherits Text {
-    color: Palette.foreground;
-    font-size: 15px;
-    font-weight: 650;
-    vertical-alignment: center;
-}
-
-component FieldLabel inherits Text {
-    color: Palette.foreground;
+component Title inherits Text {
+    color: Look.text;
+    font-family: Look.font;
     font-size: 13px;
     vertical-alignment: center;
 }
 
+component Hint inherits Text {
+    color: Look.muted;
+    font-family: Look.font;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+// A keycap, for the global shortcuts.
+component Keycap inherits Rectangle {
+    in property <string> label;
+    height: 20px;
+    width: max(self.height, cap.preferred-width + 10px);
+    border-radius: 5px;
+    background: Look.field;
+    border-width: 1px;
+    border-color: Look.edge;
+
+    cap := Text {
+        text: root.label;
+        color: Look.muted;
+        font-family: Look.font;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// The on and off switch: a paper track with an ink knob when on, amber for a setting
+// that removes a safeguard.
+component Switch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> caution;
+    in property <bool> focused;
+    width: 36px;
+    height: 20px;
+    border-radius: self.height / 2;
+    background: !self.checked ? Look.track : self.caution ? Look.caution : Look.text;
+    animate background { duration: Look.quick; }
+
+    if root.focused: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: self.height / 2;
+        border-width: 1.5px;
+        border-color: Look.text.with-alpha(0.7);
+    }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        y: 2px;
+        x: root.checked ? root.width - self.width - 2px : 2px;
+        animate x {
+            duration: Look.slide;
+            easing: cubic-bezier(0.34, 1.4, 0.64, 1);
+        }
+        border-radius: self.height / 2;
+        background: root.checked ? Look.knob-on : Look.knob-off;
+        animate background { duration: Look.quick; }
+        border-width: Look.light && !root.checked ? 1px : 0;
+        border-color: #0000001f;
+    }
+}
+
+// One line of a group: title and optional hint left, a control right, a hairline above
+// unless it is the group's first.
+component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <color> hint-color: Look.muted;
+    in property <bool> divider: true;
+    min-height: max(46px, line.preferred-height);
+
+    if root.divider: Rectangle {
+        x: 16px;
+        y: 0;
+        width: root.width - 16px;
+        height: 1px;
+        background: Look.rule;
+    }
+
+    line := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 16px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Title { text: root.title; }
+            if root.hint != "": Hint {
+                text: root.hint;
+                color: root.hint-color;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+// A row that is one big switch: clicking anywhere on it, Space or Enter flips it.
+component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> caution;
+    in property <bool> divider: true;
+    in property <color> dot: transparent;
+    in property <[string]> keys;
+    in-out property <bool> checked;
+    min-height: max(46px, line.preferred-height);
+    accessible-role: checkbox;
+    accessible-label: self.title;
+    accessible-description: self.hint;
+    accessible-checkable: true;
+    accessible-checked: self.checked;
+    accessible-action-default => {
+        root.checked = !root.checked;
+    }
+
+    if root.divider: Rectangle {
+        x: 16px;
+        y: 0;
+        width: root.width - 16px;
+        height: 1px;
+        background: Look.rule;
+    }
+
+    line := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 16px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                if root.dot != transparent: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.dot;
+                    }
+                }
+                Title { text: root.title; }
+                for key in root.keys: VerticalLayout {
+                    alignment: center;
+                    Keycap { label: key; }
+                }
+            }
+            if root.hint != "": Hint {
+                text: root.hint;
+                color: root.caution && root.checked ? Look.caution : Look.muted;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Switch {
+                checked: root.checked;
+                caution: root.caution;
+                focused: focus.has-focus;
+            }
+        }
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.checked = !root.checked;
+                return accept;
+            }
+            return reject;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.checked = !root.checked;
+            }
+        }
+    }
+}
+
+// A pill button. The primary one is paper on ink, the other an outline.
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+    height: 32px;
+    width: max(84px, label.preferred-width + 32px);
+    border-radius: self.height / 2;
+    border-width: self.primary ? 0 : 1px;
+    border-color: focus.has-focus ? Look.text.with-alpha(0.7) : Look.edge;
+    background: self.primary
+        ? (touch.pressed ? Look.text.darker(0.2) : touch.has-hover ? Look.text.darker(0.08) : Look.text)
+        : (touch.pressed ? Look.edge : touch.has-hover ? Look.hover : transparent);
+    animate background { duration: Look.quick; }
+    accessible-role: button;
+    accessible-label: self.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    if root.primary && focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: self.height / 2;
+        border-width: 1.5px;
+        border-color: Look.text.with-alpha(0.7);
+    }
+
+    label := Text {
+        text: root.text;
+        color: root.primary ? Look.base : Look.text;
+        font-family: Look.font;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+// The − or + of a stepper.
+component StepButton inherits Rectangle {
+    in property <bool> plus;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 28px;
+    border-radius: 6px;
+    background: touch.pressed ? Look.edge : touch.has-hover && self.enabled ? Look.hover : transparent;
+    accessible-role: button;
+    accessible-label: self.plus ? "Increase" : "Decrease";
+    accessible-enabled: self.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Rectangle {
+        width: 10px;
+        height: 1.5px;
+        border-radius: 1px;
+        background: root.enabled ? Look.text : Look.muted.with-alpha(0.5);
+    }
+    if root.plus: Rectangle {
+        width: 1.5px;
+        height: 10px;
+        border-radius: 1px;
+        background: root.enabled ? Look.text : Look.muted.with-alpha(0.5);
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A number with − and + either side; also takes typing. Up and Down step it.
+component Stepper inherits Rectangle {
+    in property <string> label;
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in property <int> step: 1;
+    in property <string> unit;
+    in-out property <int> value;
+    width: 132px;
+    height: 32px;
+    border-radius: 9px;
+    background: Look.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Look.text.with-alpha(0.7) : Look.edge;
+    animate border-color { duration: Look.quick; }
+    accessible-role: spinbox;
+    accessible-label: self.label;
+    accessible-value: self.value;
+    accessible-value-minimum: self.minimum;
+    accessible-value-maximum: self.maximum;
+    accessible-value-step: self.step;
+    accessible-action-increment => {
+        root.set(root.value + root.step);
+    }
+    accessible-action-decrement => {
+        root.set(root.value - root.step);
+    }
+
+    function set(wanted: int) {
+        root.value = max(root.minimum, min(root.maximum, wanted));
+        input.text = root.value;
+    }
+
+    changed value => {
+        if !input.has-focus {
+            input.text = root.value;
+        }
+    }
+
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        StepButton {
+            enabled: root.value > root.minimum;
+            clicked => {
+                root.set(root.value - root.step);
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            input := TextInput {
+                text: root.value;
+                color: Look.text;
+                font-family: Look.font;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                single-line: true;
+                input-type: number;
+                selection-background-color: Look.text.with-alpha(0.25);
+                selection-foreground-color: Look.text;
+                edited => {
+                    if self.text.is-float() {
+                        let typed = self.text.to-float();
+                        if typed >= root.minimum && typed <= root.maximum {
+                            root.value = Math.round(typed);
+                        }
+                    }
+                }
+                accepted => {
+                    self.text = root.value;
+                }
+                changed has-focus => {
+                    if !self.has-focus {
+                        self.text = root.value;
+                    }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.UpArrow {
+                        root.set(root.value + root.step);
+                        return accept;
+                    }
+                    if event.text == Key.DownArrow {
+                        root.set(root.value - root.step);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            if root.unit != "": Text {
+                text: root.unit;
+                color: Look.muted;
+                font-family: Look.font;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+        }
+        StepButton {
+            plus: true;
+            enabled: root.value < root.maximum;
+            clicked => {
+                root.set(root.value + root.step);
+            }
+        }
+    }
+}
+
+// Picks one label from a menu that drops below it. Up/Down change it; Space/Enter open.
+component Select inherits Rectangle {
+    in property <string> label;
+    in property <[string]> model;
+    in-out property <int> current-index;
+    height: 32px;
+    border-radius: 9px;
+    background: touch.has-hover ? Look.hover : Look.field;
+    border-width: 1px;
+    border-color: focus.has-focus ? Look.text.with-alpha(0.7) : Look.edge;
+    animate background, border-color { duration: Look.quick; }
+    accessible-role: combobox;
+    accessible-label: self.label;
+    accessible-value: self.model[self.current-index];
+    accessible-action-default => {
+        menu.show();
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text {
+            text: root.model[root.current-index];
+            color: Look.text;
+            font-family: Look.font;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Path {
+            width: 10px;
+            height: 6px;
+            y: (parent.height - self.height) / 2;
+            commands: "M1 1L5 5L9 1";
+            viewbox-width: 10;
+            viewbox-height: 6;
+            stroke: Look.muted;
+            stroke-width: 1.5px;
+            fill: transparent;
+        }
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                menu.show();
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.current-index = min(root.current-index + 1, root.model.length - 1);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.current-index = max(root.current-index - 1, 0);
+                return accept;
+            }
+            return reject;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                menu.show();
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 6px;
+        width: root.width;
+
+        Rectangle {
+            background: Look.raised;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Look.edge;
+
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                for item[index] in root.model: Rectangle {
+                    height: 32px;
+                    border-radius: 8px;
+                    background: pick.has-hover ? Look.hover : transparent;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        Path {
+                            width: 12px;
+                            height: 9px;
+                            y: (parent.height - self.height) / 2;
+                            commands: "M1 4.5L4.5 8L11 1";
+                            viewbox-width: 12;
+                            viewbox-height: 9;
+                            stroke: index == root.current-index ? Look.text : transparent;
+                            stroke-width: 1.5px;
+                            fill: transparent;
+                        }
+                        Text {
+                            text: item;
+                            color: Look.text;
+                            font-family: Look.font;
+                            font-size: 13px;
+                            font-weight: index == root.current-index ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    pick := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.current-index = index;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A titled group of rows on one card.
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 8px;
+    accessible-role: groupbox;
+    accessible-label: self.title;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        Text {
+            text: root.title;
+            color: Look.muted;
+            font-family: Look.font;
+            font-size: 13px;
+            font-weight: 600;
+        }
+    }
+
+    Rectangle {
+        background: Look.card;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Look.edge;
+
+        VerticalLayout {
+            @children
+        }
+    }
+}
+
+// The notchling mark, from assets/logo: the notch with a prompt for a face, in its
+// heavier small-size cut. Paper on a dark page, ink on a light one, the `>` in prompt
+// green and the `_` in the page's colour.
+component Mark inherits Rectangle {
+    width: 44px;
+    height: self.width * 128 / 224;
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 16;
+        viewbox-y: 64;
+        viewbox-width: 224;
+        viewbox-height: 128;
+        fill: Look.text;
+        fill-rule: evenodd;
+        commands: "M16 64H240A32 32 0 0 0 208 96V144A48 48 0 0 1 160 192H96A48 48 0 0 1 48 144V96A32 32 0 0 0 16 64ZM89.07 92.93L115.07 118.93A10 10 0 0 1 115.07 133.07L89.07 159.07A10 10 0 0 1 74.93 144.93L93.86 126L74.93 107.07A10 10 0 0 1 89.07 92.93ZM134 142H176A10 10 0 0 1 176 162H134A10 10 0 0 1 134 142Z";
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 16;
+        viewbox-y: 64;
+        viewbox-width: 224;
+        viewbox-height: 128;
+        fill: #30d158;
+        commands: "M89.07 92.93L115.07 118.93A10 10 0 0 1 115.07 133.07L89.07 159.07A10 10 0 0 1 74.93 144.93L93.86 126L74.93 107.07A10 10 0 0 1 89.07 92.93Z";
+    }
+    // The software renderer fills the body's even-odd holes, so the `_` is painted in
+    // the page's colour on top.
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 16;
+        viewbox-y: 64;
+        viewbox-width: 224;
+        viewbox-height: 128;
+        fill: Look.base;
+        commands: "M134 142H176A10 10 0 0 1 176 162H134A10 10 0 0 1 134 142Z";
+    }
+}
+
 export component Settings inherits Window {
     title: "Notchling settings";
-    // The size it opens at, short enough for a 1366x768 screen's work area; the sections
-    // scroll between the fixed header and the Save and Cancel buttons, which stay in
-    // reach. Rust fits it to the display and centres it there.
-    out property <length> open-width: 520px;
+    out property <length> open-width: 540px;
     out property <length> open-height: 700px;
     preferred-width: self.open-width;
     preferred-height: self.open-height;
-    min-width: 420px;
+    min-width: 440px;
     min-height: 420px;
-    background: Palette.background;
+    background: Look.base;
+    default-font-family: Look.font;
 
     in property <[string]> monitors;
     in-out property <int> monitor-index;
-    // 0 turns an alert off.
     in-out property <int> first-alert;
     in-out property <int> second-alert;
     in-out property <int> permission-wait;
@@ -57,10 +673,10 @@ export component Settings inherits Window {
     in-out property <bool> request-shortcuts;
     in-out property <bool> panel-shortcut;
     in-out property <bool> request-sound;
+    in-out property <bool> auto-accept-tool-requests;
     in-out property <bool> usage-history;
     in-out property <bool> tuck;
     in-out property <bool> start-with-windows;
-    // Whether the Start menu lists notchling; Start can then pin it to the taskbar.
     in property <bool> in-start-menu;
     callback add-to-start-menu();
     in-out property <bool> show-cpu;
@@ -70,274 +686,325 @@ export component Settings inherits Window {
     in-out property <bool> track-chatgpt;
     in-out property <bool> track-gemini;
     in property <bool> light;
+    in property <bool> reduce-motion;
     in property <[ConnectionInfo]> connections;
     changed light => {
-        Palette.color-scheme = self.light ? ColorScheme.light : ColorScheme.dark;
+        Look.light = self.light;
+    }
+    changed reduce-motion => {
+        Look.reduce-motion = self.reduce-motion;
     }
     init => {
-        Palette.color-scheme = self.light ? ColorScheme.light : ColorScheme.dark;
+        Look.light = self.light;
+        Look.reduce-motion = self.reduce-motion;
     }
-    // Why the last save failed; empty when it did not.
     in property <string> error;
     callback save();
     callback cancel();
-    // Whether Claude Code's hooks run this notchling, and the line saying so.
     in property <bool> hooks-ok;
     in property <string> hooks-status;
     callback install-hooks();
 
-    private property <color> divider: Palette.foreground.transparentize(82%);
+    private property <length> scrolled: -scroll.content-y;
+    private property <length> overflow: max(1px, scroll.content-height - scroll.height);
 
     VerticalLayout {
-        VerticalLayout {
-            padding: 22px;
-            padding-bottom: 14px;
-            spacing: 4px;
-            Text {
-                text: "Settings";
-                color: Palette.foreground;
-                font-size: 24px;
-                font-weight: 700;
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 20px;
+            padding-bottom: 16px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Mark { }
             }
-            Hint {
-                text: "Choose what the notch displays and how it handles requests.";
-                font-size: 13px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: "Settings";
+                    color: Look.text;
+                    font-size: 20px;
+                    font-weight: 700;
+                    letter-spacing: -0.2px;
+                }
+                Hint {
+                    text: "What the notch shows, and how it answers your agents.";
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
             }
         }
 
         Rectangle {
             height: 1px;
-            background: root.divider;
+            background: root.scrolled > 2px ? Look.rule : transparent;
+            animate background { duration: Look.quick; }
         }
 
-        scroll := ScrollView {
-            horizontal-scrollbar-policy: always-off;
-            content-height: body.preferred-height;
+        Rectangle {
+            vertical-stretch: 1;
 
-            body := VerticalLayout {
-                width: scroll.visible-width;
-                padding: 22px;
-                spacing: 14px;
+            scroll := Flickable {
+                content-width: self.width;
+                content-height: body.preferred-height;
 
-                VerticalLayout {
-                    spacing: 9px;
-                    accessible-role: groupbox;
-                    accessible-label: "Display settings";
+                body := VerticalLayout {
+                    width: scroll.width;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 12px;
+                    padding-bottom: 24px;
+                    spacing: 24px;
 
-                    SectionHeading { text: "Display"; }
-
-                    GridLayout {
-                        spacing: 8px;
+                    Section {
+                        title: "Notch";
                         Row {
-                            Label { text: "Monitor"; }
-                            ComboBox {
+                            title: "Display";
+                            divider: false;
+                            Select {
+                                width: 230px;
+                                label: "Display";
                                 model: root.monitors;
                                 current-index <=> root.monitor-index;
                             }
                         }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 18px;
-                        alignment: start;
-                        CheckBox {
-                            text: "Show CPU and RAM";
+                        ToggleRow {
+                            title: "CPU and RAM";
+                            hint: "CPU load on the pill, RAM in the panel.";
                             checked <=> root.show-cpu;
                         }
-                        CheckBox {
-                            text: "Show GPU and VRAM";
+                        ToggleRow {
+                            title: "GPU and VRAM";
+                            hint: "GPU load on the pill, VRAM in the panel.";
                             checked <=> root.show-gpu;
                         }
+                        ToggleRow {
+                            title: "Tuck away at a side edge";
+                            hint: "On the left or right edge, the idle notch waits as a thin sliver until you point at it.";
+                            checked <=> root.tuck;
+                        }
+                        ToggleRow {
+                            title: "Motion for activity and requests";
+                            hint: "The working mark turns and request cards spring open. Windows' own animation setting still applies.";
+                            checked <=> root.agent-motion;
+                        }
                     }
 
-                    CheckBox {
-                        text: "Start notchling when you sign in to Windows";
-                        checked <=> root.start-with-windows;
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Hint {
-                            text: root.in-start-menu
-                                ? "notchling is in the Start menu. To pin it to the taskbar, right-click it there, or right-click its taskbar button, and choose Pin to taskbar."
-                                : "Add notchling to the Start menu to find it in search and pin it to the taskbar from there, or right-click its taskbar button and choose Pin to taskbar.";
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                        }
-                        Button {
-                            text: root.in-start-menu ? "Update Start menu" : "Add to Start menu";
-                            clicked => {
-                                root.add-to-start-menu();
+                    Section {
+                        title: "Agent requests";
+                        Row {
+                            title: root.hooks-ok ? "Hooks connected" : "Hooks not connected";
+                            hint: root.hooks-status;
+                            hint-color: root.hooks-ok ? Look.muted : Look.caution;
+                            divider: false;
+                            Action {
+                                text: root.hooks-ok ? "Reinstall" : "Install hooks";
+                                primary: !root.hooks-ok;
+                                clicked => {
+                                    root.install-hooks();
+                                }
                             }
                         }
+                        Row {
+                            title: "Wait for an answer";
+                            hint: "After this, Claude Code shows its own dialog. Saving a new time updates the hooks.";
+                            Stepper {
+                                label: "Wait for an answer, in seconds";
+                                minimum: 5;
+                                maximum: 580;
+                                step: 5;
+                                unit: "s";
+                                value <=> root.permission-wait;
+                            }
+                        }
+                        ToggleRow {
+                            title: "Chime when an agent asks";
+                            hint: "A notification sound for permissions, questions and replies.";
+                            checked <=> root.request-sound;
+                        }
+                        ToggleRow {
+                            title: "Allow tool requests automatically";
+                            hint: root.auto-accept-tool-requests
+                                ? "On: Claude and Gemini run each requested tool without review. Use it only in projects you trust. Each call is allowed once; no permanent rules are added, and questions and replies still wait for you."
+                                : "Claude and Gemini would run each requested tool without your review. Each call is allowed once; questions and replies still wait for you.";
+                            caution: true;
+                            checked <=> root.auto-accept-tool-requests;
+                        }
                     }
-                    CheckBox {
-                        text: "Tuck away at a side edge when idle";
-                        checked <=> root.tuck;
-                    }
-                    CheckBox {
-                        text: "Animate activity and request transitions";
-                        checked <=> root.agent-motion;
-                    }
-                    CheckBox {
-                        text: "Ctrl+Alt+P opens and pins the detail panel";
-                        checked <=> root.panel-shortcut;
-                    }
-                    Hint { text: "This global shortcut is off by default."; }
-                }
 
-                Rectangle {
-                    height: 1px;
-                    background: root.divider;
-                }
-
-                VerticalLayout {
-                    spacing: 9px;
-                    accessible-role: groupbox;
-                    accessible-label: "Usage tracking settings";
-
-                    SectionHeading { text: "Usage tracking"; }
-
-                    HorizontalLayout {
-                        spacing: 18px;
-                        alignment: start;
-                        CheckBox {
-                            text: "Claude";
+                    Section {
+                        title: "Usage";
+                        ToggleRow {
+                            title: "Claude";
+                            dot: Look.claude;
+                            divider: false;
                             checked <=> root.track-claude;
                         }
-                        CheckBox {
-                            text: "ChatGPT";
+                        ToggleRow {
+                            title: "ChatGPT";
+                            dot: Look.chatgpt;
                             checked <=> root.track-chatgpt;
                         }
-                        CheckBox {
-                            text: "Gemini";
+                        ToggleRow {
+                            title: "Gemini";
+                            dot: Look.gemini;
                             checked <=> root.track-gemini;
                         }
-                    }
-
-                    GridLayout {
-                        spacing: 12px;
                         Row {
-                            VerticalLayout {
-                                spacing: 4px;
-                                FieldLabel { text: "First usage alert (%)"; }
-                                SpinBox {
-                                    minimum: 0;
-                                    maximum: 100;
-                                    value <=> root.first-alert;
+                            title: "First alert";
+                            hint: "0 turns an alert off.";
+                            Stepper {
+                                label: "First usage alert, in percent";
+                                maximum: 100;
+                                step: 5;
+                                unit: "%";
+                                value <=> root.first-alert;
+                            }
+                        }
+                        Row {
+                            title: "Second alert";
+                            Stepper {
+                                label: "Second usage alert, in percent";
+                                maximum: 100;
+                                step: 5;
+                                unit: "%";
+                                value <=> root.second-alert;
+                            }
+                        }
+                        Row {
+                            title: "Gemini requests per day";
+                            hint: "Your daily limit; Gemini's share is estimated against it.";
+                            Stepper {
+                                width: 150px;
+                                label: "Gemini requests per day";
+                                minimum: 1;
+                                maximum: 100000;
+                                step: 100;
+                                value <=> root.gemini-limit;
+                            }
+                        }
+                        ToggleRow {
+                            title: "Keep 7 days of history";
+                            hint: "Usage percentages, token counts and provider names only, on this PC. No prompts, commands or session IDs.";
+                            checked <=> root.usage-history;
+                        }
+                    }
+
+                    Section {
+                        title: "Shortcuts";
+                        ToggleRow {
+                            title: "Allow and deny";
+                            hint: "Ctrl+Alt+Y allows and Ctrl+Alt+N denies the request on the notch.";
+                            keys: ["Ctrl", "Alt", "Y"];
+                            divider: false;
+                            checked <=> root.request-shortcuts;
+                        }
+                        ToggleRow {
+                            title: "Open and pin the panel";
+                            keys: ["Ctrl", "Alt", "P"];
+                            checked <=> root.panel-shortcut;
+                        }
+                    }
+
+                    Section {
+                        title: "Startup";
+                        ToggleRow {
+                            title: "Start when you sign in";
+                            divider: false;
+                            checked <=> root.start-with-windows;
+                        }
+                        Row {
+                            title: root.in-start-menu ? "In the Start menu" : "Start menu";
+                            hint: root.in-start-menu
+                                ? "To pin it to the taskbar, right-click it in Start and choose Pin to taskbar."
+                                : "Find notchling in search and pin it to the taskbar from there.";
+                            Action {
+                                text: root.in-start-menu ? "Update" : "Add to Start";
+                                clicked => {
+                                    root.add-to-start-menu();
                                 }
                             }
-                            VerticalLayout {
-                                spacing: 4px;
-                                FieldLabel { text: "Second usage alert (%)"; }
-                                SpinBox {
-                                    minimum: 0;
-                                    maximum: 100;
-                                    value <=> root.second-alert;
+                        }
+                    }
+
+                    if root.connections.length > 0: Section {
+                        title: "Connections";
+                        for connection[index] in root.connections: Rectangle {
+                            min-height: health.preferred-height;
+
+                            if index > 0: Rectangle {
+                                x: 16px;
+                                y: 0;
+                                width: parent.width - 16px;
+                                height: 1px;
+                                background: Look.rule;
+                            }
+
+                            health := VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                spacing: 6px;
+                                Title {
+                                    text: connection.provider;
+                                    font-weight: 600;
+                                }
+                                for line in [
+                                    { name: "Usage", value: connection.usage },
+                                    { name: "Service", value: connection.service },
+                                    { name: "History", value: connection.history },
+                                ]: HorizontalLayout {
+                                    spacing: 12px;
+                                    Hint {
+                                        text: line.name;
+                                        width: 56px;
+                                        wrap: no-wrap;
+                                    }
+                                    Hint {
+                                        text: line.value;
+                                        color: Look.text.with-alpha(0.82);
+                                        horizontal-stretch: 1;
+                                    }
                                 }
                             }
                         }
                     }
-
-                    Hint { text: "Set an alert to 0 to turn it off."; }
-
-                    CheckBox {
-                        text: "Keep local usage history for 7 days";
-                        checked <=> root.usage-history;
-                    }
-                    Hint {
-                        text: "Off by default. Stores only usage percentages, token counts, provider names and estimate status on this PC. No prompts, commands or session IDs.";
-                    }
-
-                    VerticalLayout {
-                        spacing: 4px;
-                        FieldLabel { text: "Gemini requests per day"; }
-                        SpinBox {
-                            minimum: 1;
-                            maximum: 100000;
-                            step-size: 100;
-                            value <=> root.gemini-limit;
-                        }
-                    }
                 }
+            }
+
+            if scroll.content-height > scroll.height: Rectangle {
+                private property <length> length: max(36px, (scroll.height - 8px) * scroll.height / scroll.content-height);
+                private property <length> grabbed-at;
+                private property <length> grabbed-y;
+                x: parent.width - self.width - 2px;
+                y: 4px + root.scrolled / root.overflow * (scroll.height - 8px - self.length);
+                width: 10px;
+                height: self.length;
 
                 Rectangle {
-                    height: 1px;
-                    background: root.divider;
+                    x: (parent.width - self.width) / 2;
+                    width: drag.has-hover || drag.pressed ? 6px : 4px;
+                    animate width { duration: Look.quick; }
+                    border-radius: self.width / 2;
+                    background: Look.muted.with-alpha(drag.has-hover || drag.pressed ? 0.55 : 0.3);
                 }
 
-                VerticalLayout {
-                    spacing: 9px;
-                    accessible-role: groupbox;
-                    accessible-label: "Claude Code request settings";
-
-                    SectionHeading { text: "Claude Code requests"; }
-
-                    VerticalLayout {
-                        spacing: 4px;
-                        FieldLabel { text: "Permission wait (seconds)"; }
-                        SpinBox {
-                            minimum: 5;
-                            maximum: 580;
-                            value <=> root.permission-wait;
-                        }
-                        Hint {
-                            text: "Saving a new wait time updates the hooks, so Claude Code uses it.";
+                drag := TouchArea {
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down {
+                            parent.grabbed-at = self.absolute-position.y + self.mouse-y;
+                            parent.grabbed-y = scroll.content-y;
                         }
                     }
-
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            text: root.hooks-status;
-                            wrap: word-wrap;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            color: root.hooks-ok
-                                ? (root.light ? #248a3d : #30d158)
-                                : (root.light ? #c93400 : #ff9f0a);
+                    moved => {
+                        if self.pressed {
+                            let moved-by = self.absolute-position.y + self.mouse-y - parent.grabbed-at;
+                            let travel = max(1px, scroll.height - 8px - parent.length);
+                            scroll.content-y = max(-root.overflow, min(0px, parent.grabbed-y - moved-by * root.overflow / travel));
                         }
-                        Button {
-                            text: root.hooks-ok ? "Reinstall hooks" : "Install hooks";
-                            clicked => {
-                                root.install-hooks();
-                            }
-                        }
-                    }
-
-                    CheckBox {
-                        text: "Ctrl+Alt+Y allows and Ctrl+Alt+N denies";
-                        checked <=> root.request-shortcuts;
-                    }
-                    CheckBox {
-                        text: "Play a sound when Claude asks for something";
-                        checked <=> root.request-sound;
-                    }
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: root.divider;
-                }
-
-                VerticalLayout {
-                    spacing: 9px;
-                    accessible-role: groupbox;
-                    accessible-label: "Provider connection health";
-
-                    SectionHeading { text: "Connection health"; }
-                    Hint { text: "Usage data and public service status update automatically."; }
-
-                    for connection in root.connections: VerticalLayout {
-                        spacing: 2px;
-                        Text {
-                            text: connection.provider;
-                            color: Palette.foreground;
-                            font-size: 13px;
-                            font-weight: 600;
-                        }
-                        Hint { text: "Usage · " + connection.usage; }
-                        Hint { text: "Service · " + connection.service; }
-                        Hint { text: "History · " + connection.history; }
                     }
                 }
             }
@@ -345,35 +1012,35 @@ export component Settings inherits Window {
 
         Rectangle {
             height: 1px;
-            background: root.divider;
+            background: Look.rule;
         }
 
-        VerticalLayout {
-            padding: 22px;
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
             padding-top: 14px;
+            padding-bottom: 16px;
             spacing: 10px;
 
-            if root.error != "": Text {
+            Text {
                 text: root.error;
+                color: Look.bad;
+                font-size: 12px;
                 wrap: word-wrap;
-                color: root.light ? #c9190b : #ff453a;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
             }
-
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                Button {
-                    text: "Cancel";
-                    clicked => {
-                        root.cancel();
-                    }
+            Action {
+                text: "Cancel";
+                clicked => {
+                    root.cancel();
                 }
-                Button {
-                    text: "Save";
-                    primary: true;
-                    clicked => {
-                        root.save();
-                    }
+            }
+            Action {
+                text: "Save";
+                primary: true;
+                clicked => {
+                    root.save();
                 }
             }
         }

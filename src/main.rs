@@ -726,7 +726,7 @@ fn follow_system_settings(notch: &Notch, settings: &Rc<RefCell<Option<ui::Settin
         theme.set_reduce_motion(!window::animations_enabled());
         theme.set_text_scale(window::text_scale());
         if let Some(settings) = settings.borrow().as_ref() {
-            settings.set_light(light);
+            crate::settings::follow_system(settings);
         }
     };
     apply(notch, settings);
@@ -741,11 +741,12 @@ fn follow_system_settings(notch: &Notch, settings: &Rc<RefCell<Option<ui::Settin
     timer
 }
 
-/// Applies the settings the notch reads directly: tucking, agent motion and which
-/// readings show.
+/// Applies the settings the notch reads directly: tucking, agent motion, which readings
+/// show and whether tool requests are allowed automatically.
 fn show_preferences(notch: &Notch, config: &Config) {
     notch.set_tuck(config.tuck());
     notch.set_agent_motion(config.agent_motion());
+    notch.set_auto_accept(config.auto_accept_tool_requests());
     notch.set_show_usage(config.shown_provider().is_some());
     notch.set_show_cpu(config.show_cpu());
     notch.set_show_gpu(config.show_gpu());

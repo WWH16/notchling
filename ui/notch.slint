@@ -19,9 +19,12 @@ export global Theme {
     out property <color> rule: self.light-panel ? #d8d8de : #1f1f22;
     // Borders, and an outline button while pressed.
     out property <color> outline: self.light-panel ? #c7c7cc : #3a3a3c;
-    // The command box on a request card.
+    // The command box on a request card, and the hairline that lifts it off the card.
     out property <color> code-surface: #161618;
     out property <color> code-text: #e5e5ea;
+    out property <color> code-edge: #ffffff12;
+    // A quiet raised fill for chips on the card or panel.
+    out property <color> chip: self.light-panel ? #e8e8ed : #1c1c1f;
     // The primary button, contrasting with the surface.
     out property <color> button: self.light-panel ? #1c1c1e : #ececee;
     // The Allow button: a green deep enough for white text at 5:1.
@@ -134,6 +137,39 @@ component Value inherits Text {
     font-size: Theme.size-value;
     font-weight: 600;
     vertical-alignment: center;
+}
+
+// A short name set apart on a chip, such as the tool a request is for. It fills the
+// height a layout gives it, centred, and elides when the row runs out of room.
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.text;
+    in property <color> fill: Theme.chip;
+    in property <bool> mono;
+    min-width: 28px;
+    preferred-width: label.preferred-width + 14px;
+    max-width: self.preferred-width;
+    min-height: 20px * Theme.text-scale;
+    horizontal-stretch: 1;
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 20px * Theme.text-scale;
+        border-radius: 6px;
+        background: root.fill;
+
+        label := Text {
+            x: 7px;
+            width: parent.width - 14px;
+            text: root.text;
+            color: root.ink;
+            font-family: root.mono ? Theme.mono : Theme.font;
+            font-size: Theme.size-label;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
 }
 
 // A provider's mark, centred in whatever height a layout gives it. The paths are the
@@ -381,7 +417,7 @@ component MarkRing inherits Rectangle {
 component Bar inherits Rectangle {
     in property <float> fraction;
     in property <color> fill: Theme.text;
-    height: 3px;
+    height: 4px;
     border-radius: self.height / 2;
     background: Theme.track;
 
@@ -507,13 +543,16 @@ component ProviderName inherits HorizontalLayout {
         font-size: Theme.size-large;
     }
     // Only incidents show; a healthy or unknown status takes no space.
-    if root.status == Health.degraded || root.status == Health.down: Value {
+    if root.status == Health.degraded || root.status == Health.down: Chip {
         text: root.status == Health.down ? "Outage" : "Degraded";
-        color: root.status == Health.down ? Theme.bad : Theme.warn;
-        font-size: Theme.size-label;
+        ink: root.status == Health.down ? Theme.bad : Theme.warn;
+        fill: self.ink.with-alpha(0.16);
+        horizontal-stretch: 0;
     }
-    if root.estimated: Label {
-        text: "estimated";
+    if root.estimated: Chip {
+        text: "Estimated";
+        ink: Theme.muted;
+        horizontal-stretch: 0;
     }
 }
 
@@ -631,11 +670,13 @@ component OptionButton inherits Rectangle {
     in property <float> progress: 1;
     callback clicked();
     min-height: row.preferred-height;
-    border-radius: 8px;
+    border-radius: 10px;
     border-width: 1px;
-    border-color: self.option.picked ? Theme.text : transparent;
-    background: touch.pressed ? Theme.outline : touch.has-hover && self.armed ? Theme.track : Theme.code-surface;
-    animate background { duration: Theme.quick; }
+    border-color: self.option.picked ? Theme.claude.with-alpha(0.75) : Theme.code-edge;
+    background: touch.pressed ? Theme.outline
+        : touch.has-hover && self.armed ? Theme.track
+        : self.option.picked ? Theme.claude.with-alpha(0.12) : Theme.code-surface;
+    animate background, border-color { duration: Theme.quick; }
     opacity: self.armed ? 1 : 0.35 + 0.65 * clamp(self.progress, 0, 1);
     accessible-role: button;
     accessible-label: self.option.picked ? "\{self.option.label}, ticked" : self.option.label;
@@ -660,17 +701,38 @@ component OptionButton inherits Rectangle {
                 border-radius: 4px;
                 border-width: root.option.picked ? 0 : 1px;
                 border-color: Theme.muted;
-                background: root.option.picked ? Theme.text : transparent;
+                background: root.option.picked ? Theme.claude : transparent;
+                if root.option.picked: Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    stroke: #ffffff;
+                    stroke-width: 2px;
+                    commands: "M4 8.5 L7 11.5 L12.5 5";
+                }
             }
         }
-        if !root.multi: Text {
-            text: "\{root.number}.";
-            color: Theme.claude;
-            font-family: Theme.font;
-            font-size: Theme.size-value;
-            font-weight: 600;
-            vertical-alignment: center;
+        // The option's number in a small disc, Claude's colour on a tint of it.
+        if !root.multi: Rectangle {
+            width: 20px * Theme.text-scale;
             horizontal-stretch: 0;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Theme.claude.with-alpha(0.16);
+                Text {
+                    text: root.number;
+                    color: Theme.claude;
+                    font-family: Theme.font;
+                    font-size: Theme.size-label;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
         }
         VerticalLayout {
             alignment: center;
@@ -699,24 +761,26 @@ component PillButton inherits Rectangle {
     in property <string> label;
     in property <string> shortcut;
     in property <bool> primary;
-    // A primary button's fill, an outline button's border, and the text on either.
+    // A primary button's fill, and the text on it; a secondary button is a tint of its
+    // text colour, with a hairline of the same.
     in property <color> fill: Theme.button;
-    in property <color> line: Theme.outline;
     in property <color> ink: self.primary ? Theme.surface : Theme.text;
     // Until armed the button ignores clicks and fades in as `progress` runs from 0 to 1,
     // reaching full strength as it arms. One that waits on something else rests dimmed.
     in property <bool> armed: true;
     in property <float> progress: 0.6;
     callback clicked();
-    width: max(68px * Theme.text-scale, content.preferred-width + 28px);
-    height: 28px * Theme.text-scale;
+    width: max(76px * Theme.text-scale, content.preferred-width + 32px);
+    height: 30px * Theme.text-scale;
     border-radius: self.height / 2;
-    border-width: self.primary ? 0 : 1px;
-    border-color: self.line;
+    // A filled button's rim catches a little light; a secondary one's is a tint of its ink.
+    // Solid colours only: the software renderer squares off a gradient's corners.
+    border-width: 1px;
+    border-color: self.primary ? self.fill.brighter(0.45).with-alpha(0.55) : self.ink.with-alpha(0.3);
     opacity: self.armed ? 1 : 0.35 + 0.65 * clamp(self.progress, 0, 1);
     background: self.primary
-        ? (touch.pressed ? self.fill.darker(0.15) : touch.has-hover ? self.fill.brighter(0.15) : self.fill)
-        : (touch.pressed ? Theme.outline : touch.has-hover ? Theme.track : transparent);
+        ? (touch.pressed ? self.fill.darker(0.15) : touch.has-hover ? self.fill.brighter(0.12) : self.fill)
+        : self.ink.with-alpha(touch.pressed ? 0.26 : touch.has-hover ? 0.19 : 0.12);
     animate background { duration: Theme.quick; }
     accessible-role: button;
     accessible-label: self.label;
@@ -923,6 +987,8 @@ export component Notch inherits Window {
     in property <int> request-more;
     // Whether Ctrl+Alt+Y and Ctrl+Alt+N answer the request; Rust claims the keys.
     in property <bool> shortcuts;
+    // Whether tool requests are allowed without a card; the panel says so while it is on.
+    in property <bool> auto-accept;
     // What the card asks. For a question, Rust shows the one the answers have reached,
     // with its options; for a reply, Claude's last message of the turn.
     in property <RequestKind> request-kind;
@@ -1775,6 +1841,26 @@ export component Notch inherits Window {
                             fraction: root.vram;
                         }
                     }
+
+                    // Nothing on the notch asks before a tool runs, so the panel says so.
+                    if root.auto-accept: HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            width: 6px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: self.width;
+                                border-radius: self.width / 2;
+                                background: Theme.warn;
+                            }
+                        }
+                        Label {
+                            text: "Tool requests are allowed automatically";
+                            color: Theme.warn;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
                 }
             }
         }
@@ -1803,12 +1889,19 @@ export component Notch inherits Window {
                     fill: root.request-agent == Provider.gemini ? Theme.gemini : Theme.claude;
                 }
                 Value {
-                    text: "\{root.request-agent-name} wants to use \{root.request-tool}";
-                    overflow: elide;
+                    text: "\{root.request-agent-name} wants to use";
+                    horizontal-stretch: 0;
+                }
+                Chip {
+                    text: root.request-tool;
+                    mono: true;
+                }
+                Rectangle {
                     horizontal-stretch: 1;
                 }
                 Label {
                     text: root.request-project;
+                    overflow: elide;
                 }
                 if root.request-more > 0: Label {
                     text: "\{root.request-more} more";
@@ -1828,16 +1921,18 @@ export component Notch inherits Window {
             code-box := Rectangle {
                 height: 108px * Theme.text-scale;
                 background: Theme.code-surface;
-                border-radius: 10px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.code-edge;
                 clip: true;
                 // A shell command leads with a prompt; other tools show their input bare.
                 property <bool> shell: root.request-tool == "Bash" || root.request-tool == "PowerShell";
 
                 code := Flickable {
-                    x: 10px;
-                    y: 8px;
-                    width: parent.width - 20px;
-                    height: parent.height - 16px;
+                    x: 12px;
+                    y: 10px;
+                    width: parent.width - 24px;
+                    height: parent.height - 20px;
                     content-height: max(self.height, command.preferred-height);
 
                     prompt := Text {
@@ -1876,9 +1971,25 @@ export component Notch inherits Window {
                 property <int> hidden-lines: ceil((command.preferred-height + code.content-y - code.height) / line.preferred-height);
                 // The full command must be read before it is allowed, so say what is cut off.
                 if self.hidden-lines > 0: Rectangle {
-                    y: parent.height - self.height;
+                    // Inside the hairline, so the box keeps its edge under the fade.
+                    x: 1px;
+                    y: parent.height - self.height - 1px;
+                    width: parent.width - 2px;
                     height: 34px;
-                    background: @linear-gradient(180deg, Theme.code-surface.transparentize(100%) 0%, Theme.code-surface 75%);
+                    // The fade stops above the round corners, since the software renderer
+                    // squares off a gradient's; a solid strip with them finishes it.
+                    Rectangle {
+                        height: parent.height - 11px;
+                        y: 0;
+                        background: @linear-gradient(180deg, Theme.code-surface.transparentize(100%) 0%, Theme.code-surface 100%);
+                    }
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: 11px;
+                        border-bottom-left-radius: 11px;
+                        border-bottom-right-radius: 11px;
+                        background: Theme.code-surface;
+                    }
 
                     Text {
                         x: parent.width - self.width - 12px;
@@ -1941,7 +2052,6 @@ export component Notch inherits Window {
                 }
                 PillButton {
                     label: "Deny";
-                    line: Theme.bad.with-alpha(0.55);
                     ink: Theme.bad;
                     shortcut: root.shortcuts ? "Ctrl+Alt+N" : "";
                     armed: root.request-armed;
@@ -2122,7 +2232,9 @@ export component Notch inherits Window {
             if root.reply-message != "": Rectangle {
                 height: min(message.preferred-height + 16px, 132px * Theme.text-scale);
                 background: Theme.code-surface;
-                border-radius: 10px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.code-edge;
                 clip: true;
 
                 Flickable {

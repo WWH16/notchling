@@ -56,6 +56,8 @@ pub struct Config {
     panel_shortcut: bool,
     /// Whether Windows plays a notification chime when a request card arrives.
     request_sound: bool,
+    /// Whether each tool permission request is allowed once without showing a card.
+    auto_accept_tool_requests: bool,
     /// Whether sanitized usage snapshots are retained locally for up to seven days.
     usage_history: bool,
     /// Whether the idle notch tucks into a thin sliver on the left and right edges until
@@ -98,6 +100,7 @@ impl Default for Config {
             request_shortcuts: false,
             panel_shortcut: false,
             request_sound: false,
+            auto_accept_tool_requests: false,
             usage_history: false,
             tuck: false,
             show_cpu: true,
@@ -242,6 +245,16 @@ impl Config {
 
     pub fn set_request_sound(&mut self, enabled: bool) {
         self.request_sound = enabled;
+    }
+
+    /// Whether tool permission requests are allowed without review.
+    #[must_use]
+    pub fn auto_accept_tool_requests(&self) -> bool {
+        self.auto_accept_tool_requests
+    }
+
+    pub fn set_auto_accept_tool_requests(&mut self, enabled: bool) {
+        self.auto_accept_tool_requests = enabled;
     }
 
     /// Whether sanitized usage snapshots are retained locally.
@@ -500,6 +513,11 @@ mod tests {
         config.set_request_shortcuts(true);
         assert!(!config.request_sound(), "request sound is off by default");
         config.set_request_sound(true);
+        assert!(
+            !config.auto_accept_tool_requests(),
+            "tool requests wait for review by default"
+        );
+        config.set_auto_accept_tool_requests(true);
         config.set_tuck(true);
         assert!(config.offer_hooks(), "missing hooks are offered by default");
         config.set_offer_hooks(false);

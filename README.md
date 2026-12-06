@@ -25,12 +25,11 @@ system load from a small notch at the edge of the screen.
 A small black pill sits against an edge of the screen, the top one to start with,
 and shows:
 
-- **Claude Code requests.** Allow or deny a tool call, answer Claude's
-  multiple-choice questions, or reply to Claude when it finishes a turn, without
-  switching windows. The full command is always shown, and nothing is ever approved
-  for you.
-- **Gemini CLI approvals.** Review each tool call on the notch, allow or deny it, and
-  send a reply back to Gemini after a turn.
+- **Claude Code requests.** Review and allow or deny tool calls, answer Claude's
+  multiple-choice questions, or reply when it finishes a turn. An opt-in setting can
+  automatically allow tool requests.
+- **Gemini CLI approvals.** Review each tool call on the notch or turn on automatic
+  one-time approval, and send a reply back to Gemini after a turn.
 - **AI usage limits.** How much of your Claude, ChatGPT (Codex) or Gemini limit is
   used, when it resets, tokens, burn rate and the provider's status.
 - **Agent activity.** How long Claude has been working, and a short alert when it
@@ -158,8 +157,13 @@ How a permission request works:
   "+N lines"; scroll to read the rest.
 - When Claude Code suggests an allow rule for the call, the card offers it by name,
   such as "Always allow Bash(cargo build:*) in this project". Clicking it allows the
-  call and has Claude Code keep that rule; notchling keeps no rules and never answers
-  a request by itself.
+  call and has Claude Code keep that rule; notchling keeps no rules of its own.
+- **Automatically allow Claude and Gemini tool requests** is off by default in
+  Settings. When on, each tool permission request is allowed once without review. It
+  does not add a permanent allow rule, and it does not auto-answer questions or replies.
+  The hover panel says "Tool requests are allowed automatically" while it is on.
+- Allow and deny requests carefully: with automatic approval on, both agents can run
+  requested commands without your review. Use it only for trusted projects.
 - Allow and Deny ignore clicks for half a second after a card appears, fading in
   meanwhile, so a click meant for the window behind cannot answer it.
 - With the shortcuts turned on in the settings, Ctrl+Alt+Y allows and Ctrl+Alt+N
@@ -176,9 +180,9 @@ How a permission request works:
   card alone and it closes after 8 seconds, as a thin line along its foot runs out;
   pointing at the card keeps it. "Open in app" brings that Claude window to the front
   instead, and "Dismiss" closes the card.
-- notchling never approves anything by itself. If the notch is not running, if you do
-  not answer within the permission wait (120 s by default), or if anything goes wrong,
-  Claude Code shows its normal dialog.
+- With automatic approval off, notchling never approves a request by itself. If the
+  notch is not running, if you do not answer within the permission wait (120 s by
+  default), or if anything goes wrong, Claude Code shows its normal dialog.
 - Requests from several sessions queue up on the notch.
 - If you answer in Claude Code instead, the card goes away by itself once the tool has
   run, failed or been denied, or when that session's turn ends.
@@ -197,14 +201,15 @@ notchling.exe --install-gemini-hooks
 ```
 
 This backs up `%USERPROFILE%\.gemini\settings.json`, then adds notchling to Gemini's
-+`BeforeTool`, `AfterTool` and `AfterAgent` hooks. Existing settings and hooks are kept.
-+The `BeforeTool` hook matches every tool, so each call pauses for your decision. Review
-+the full input before allowing it. If notchling is unavailable or the request times out,
-+the hook denies the tool call; Gemini's hook system otherwise continues when a hook
-+does not return output. Choosing **Back to Gemini** denies the current call and returns
-+focus to the terminal. A reply typed after Gemini finishes asks Gemini to retry with
-+that reply. See [Gemini CLI's hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)
-+for its input and output rules.
+`BeforeTool`, `AfterTool` and `AfterAgent` hooks. Existing settings and hooks are kept.
+The `BeforeTool` hook matches every tool. By default, each call pauses for your
+decision. With automatic approval enabled, each gets a one-time Allow without a card.
+Otherwise, if notchling is unavailable or the request times out, the hook denies the
+tool call; Gemini's hook system otherwise continues when a hook does not return output.
+Choosing **Back to Gemini** denies the current call and returns focus to the terminal.
+A reply typed after Gemini finishes asks Gemini to retry with that reply. See
+[Gemini CLI's hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)
+for its input and output rules.
 
 Remove the hooks with:
 
@@ -257,6 +262,7 @@ Right-click the notch and choose **Settings…**, or edit
 | `gemini_daily_requests` | `1000` | Your Gemini CLI daily request limit |
 | `request_shortcuts` | `false` | Ctrl+Alt+Y allows and Ctrl+Alt+N denies the request on the notch |
 | `request_sound` | `false` | Play a notification chime when Claude asks for a permission, question or reply |
+| `auto_accept_tool_requests` | `false` | Allow each Claude and Gemini tool permission once without review; does not add permanent rules |
 | `tuck` | `false` | On the left or right edge, the notch waits as a thin sliver until you point at it |
 | `show_cpu` | `true` | Show CPU load on the pill, and RAM in the panel |
 | `show_gpu` | `true` | Show GPU load on the pill, and VRAM in the panel |

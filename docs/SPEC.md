@@ -45,9 +45,12 @@ and lets me approve Claude Code permission requests without switching windows.
 - Check the current Claude Code hooks documentation for the exact input/output JSON.
   Do not guess the format.
 - Safety rules (mandatory):
-  - Always show the full command, never just the tool name.
-  - Never auto-approve. On timeout or if the notch isn't running, exit with no
-    decision so the normal Claude Code dialog appears.
+  - When a tool request is shown for review, always show the full command, never just
+    the tool name.
+  - Automatic tool approval is opt-in and off by default. When on, allow each tool
+    permission once; never auto-answer questions or create permanent allow rules.
+  - With automatic approval off, on timeout or when the notch isn't running, exit with
+    no decision so the normal Claude Code dialog appears.
   - Named pipe is local and restricted to the current Windows user.
 - Keep-awake: while any Claude Code session is working, call SetThreadExecutionState
   to prevent sleep; release when done.

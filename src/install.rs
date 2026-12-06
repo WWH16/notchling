@@ -41,6 +41,10 @@ const WAITING_EVENTS: [&str; 3] = ["PermissionRequest", "PreToolUse", "Stop"];
 /// which the notch can answer. Every other tool call passes PreToolUse untouched.
 const PRE_TOOL_USE_MATCHER: &str = "AskUserQuestion";
 
+/// Hook mode flag of the background PreToolUse entry that tells the notch what Claude is
+/// doing; it runs for every tool and never decides anything.
+const ACTIVITY_FLAG: &str = "--activity-hook";
+
 /// Claude Code timeout for events that do not wait for the user; the hook returns at once.
 const QUICK_EVENT_TIMEOUT_SECS: u64 = 10;
 
@@ -216,6 +220,12 @@ fn hook_command(exe: &Path) -> String {
     )
 }
 
+/// The activity hook's command: the hook command with its own flag.
+fn activity_command(command: &str) -> String {
+    let exe = command.strip_suffix(" --hook").unwrap_or(command);
+    format!("{exe} {ACTIVITY_FLAG}")
+}
+
 fn gemini_hook_command(exe: &Path) -> String {
     format!(
         "\"{}\" --gemini-hook",
@@ -235,6 +245,7 @@ fn is_ours(handler: &Value) -> bool {
 fn is_ours_command(command: &str) -> bool {
     let Some(executable) = command
         .strip_suffix(" --gemini-hook")
+        .or_else(|| command.strip_suffix(" --activity-hook"))
         .or_else(|| command.strip_suffix(" --hook"))
         .and_then(|command| command.strip_prefix('"'))
         .and_then(|command| command.strip_suffix('"'))
@@ -249,9 +260,10 @@ fn is_ours_command(command: &str) -> bool {
         })
 }
 
-/// Whether each event the notch listens to has a handler running `command`.
+/// Whether each event the notch listens to has a handler running `command`, and
+/// PreToolUse also runs the activity hook.
 fn runs_everywhere(settings: &Value, command: &str) -> bool {
-    EVENTS.iter().all(|event| {
+    let runs = |event: &str, command: &str| {
         settings["hooks"][event]
             .as_array()
             .into_iter()
@@ -259,7 +271,9 @@ fn runs_everywhere(settings: &Value, command: &str) -> bool {
             .filter_map(|group| group["hooks"].as_array())
             .flatten()
             .any(|handler| handler["command"] == command)
-    })
+    };
+    EVENTS.iter().all(|event| runs(event, command))
+        && runs("PreToolUse", &activity_command(command))
 }
 
 /// Adds one notchling entry per event, replacing any earlier ones.
@@ -285,6 +299,17 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
             bail!("hooks.{event} in settings.json is not a list");
         };
         groups.push(entry);
+        if event == "PreToolUse" {
+            groups.push(json!({
+                "matcher": "*",
+                "hooks": [{
+                    "type": "command",
+                    "command": activity_command(command),
+                    "timeout": QUICK_EVENT_TIMEOUT_SECS,
+                    "async": true,
+                }],
+            }));
+        }
     }
     Ok(())
 }
@@ -399,6 +424,13 @@ mod tests {
             questions["hooks"][0]["timeout"], 130,
             "a question waits too"
         );
+        let activity = &settings["hooks"]["PreToolUse"][1];
+        assert_eq!(activity["matcher"], "*", "every tool");
+        assert_eq!(
+            activity["hooks"][0]["command"],
+            "\"C:/tools/notchling.exe\" --activity-hook"
+        );
+        assert_eq!(activity["hooks"][0]["async"], true, "never waited for");
         assert!(settings["hooks"]["Stop"][0].get("matcher").is_none());
         assert_eq!(
             settings["hooks"]["Stop"][0]["hooks"][0]["timeout"], 130,
@@ -444,7 +476,8 @@ mod tests {
         assert_eq!(settings["hooks"]["Stop"].as_array().map(Vec::len), Some(2));
         assert_eq!(
             settings["hooks"]["PreToolUse"].as_array().map(Vec::len),
-            Some(2)
+            Some(3),
+            "the user's, the questions' and the activity's"
         );
         uninstall(&mut settings).expect("valid settings");
         assert_eq!(settings, original);
@@ -477,6 +510,15 @@ mod tests {
         assert!(!runs_everywhere(&settings, COMMAND), "another copy");
         install(&mut settings, COMMAND, 130).expect("valid settings");
         assert!(runs_everywhere(&settings, COMMAND));
+        let mut without_activity = settings.clone();
+        without_activity["hooks"]["PreToolUse"]
+            .as_array_mut()
+            .expect("PreToolUse list")
+            .truncate(1);
+        assert!(
+            !runs_everywhere(&without_activity, COMMAND),
+            "hooks from before the activity hook"
+        );
         settings["hooks"]
             .as_object_mut()
             .expect("hooks object")
@@ -491,6 +533,7 @@ mod tests {
             "\"C:/tools/NOTCHLING.EXE\" --hook",
             "\"C:/old/ai-notch.exe\" --hook",
             "\"C:/tools/notchling.exe\" --gemini-hook",
+            "\"C:/tools/notchling.exe\" --activity-hook",
         ] {
             assert!(is_ours_command(command), "{command}");
         }

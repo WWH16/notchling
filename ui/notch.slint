@@ -994,6 +994,9 @@ export component Notch inherits Window {
     // sessions are working; empty and 0 while Claude rests.
     in property <string> activity;
     in property <int> activity-sessions;
+    // What Claude is doing right now in a few words, such as "Thinking" or
+    // "Editing main.rs"; shown ahead of the time while Claude works.
+    in property <string> activity-status;
     // The provider's colour, for its logo.
     private property <color> accent: self.usage-provider == Provider.chatgpt ? Theme.chatgpt
         : self.usage-provider == Provider.gemini ? Theme.gemini : Theme.claude;
@@ -1405,8 +1408,8 @@ export component Notch inherits Window {
     private property <length> peek-v: self.peek-along / 4 * self.peek;
 
     // While Claude works the idle notch grows ears, as an iPhone's island does for a live
-    // activity: Claude's turning mark on the leading end and how long it has worked on the
-    // trailing one, each uncovered as the pill widens. The mark also shows for
+    // activity: Claude's turning mark on the leading end, and what it is doing and for how
+    // long on the trailing one, each uncovered as the pill widens. The mark also shows for
     // the beat before a request card. When the ring already holds Claude's mark, that
     // mark turns instead and there is no leading ear.
     private property <bool> ears-shown: (self.working || self.request-pulsing) && !self.tucked;
@@ -1594,7 +1597,7 @@ export component Notch inherits Window {
         accessible-description: (root.show-usage ? "\{root.provider-name} \{root.usage-short}" : "No provider")
             + (root.show-cpu ? ", CPU \{round(root.cpu * 100)}%" : "")
             + (root.show-gpu ? ", GPU \{round(root.gpu * 100)}%" : "")
-            + (root.working ? ", Claude working \{root.activity}" : "");
+            + (root.working ? ", Claude \{root.activity-status} \{root.activity}" : "");
 
         // First, so the readings draw over it: a band of soft strips, each trimmed to the
         // pill's outline where it stands, so the sweep keeps to a capsule, a notch or a
@@ -1726,10 +1729,21 @@ export component Notch inherits Window {
                 trail-ear := HorizontalLayout {
                     x: idle-wide.x + idle-wide.width + root.ear-gap;
                     width: self.preferred-width;
-                    spacing: 4px;
+                    spacing: 6px;
                     opacity: root.ears-shown && root.working ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
-                    Value {
+                    if root.activity-status != "": Text {
+                        text: root.activity-status;
+                        color: Theme.text;
+                        font-family: Theme.font;
+                        font-size: Theme.size-label;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        // Long file names and commands elide instead of stretching the pill.
+                        max-width: 150px * Theme.text-scale;
+                        overflow: elide;
+                    }
+                    Label {
                         text: root.activity;
                     }
                     if root.activity-sessions > 1: Label {

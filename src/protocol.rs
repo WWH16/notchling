@@ -91,6 +91,9 @@ pub enum Event {
         /// Built the same way as a request's detail, so the two can be matched.
         detail: String,
     },
+    /// Claude Code is about to run a tool; `activity` says what it is doing in a few
+    /// words, such as "Editing main.rs", for the working notch to show.
+    ToolStarted { origin: Origin, activity: String },
 }
 
 impl Event {

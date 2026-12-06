@@ -32,8 +32,9 @@ and shows:
   one-time approval, and send a reply back to Gemini after a turn.
 - **AI usage limits.** How much of your Claude, ChatGPT (Codex) or Gemini limit is
   used, when it resets, tokens, burn rate and the provider's status.
-- **Agent activity.** How long Claude has been working, and a short alert when it
-  finishes or needs your input.
+- **Agent activity.** What Claude is doing right now, such as "Thinking" or "Editing
+  main.rs", how long it has been working, and a short alert when it finishes or needs
+  your input.
 - **Phone alerts.** Send privacy-limited push alerts to the ntfy app on iPhone or
   Android, wherever your phone has internet access.
 - **System load.** CPU and GPU load, plus RAM and VRAM on hover.
@@ -84,9 +85,11 @@ is green, turns amber at 80% and red at 95%. After a break, until your next mess
 opens a new 5-hour window, Claude reports the session at 0%; the notch says "Ready"
 and the panel "Not started" instead. While Claude Code is working, the notch
 peels off its edge and floats just clear of it as an island, and grows ears, like an
-iPhone's island for a live activity: Claude's mark turns, its rays rippling, and how
-long it has worked, such as "12m", with "×2" when two sessions are, sits at the far
-end, and a soft band of Claude's colour sweeps across it, keeping to its shape. It
+iPhone's island for a live activity: Claude's mark turns, its rays rippling, and what
+Claude is doing and for how long, such as "Editing main.rs 12m", with "×2" when two
+sessions are working, sits at the far end. Between tools it says "Thinking"; during one
+it names the to-do in progress, the command's description, or the file, search or site
+the tool works on, and a soft band of Claude's colour sweeps across it, keeping to its shape. It
 docks again when the panel opens or a request or alert arrives. When the ring shows another provider, Claude's mark gets the
 leading ear instead. Before a request card opens, the mark bursts once.
 
@@ -143,9 +146,10 @@ notchling.exe --install-hooks
 This backs up `%USERPROFILE%\.claude\settings.json` to
 `settings.json.notchling-backup-<time>` in the same folder, then adds notchling to the
 `PermissionRequest`, `Notification`, `Stop` and `UserPromptSubmit` events, to
-`PreToolUse` for Claude's multiple-choice questions (`AskUserQuestion`) only, plus
-`PostToolUse`, `PostToolUseFailure` and `PermissionDenied` as background hooks that
-never slow a tool call down. Your other settings and hooks are left as they are, and
+`PreToolUse` for Claude's multiple-choice questions (`AskUserQuestion`), plus
+`PostToolUse`, `PostToolUseFailure` and `PermissionDenied`, and a `PreToolUse` entry
+for every tool (`--activity-hook`) that tells the notch what Claude is doing. Those last
+ones run in the background and never slow a tool call down or decide anything. Your other settings and hooks are left as they are, and
 running it twice adds nothing twice. Claude Code picks up the change without a
 restart. After updating notchling, run it again so new events are added.
 

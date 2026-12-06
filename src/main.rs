@@ -124,6 +124,11 @@ fn main() -> anyhow::Result<()> {
             hook::run();
             return Ok(());
         }
+        Some("--activity-hook") => {
+            crash::install(crash::Report::NoteOnly);
+            hook::run_activity();
+            return Ok(());
+        }
         Some("--gemini-hook") => {
             crash::install(crash::Report::NoteOnly);
             gemini_hook::run();
@@ -1481,14 +1486,25 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                     origin.ancestors,
                 );
             }
+            // Between tools Claude is thinking, as its own status line says.
+            // ponytail: the latest event of any session wins; keep a status per session
+            // if two working at once ever show the wrong one for long.
             Update::Session(Event::PromptSubmitted { origin }) => {
                 let mut awake = lock_awake(&awake);
                 awake.started(origin.session_id, Instant::now());
+                notch.set_activity_status(THINKING.into());
                 show_activity(&notch, &awake);
             }
             Update::Session(Event::ToolSettled { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
                 awake.active(&origin.session_id, Instant::now());
+                notch.set_activity_status(THINKING.into());
+                show_activity(&notch, &awake);
+            }
+            Update::Session(Event::ToolStarted { origin, activity }) => {
+                let mut awake = lock_awake(&awake);
+                awake.active(&origin.session_id, Instant::now());
+                notch.set_activity_status(activity.into());
                 show_activity(&notch, &awake);
             }
             // The server turns these into `Update::Requests`.
@@ -1503,6 +1519,9 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
 fn lock_awake(awake: &Mutex<KeepAwake>) -> std::sync::MutexGuard<'_, KeepAwake> {
     awake.lock().expect("keep-awake lock poisoned")
 }
+
+/// What the working notch says while Claude is between tools.
+const THINKING: &str = "Thinking";
 
 /// Shows how long Claude has been working on the idle notch, or nothing while it rests.
 fn show_activity(notch: &Notch, awake: &KeepAwake) {

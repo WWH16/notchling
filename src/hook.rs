@@ -50,6 +50,94 @@ struct HookInput {
     permission_suggestions: Vec<Value>,
 }
 
+/// Runs the background activity hook: tells the notch which tool Claude is about to use.
+/// Prints nothing, so Claude Code never waits on it or takes a decision from it.
+pub fn run_activity() {
+    let Some(input) = read_stdin::<HookInput>() else {
+        return;
+    };
+    if input.hook_event_name != "PreToolUse" {
+        return;
+    }
+    let Some(activity) = activity_text(&input.tool_name, &input.tool_input) else {
+        return;
+    };
+    let origin = Origin {
+        agent: Agent::Claude,
+        session_id: input.session_id,
+        project: project_name(&input.cwd),
+        ancestors: Vec::new(),
+    };
+    // Nothing waits for an answer; a notch that is not running just misses the update.
+    let _ = ask_notch(&Event::ToolStarted { origin, activity });
+}
+
+/// Longest activity text sent to the notch; the notch elides it further to fit.
+const MAX_ACTIVITY_CHARS: usize = 60;
+
+/// What Claude is doing in a few words, as its own status line would put it: the to-do
+/// it is working on, a shell command's description or the command itself, or the file,
+/// pattern or site a tool works on. `None` for a question, which gets its own card, and
+/// for a to-do list with nothing in progress.
+fn activity_text(tool: &str, input: &Value) -> Option<String> {
+    let text = |key: &str| {
+        input
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let file = |key: &str| {
+        text(key).map(|path| {
+            Path::new(path).file_name().map_or_else(
+                || path.to_owned(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        })
+    };
+    let activity = match tool {
+        ASK_USER_QUESTION => return None,
+        "TodoWrite" => input
+            .get("todos")?
+            .as_array()?
+            .iter()
+            .find(|todo| todo["status"] == "in_progress")
+            .and_then(|todo| todo["activeForm"].as_str().or(todo["content"].as_str()))?
+            .to_owned(),
+        "Bash" | "PowerShell" => match text("description") {
+            Some(description) => description.to_owned(),
+            None => format!("Running {}", text("command")?.lines().next()?),
+        },
+        "Read" => format!("Reading {}", file("file_path")?),
+        "Edit" | "MultiEdit" => format!("Editing {}", file("file_path")?),
+        "Write" => format!("Writing {}", file("file_path")?),
+        "NotebookEdit" => format!("Editing {}", file("notebook_path")?),
+        "Grep" => format!("Searching for {}", text("pattern")?),
+        "Glob" => format!("Finding {}", text("pattern")?),
+        "WebFetch" => {
+            let url = text("url")?;
+            let host = url.split("://").nth(1).unwrap_or(url);
+            format!("Reading {}", host.split('/').next().unwrap_or(host))
+        }
+        "WebSearch" => format!("Searching the web for {}", text("query")?),
+        "Task" | "Agent" => text("description").unwrap_or("Running an agent").to_owned(),
+        "Skill" => format!(
+            "Using {}",
+            text("skill").or(text("command")).unwrap_or("a skill")
+        ),
+        _ => {
+            // An MCP tool is `mcp__server__tool`; its own name says most.
+            let name = tool.rsplit("__").next().unwrap_or(tool).replace('_', " ");
+            format!("Using {name}")
+        }
+    };
+    let mut activity: String = activity.chars().take(MAX_ACTIVITY_CHARS).collect();
+    if activity.chars().count() == MAX_ACTIVITY_CHARS {
+        activity.push('…');
+    }
+    Some(activity)
+}
+
 /// Runs hook mode to completion. Prints the decision JSON when there is one.
 pub fn run() {
     if let Some(output) = handle_stdin() {
@@ -306,6 +394,62 @@ mod tests {
 
     fn event_for(json: &str) -> Option<Event> {
         to_event(&fixture(json), vec![42])
+    }
+
+    #[test]
+    fn activity_says_what_claude_is_doing() {
+        let activity = |tool: &str, input: Value| activity_text(tool, &input);
+        assert_eq!(
+            activity("Bash", json!({ "command": "cargo test\necho done" })).as_deref(),
+            Some("Running cargo test")
+        );
+        assert_eq!(
+            activity(
+                "Bash",
+                json!({ "command": "cargo build", "description": "Build release binary" })
+            )
+            .as_deref(),
+            Some("Build release binary")
+        );
+        assert_eq!(
+            activity("Edit", json!({ "file_path": "C:/work/src/main.rs" })).as_deref(),
+            Some("Editing main.rs")
+        );
+        assert_eq!(
+            activity(
+                "WebFetch",
+                json!({ "url": "https://docs.slint.dev/latest/" })
+            )
+            .as_deref(),
+            Some("Reading docs.slint.dev")
+        );
+        assert_eq!(
+            activity(
+                "TodoWrite",
+                json!({ "todos": [
+                    { "content": "Write tests", "status": "completed", "activeForm": "Writing tests" },
+                    { "content": "Run tests", "status": "in_progress", "activeForm": "Running tests" },
+                ] })
+            )
+            .as_deref(),
+            Some("Running tests")
+        );
+        assert_eq!(
+            activity("mcp__github__create_pull_request", json!({})).as_deref(),
+            Some("Using create pull request")
+        );
+        assert_eq!(
+            activity("AskUserQuestion", json!({})),
+            None,
+            "a card asks instead"
+        );
+        assert_eq!(activity("Read", json!({})), None, "nothing to name");
+        let long = activity("Grep", json!({ "pattern": "x".repeat(200) })).expect("named");
+        assert_eq!(
+            long.chars().count(),
+            MAX_ACTIVITY_CHARS + 1,
+            "cut, with an ellipsis"
+        );
     }
 
     #[test]

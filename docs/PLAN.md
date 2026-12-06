@@ -592,6 +592,12 @@ Suggested UI polish:
   reads the same on every PC instead of falling back to Segoe UI. Inter's digits are
   proportional, so the idle readings sit in a `Reading` that keeps the width of "00%"
   and right-aligns its text: the pill no longer jitters as the numbers tick.
+- [x] **12.5** Live status: the working notch says what Claude is doing, as Claude
+  Code's own status line does, ahead of the time. A background `PreToolUse` entry for
+  every tool (`--activity-hook`) sends `ToolStarted` with a few words: the to-do in
+  progress, a command's description or the command, or the file, pattern or site a
+  tool works on. A prompt or a settled tool sets "Thinking". Hooks installed before
+  this count as out of date, so Settings and the start-up check offer to reinstall.
 
 ## Deviations from SPEC.md
 

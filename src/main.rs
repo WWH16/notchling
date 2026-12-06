@@ -102,8 +102,8 @@ const NEEDS_INPUT_ALERT: Duration = Duration::from_secs(15);
 const USAGE_ALERT: Duration = Duration::from_secs(10);
 
 /// How often silent sessions are checked against the keep-awake safety window, and the
-/// working time on the notch ticks; it shows whole minutes.
-const AWAKE_CHECK: Duration = Duration::from_secs(15);
+/// working time on the notch ticks; it shows seconds.
+const AWAKE_CHECK: Duration = Duration::from_secs(1);
 
 /// How often Claude Code's logs are checked; each check parses only appended lines.
 /// Also how often Claude's reset countdown ticks, which shows whole minutes. The account
@@ -1530,18 +1530,28 @@ fn show_activity(notch: &Notch, awake: &KeepAwake) {
         .map_or((0, String::new()), |(sessions, longest)| {
             (sessions, working_time(longest))
         });
+    notch.set_activity_widest(widest_digits(&time).into());
     notch.set_activity(time.into());
     notch.set_activity_sessions(i32::try_from(sessions).unwrap_or(i32::MAX));
 }
 
-/// "<1m", "3m" or "1h 05m": how long a session has worked, in whole minutes.
+/// "45s", "3m 07s" or "1h 05m 12s": how long a session has worked, to the second.
 fn working_time(elapsed: Duration) -> String {
-    let minutes = elapsed.as_secs() / 60;
-    match minutes {
-        0 => "<1m".to_owned(),
-        1..60 => format!("{minutes}m"),
-        _ => format!("{}h {:02}m", minutes / 60, minutes % 60),
+    let secs = elapsed.as_secs();
+    let (hours, minutes, secs) = (secs / 3600, secs / 60 % 60, secs % 60);
+    match (hours, minutes) {
+        (0, 0) => format!("{secs}s"),
+        (0, _) => format!("{minutes}m {secs:02}s"),
+        _ => format!("{hours}h {minutes:02}m {secs:02}s"),
     }
+}
+
+/// `time` with every digit made a "4", Inter's widest, so a label sized to it keeps the
+/// pill still as the seconds tick; Inter's digits differ in width.
+fn widest_digits(time: &str) -> String {
+    time.chars()
+        .map(|c| if c.is_ascii_digit() { '4' } else { c })
+        .collect()
 }
 
 /// The alert on screen: which one it is, and the session a click focuses, if any.
@@ -1877,17 +1887,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn working_time_shows_whole_minutes() {
+    fn working_time_shows_seconds() {
         let cases = [
-            (59, "<1m"),
-            (180, "3m"),
-            (3599, "59m"),
-            (3900, "1h 05m"),
-            (7200, "2h 00m"),
+            (0, "0s"),
+            (59, "59s"),
+            (187, "3m 07s"),
+            (3599, "59m 59s"),
+            (3912, "1h 05m 12s"),
+            (7200, "2h 00m 00s"),
         ];
         for (secs, want) in cases {
             assert_eq!(working_time(Duration::from_secs(secs)), want, "{secs} s");
         }
+        assert_eq!(widest_digits("1h 05m 12s"), "4h 44m 44s");
     }
 
     #[test]

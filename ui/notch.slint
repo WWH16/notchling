@@ -990,9 +990,12 @@ export component Notch inherits Window {
     // provider is tracked.
     in property <[ProviderRing]> provider-rings;
     callback provider-picked(Provider);
-    // How long the longest-working Claude session has been at it, e.g. "3m", and how many
-    // sessions are working; empty and 0 while Claude rests.
+    // How long the longest-working Claude session has been at it, e.g. "3m 07s", and how
+    // many sessions are working; empty and 0 while Claude rests.
     in property <string> activity;
+    // The activity time with every digit at its widest, which sizes its label so the pill
+    // keeps still as the seconds tick.
+    in property <string> activity-widest;
     in property <int> activity-sessions;
     // What Claude is doing right now in a few words, such as "Thinking" or
     // "Editing main.rs"; shown ahead of the time while Claude works.
@@ -1745,10 +1748,15 @@ export component Notch inherits Window {
                     }
                     Label {
                         text: root.activity;
+                        min-width: widest-time.preferred-width;
                     }
                     if root.activity-sessions > 1: Label {
                         text: "×\{root.activity-sessions}";
                     }
+                }
+                widest-time := Label {
+                    text: root.activity-widest;
+                    visible: false;
                 }
             }
 

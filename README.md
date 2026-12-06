@@ -344,6 +344,10 @@ shown only to name whose usage is on the notch.
 
 notchling's own logo and icons are in [assets/logo](assets/logo), with how to use them.
 
+The UI is set in [Inter](https://github.com/rsms/inter) 4.1 by Rasmus Andersson,
+bundled in the exe under the SIL Open Font License 1.1
+([ui/fonts/Inter-OFL.txt](ui/fonts/Inter-OFL.txt)).
+
 ## Uninstall
 
 1. Remove the hooks while the exe is still there:

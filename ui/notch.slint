@@ -3,6 +3,13 @@
 
 export { Settings } from "settings.slint";
 
+// Inter, bundled so the notch and Settings read the same on every PC (SIL Open Font
+// License, fonts/Inter-OFL.txt). The weights the UI uses: 400, 500, 600 and 700.
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/Inter-Bold.ttf";
+
 export global Theme {
     // Windows' app mode: when Light, the open hover panel switches to light colours while
     // the idle pill stays near-black against the screen edge.
@@ -40,8 +47,9 @@ export global Theme {
     public pure function level(fraction: float) -> color {
         return fraction >= 0.95 ? self.bad : fraction >= 0.8 ? self.warn : self.good;
     }
-    // Segoe UI digits are tabular by default, so numbers don't jitter.
-    out property <string> font: "Segoe UI Variable";
+    // Inter's digits are proportional; readings that tick use Reading, which holds its
+    // width, so the pill does not jitter.
+    out property <string> font: "Inter";
     // Cascadia Mono where it is installed, else Consolas, which every Windows has; Rust
     // picks one.
     in property <string> mono: "Consolas";
@@ -137,6 +145,28 @@ component Value inherits Text {
     font-size: Theme.size-value;
     font-weight: 600;
     vertical-alignment: center;
+}
+
+// A Value that keeps its width while its digits change, as tabular digits would: it is
+// as wide as its widest sample, with the text against its right edge.
+component Reading inherits Rectangle {
+    in property <string> text;
+    in property <string> widest: "00%";
+    min-width: max(sample.preferred-width, shown.preferred-width);
+    min-height: shown.preferred-height;
+    sample := Value {
+        x: 0;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.widest;
+        opacity: 0;
+    }
+    shown := Value {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: right;
+    }
 }
 
 // A short name set apart on a chip, such as the tool a request is for. It fills the
@@ -1654,7 +1684,7 @@ export component Notch inherits Window {
                             animate-rays: root.animate-agent;
                             burst: root.burst;
                         }
-                        Value {
+                        Reading {
                             text: root.usage-short;
                         }
                     }
@@ -1663,7 +1693,7 @@ export component Notch inherits Window {
                         Label {
                             text: "CPU";
                         }
-                        Value {
+                        Reading {
                             text: "\{round(root.cpu * 100)}%";
                         }
                     }
@@ -1672,7 +1702,7 @@ export component Notch inherits Window {
                         Label {
                             text: "GPU";
                         }
-                        Value {
+                        Reading {
                             text: "\{round(root.gpu * 100)}%";
                         }
                     }

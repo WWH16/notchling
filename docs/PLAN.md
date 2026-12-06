@@ -588,6 +588,10 @@ Suggested UI polish:
   and "Estimated" as chips. No gradient touches a round corner and no shape relies on
   even-odd holes, since the software renderer squares off the first and fills the
   second. Checked offscreen in dark, light and at 150% text (`snapshot settings`).
+- [x] **12.4** Bundle Inter 4.1 (SIL OFL 1.1) for the notch and Settings, so the UI
+  reads the same on every PC instead of falling back to Segoe UI. Inter's digits are
+  proportional, so the idle readings sit in a `Reading` that keeps the width of "00%"
+  and right-aligns its text: the pill no longer jitters as the numbers tick.
 
 ## Deviations from SPEC.md
 

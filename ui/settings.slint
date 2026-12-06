@@ -36,7 +36,8 @@ global Look {
     out property <color> claude: #d97757;
     out property <color> chatgpt: #10a37f;
     out property <color> gemini: #4c8df6;
-    out property <string> font: "Segoe UI Variable";
+    // Inter, which notch.slint bundles.
+    out property <string> font: "Inter";
     out property <duration> quick: self.reduce-motion ? 0ms : 120ms;
     out property <duration> slide: self.reduce-motion ? 0ms : 240ms;
 }

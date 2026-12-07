@@ -657,6 +657,9 @@ Suggested UI polish:
   panel`.
 - [x] **13.12** With every provider and reading off, the panel says so and where to
   turn them on. It opened empty. Commit `fix: say why the panel is empty`.
+- [x] **13.13** While Claude works the panel says what it is doing, for how long and
+  in how many sessions. On a side edge nothing did: the tab only has room for the
+  time. Commit `feat: show what claude is doing in the panel`.
 
 ## Deviations from SPEC.md
 

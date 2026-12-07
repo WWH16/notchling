@@ -1045,6 +1045,9 @@ export component Notch inherits Window {
     in property <string> activity-stacked;
     in property <string> activity-stacked-widest;
     in property <int> activity-sessions;
+    // The time with the number of sessions spelt out, for the panel.
+    private property <string> activity-long: self.activity-sessions > 1
+        ? "\{self.activity} · \{self.activity-sessions} sessions" : self.activity;
     // What Claude is doing right now in a few words, such as "Thinking" or
     // "Editing main.rs"; shown ahead of the time while Claude works.
     in property <string> activity-status;
@@ -2054,6 +2057,39 @@ export component Notch inherits Window {
                         if root.show-usage && root.vertical && root.usage-meta != "": Label {
                             text: root.usage-meta;
                             wrap: word-wrap;
+                        }
+                    }
+
+                    // What Claude is doing, which a side tab has no room for; upright, how long
+                    // goes on a line of its own.
+                    if root.working: VerticalLayout {
+                        spacing: 2px;
+                        accessible-role: text;
+                        accessible-label: "Claude: \{root.activity-status} \{root.activity}";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            WorkingLogo {
+                                animate-rays: root.animate-agent;
+                            }
+                            Text {
+                                text: root.activity-status != "" ? root.activity-status : "Claude is working";
+                                color: Theme.text;
+                                font-family: Theme.font;
+                                font-size: Theme.size-value;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            if !root.vertical: Label {
+                                text: root.activity-long;
+                            }
+                        }
+                        if root.vertical: HorizontalLayout {
+                            padding-left: 22px * Theme.text-scale;
+                            Label {
+                                text: root.activity-long;
+                            }
                         }
                     }
 

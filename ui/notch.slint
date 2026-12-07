@@ -880,6 +880,47 @@ component LinkButton inherits Rectangle {
     }
 }
 
+// A small icon that acts, drawn in strokes on a 16 by 16 grid. One that stays on once
+// clicked is `checkable`, and raised while it is on.
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> checkable;
+    in property <bool> checked;
+    callback clicked();
+    // 24 px, the smallest target WCAG 2.5.8 accepts.
+    width: 24px * Theme.text-scale;
+    height: self.width;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.outline : touch.has-hover || self.checked ? Theme.track : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-checkable: self.checkable;
+    accessible-checked: self.checked;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px * Theme.text-scale;
+        height: self.width;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: touch.has-hover || root.checked ? Theme.text : Theme.muted;
+        stroke-width: 1.4px * Theme.text-scale;
+        commands: root.icon;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 // A row of small dots at the bottom of a card when several requests are waiting: a
 // bright dot for the request on screen, then up to five muted ones behind it.
 component QueueDots inherits HorizontalLayout {
@@ -1267,6 +1308,8 @@ export component Notch inherits Window {
     // Right-click on the notch; Rust shows a native menu because a Slint popup would be
     // clipped by the window region.
     callback menu-requested();
+    // The panel's Settings button.
+    callback settings-requested();
 
     // Dragging the notch with the left button: press, each move, and release. Rust moves
     // the window by how far the cursor travelled on screen, since the pill itself resizes
@@ -1957,6 +2000,63 @@ export component Notch inherits Window {
                     padding-bottom: 18px;
                     spacing: root.vertical ? 12px : 14px;
 
+                    VerticalLayout {
+                        spacing: 6px;
+                        // Whose usage this is, and the panel's own buttons.
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.show-usage: Logo {
+                                provider: root.usage-provider;
+                                fill: root.accent;
+                                size: 15px * Theme.text-scale;
+                            }
+                            Value {
+                                text: root.show-usage ? root.provider-name : "notchling";
+                                font-size: Theme.size-large;
+                            }
+                            if root.show-usage && !root.vertical && root.usage-flagged: ProviderChips {
+                                status: root.status;
+                                estimated: root.usage-estimated;
+                            }
+                            Label {
+                                text: root.show-usage && !root.vertical ? root.usage-meta : "";
+                                horizontal-alignment: right;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            HorizontalLayout {
+                                spacing: 2px;
+                                IconButton {
+                                    // A drawing pin.
+                                    icon: "M5 2 H11 M6.2 2 V6.4 L3.8 9.6 H12.2 L9.8 6.4 V2 M8 9.6 V14.4";
+                                    label: "Keep the panel open";
+                                    checkable: true;
+                                    checked: root.pinned;
+                                    clicked => {
+                                        root.pinned = !root.pinned;
+                                    }
+                                }
+                                IconButton {
+                                    // Two sliders.
+                                    icon: "M1.5 5 H8 M12 5 H14.5 M12 5 A2 2 0 1 1 8 5 A2 2 0 1 1 12 5 M1.5 11 H4 M8 11 H14.5 M8 11 A2 2 0 1 1 4 11 A2 2 0 1 1 8 11";
+                                    label: "Settings";
+                                    clicked => {
+                                        root.settings-requested();
+                                    }
+                                }
+                            }
+                        }
+                        // Upright, the header is too narrow for more than the name.
+                        if root.show-usage && root.vertical && root.usage-flagged: ProviderChips {
+                            status: root.status;
+                            estimated: root.usage-estimated;
+                        }
+                        if root.show-usage && root.vertical && root.usage-meta != "": Label {
+                            text: root.usage-meta;
+                            wrap: word-wrap;
+                        }
+                    }
+
                     if root.show-usage: VerticalLayout {
                         spacing: root.vertical ? 12px : 14px;
 
@@ -1969,41 +2069,6 @@ export component Notch inherits Window {
                                 clicked => {
                                     root.provider-picked(ring.provider);
                                 }
-                            }
-                        }
-
-                        VerticalLayout {
-                            spacing: 6px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Logo {
-                                    provider: root.usage-provider;
-                                    fill: root.accent;
-                                    size: 15px * Theme.text-scale;
-                                }
-                                Value {
-                                    text: root.provider-name;
-                                    font-size: Theme.size-large;
-                                }
-                                if !root.vertical && root.usage-flagged: ProviderChips {
-                                    status: root.status;
-                                    estimated: root.usage-estimated;
-                                }
-                                Label {
-                                    text: root.vertical ? "" : root.usage-meta;
-                                    horizontal-alignment: right;
-                                    horizontal-stretch: 1;
-                                    overflow: elide;
-                                }
-                            }
-                            // Upright, the header is too narrow for more than the name.
-                            if root.vertical && root.usage-flagged: ProviderChips {
-                                status: root.status;
-                                estimated: root.usage-estimated;
-                            }
-                            if root.vertical && root.usage-meta != "": Label {
-                                text: root.usage-meta;
-                                wrap: word-wrap;
                             }
                         }
 

@@ -651,6 +651,10 @@ Suggested UI polish:
 - [x] **13.10** How old the numbers are moved into the panel's header, on one line
   with the tokens and the source, which saves the panel a row. Commit `feat: move the
   usage age into the panel header`.
+- [x] **13.11** The panel's header carries two buttons: one keeps the panel open and
+  shows whether it is kept, the other opens Settings. Both were hidden behind a click
+  on the panel and a right-click. Commit `feat: put pin and settings buttons in the
+  panel`.
 
 ## Deviations from SPEC.md
 

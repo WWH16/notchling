@@ -258,6 +258,36 @@ fn main() -> anyhow::Result<()> {
                 }
             });
 
+            let open_settings: Rc<dyn Fn(&Notch)> = {
+                let usages = Arc::clone(&menu_usages);
+                let status_switch = status_switch.clone();
+                Rc::new(move |notch| {
+                    let saved = apply_settings(
+                        notch,
+                        &usages,
+                        &status_switch,
+                        &placement,
+                        &clip,
+                        &native,
+                        &menu_history_enabled,
+                    );
+                    let rows = connection_rows(
+                        &lock_usages(&usages),
+                        &menu_history.lock().expect("history lock poisoned"),
+                        menu_history_enabled.load(Ordering::Relaxed),
+                    );
+                    // A window that cannot open leaves everything as it is.
+                    let _ = settings::open(&menu_settings, rows, saved);
+                })
+            };
+            let weak = notch.as_weak();
+            let button_settings = Rc::clone(&open_settings);
+            notch.on_settings_requested(move || {
+                if let Some(notch) = weak.upgrade() {
+                    button_settings(&notch);
+                }
+            });
+
             let weak = notch.as_weak();
             notch.on_menu_requested(move || {
                 let Some(notch) = weak.upgrade() else {
@@ -276,24 +306,7 @@ fn main() -> anyhow::Result<()> {
                     Some(MenuChoice::Show(provider)) => {
                         select_provider(&notch, &menu_usages, &status_switch, Some(provider));
                     }
-                    Some(MenuChoice::Settings) => {
-                        let saved = apply_settings(
-                            &notch,
-                            &menu_usages,
-                            &status_switch,
-                            &placement,
-                            &clip,
-                            &native,
-                            &menu_history_enabled,
-                        );
-                        // A window that cannot open leaves everything as it is.
-                        let rows = connection_rows(
-                            &lock_usages(&menu_usages),
-                            &menu_history.lock().expect("history lock poisoned"),
-                            menu_history_enabled.load(Ordering::Relaxed),
-                        );
-                        let _ = settings::open(&menu_settings, rows, saved);
-                    }
+                    Some(MenuChoice::Settings) => open_settings(&notch),
                     None => {}
                 }
             });

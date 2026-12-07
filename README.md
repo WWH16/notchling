@@ -110,7 +110,8 @@ screen edge as it fades in.
   monthly, as your plan has them); Gemini, through Antigravity, each model group's
   5-hour and weekly limits. Below them: tokens, burn rate, any incident on the status
   page, and CPU, GPU, RAM and VRAM. **Click** to keep the panel open, and again to
-  close it.
+  close it. The pin at its top right keeps it open too, and the sliders beside the pin
+  open Settings.
 - **Drag** it with the left button anywhere, on any display. Let go and it glides
   onto the screen edge nearest the cursor (top, bottom, left or right), flat side
   against it, and expands away from that edge. On the left or right edge it stands

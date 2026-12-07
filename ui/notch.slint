@@ -792,7 +792,7 @@ component PillButton inherits Rectangle {
     in property <string> shortcut;
     in property <bool> primary;
     // A primary button's fill, and the text on it; a secondary button is a tint of its
-    // text colour, with a hairline of the same.
+    // text colour, with a neutral hairline.
     in property <color> fill: Theme.button;
     in property <color> ink: self.primary ? Theme.surface : Theme.text;
     // Until armed the button ignores clicks and fades in as `progress` runs from 0 to 1,
@@ -803,10 +803,11 @@ component PillButton inherits Rectangle {
     width: max(76px * Theme.text-scale, content.preferred-width + 32px);
     height: 30px * Theme.text-scale;
     border-radius: self.height / 2;
-    // A filled button's rim catches a little light; a secondary one's is a tint of its ink.
+    // A filled button's rim catches a little light; a secondary one's is a neutral hairline,
+    // so a coloured ink does not ring the button in its own colour.
     // Solid colours only: the software renderer squares off a gradient's corners.
     border-width: 1px;
-    border-color: self.primary ? self.fill.brighter(0.45).with-alpha(0.55) : self.ink.with-alpha(0.3);
+    border-color: self.primary ? self.fill.brighter(0.45).with-alpha(0.55) : Theme.outline;
     opacity: self.armed ? 1 : 0.35 + 0.65 * clamp(self.progress, 0, 1);
     background: self.primary
         ? (touch.pressed ? self.fill.darker(0.15) : touch.has-hover ? self.fill.brighter(0.12) : self.fill)

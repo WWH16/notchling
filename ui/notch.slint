@@ -74,6 +74,10 @@ export global Theme {
     out property <duration> morph-out: self.reduce-motion ? 0ms : 340ms;
     // How far content slides out of the screen edge as it fades in.
     out property <length> rise: self.reduce-motion ? 0px : 6px * self.text-scale;
+    // The clock of what moves for as long as an agent works. The notch steps it some 30
+    // times a second while that is on screen; following every frame of the screen instead
+    // kept a sixth of a processor core busy for whole turns.
+    in-out property <duration> beat;
     // A ring or a bar easing to a new reading.
     out property <duration> reading: self.reduce-motion ? 0ms : 300ms;
 }
@@ -344,10 +348,8 @@ component WorkingLogo inherits Rectangle {
     in property <bool> animate-rays: true;
     in property <float> burst;
     in property <length> mark-size: 14px * Theme.text-scale;
-    // Driven only while `animate-rays` is on, so a still logo redraws once.
-    private property <duration> clock: self.animate-rays ? animation-tick() : 0ms;
-    private property <angle> turn: mod(self.clock, 9s) / 9s * 360deg;
-    private property <angle> wave: mod(self.clock, 1400ms) / 1400ms * 360deg;
+    private property <angle> turn: mod(Theme.beat, 9s) / 9s * 360deg;
+    private property <angle> wave: mod(Theme.beat, 1400ms) / 1400ms * 360deg;
     private property <[angle]> base-angles: [
         15deg, 45deg, 75deg, 105deg, 135deg, 165deg,
         195deg, 225deg, 255deg, 285deg, 315deg, 345deg,
@@ -1276,7 +1278,15 @@ export component Notch inherits Window {
     private property <bool> sheen-on: self.working && !self.expanded && !self.has-request
         && !self.alert-active && !self.tucked && self.animate-agent;
     private property <float> sheen-travel: self.sheen-on
-        ? clamp(mod(animation-tick(), 2600ms) / 1800ms, 0, 1) : 0;
+        ? clamp(mod(Theme.beat, 2600ms) / 1800ms, 0, 1) : 0;
+    Timer {
+        interval: 33ms;
+        running: root.ears-shown && root.animate-agent && !root.alert-active
+            && (!root.has-request || root.request-pulsing);
+        triggered => {
+            Theme.beat += self.interval;
+        }
+    }
     private property <float> sheen-at: self.sheen-travel * self.sheen-travel * (3 - 2 * self.sheen-travel);
     private property <float> sheen-strength: sin(self.sheen-at * 180deg);
     // How far inside a corner of `radius` the outline lies at `from-end` from that end

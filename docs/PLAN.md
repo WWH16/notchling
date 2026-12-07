@@ -642,6 +642,9 @@ Suggested UI polish:
 - [x] **13.7** On a side edge the working glow runs down the tab. It swept across it,
   a band wider than the tab, so the whole tab only blinked. Commit `fix: run the
   working glow along a side tab`.
+- [x] **13.8** The working animation steps 30 times a second instead of with every
+  frame of the screen, which kept a sixth of a processor core busy for as long as
+  Claude worked. Commit `perf: step the working animation 30 times a second`.
 
 ## Deviations from SPEC.md
 

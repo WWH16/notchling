@@ -1,7 +1,9 @@
 // Notch UI: one near-black shape that flows out of a screen edge and morphs between
-// states. Its mark is the provider's logo inside the ring of the provider's limit.
+// states. At rest it wears the notchling mark; while an agent works, the provider's logo
+// inside the ring of the provider's limit.
 
 export { Settings } from "settings.slint";
+import { Mark } from "settings.slint";
 
 // Inter, bundled so the notch and Settings read the same on every PC (SIL Open Font
 // License, fonts/Inter-OFL.txt). The weights the UI uses: 400, 500, 600 and 700.
@@ -972,7 +974,8 @@ export component Notch inherits Window {
     in property <Provider> usage-provider;
     // The limit the pill follows.
     in property <float> usage-fraction: -1;
-    in property <string> usage-short: "-";
+    // Empty while the share is unknown, so the pill shows no reading for it.
+    in property <string> usage-short;
     // Every limit the provider reported, laid out two to a line for the wide panel and
     // one to a line for the upright one, with each model group's title on its own line.
     in property <[LimitLine]> wide-lines;
@@ -1423,6 +1426,10 @@ export component Notch inherits Window {
     private property <bool> mark-in-ring: self.show-usage && self.usage-provider == Provider.claude
         && !(self.request-pulsing && self.request-agent == Provider.gemini);
     private property <bool> lead-shown: self.ears-shown && !self.mark-in-ring;
+    // The provider's ring rides the idle notch only while an agent works; at rest the
+    // notch wears the notchling mark before any system readings, and the hover panel
+    // keeps the usage.
+    private property <bool> ring-shown: self.show-usage && self.ears-shown;
     private property <length> ear-inset: 22px;
     private property <length> ear-gap: 10px * Theme.text-scale;
     // Upright on a side edge, the ears sit above and below the readings instead.
@@ -1443,7 +1450,7 @@ export component Notch inherits Window {
     private property <length> tall-inset: 10px * Theme.text-scale;
     private property <length> tall-pad: 8px * Theme.text-scale;
     private property <length> core-length: self.tucked ? 96px
-        : self.vertical ? idle-tall.preferred-height + 2 * self.tall-inset
+        : self.vertical ? max(idle-tall.preferred-height + 2 * self.tall-inset, 60px)
         : max(idle-wide.preferred-width + 2 * self.ear-inset, 60px);
     private property <length> thickness: self.tucked ? 6px
         : self.vertical ? max(32px * Theme.text-scale, 2 * self.tall-pad + max(idle-tall.preferred-width,
@@ -1616,7 +1623,9 @@ export component Notch inherits Window {
         clip: true;
         accessible-role: groupbox;
         accessible-label: "notchling";
-        accessible-description: (root.show-usage ? "\{root.provider-name} \{root.usage-short}" : "No provider")
+        accessible-description: (!root.show-usage ? "No provider"
+                : root.usage-short != "" ? "\{root.provider-name} \{root.usage-short}"
+                : "\{root.provider-name} usage unknown")
             + (root.show-cpu ? ", CPU \{round(root.cpu * 100)}%" : "")
             + (root.show-gpu ? ", GPU \{round(root.gpu * 100)}%" : "")
             + (root.working ? ", Claude \{root.activity-status} \{root.activity}" : "");
@@ -1697,7 +1706,15 @@ export component Notch inherits Window {
                     width: self.preferred-width;
                     alignment: center;
                     spacing: 16px;
-                    if root.show-usage: HorizontalLayout {
+                    if !root.ears-shown: VerticalLayout {
+                        alignment: center;
+                        Mark {
+                            width: 28px * Theme.text-scale;
+                            ink: Theme.text;
+                            page: root.pill-surface;
+                        }
+                    }
+                    if root.ring-shown: HorizontalLayout {
                         spacing: 7px;
                         MarkRing {
                             provider: root.usage-provider;
@@ -1710,7 +1727,7 @@ export component Notch inherits Window {
                             animate-rays: root.animate-agent;
                             burst: root.burst;
                         }
-                        Reading {
+                        if root.usage-short != "": Reading {
                             text: root.usage-short;
                         }
                     }
@@ -1743,7 +1760,15 @@ export component Notch inherits Window {
                     width: self.preferred-width;
                     height: self.preferred-height;
                     spacing: 8px * Theme.text-scale;
-                    if root.show-usage: VerticalLayout {
+                    if !root.ears-shown: HorizontalLayout {
+                        alignment: center;
+                        Mark {
+                            width: 28px * Theme.text-scale;
+                            ink: Theme.text;
+                            page: root.pill-surface;
+                        }
+                    }
+                    if root.ring-shown: VerticalLayout {
                         spacing: 3px;
                         HorizontalLayout {
                             alignment: center;
@@ -1759,7 +1784,7 @@ export component Notch inherits Window {
                                 burst: root.burst;
                             }
                         }
-                        HorizontalLayout {
+                        if root.usage-short != "": HorizontalLayout {
                             alignment: center;
                             Reading {
                                 text: root.usage-short;

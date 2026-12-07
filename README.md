@@ -79,19 +79,22 @@ so moving it later means installing the hooks again.
 Start `notchling.exe`. Only one copy runs at a time; launching it again opens and pins
 the detail panel in the running instance.
 
-The notch flows out of its screen edge in long, soft curves. It shows the selected
-provider's logo inside a ring with the share of its limit, then CPU and GPU. The ring
-is green, turns amber at 80% and red at 95%. After a break, until your next message
+The notch flows out of its screen edge in long, soft curves. At rest it shows the
+notchling mark, then CPU and GPU if you turned them on. While an agent works, the mark
+gives way to the selected provider's logo inside a ring with the share of its limit;
+the hover panel always has the usage. The ring is green, turns amber at 80% and red at
+95%, and stays empty while the share is unknown. After a break, until your next message
 opens a new 5-hour window, Claude reports the session at 0%; the notch says "Ready"
-and the panel "Not started" instead. While Claude Code is working, the notch
-peels off its edge and floats just clear of it as an island, and grows ears, like an
+and the panel "Not started" instead. While Claude Code is working, a notch on the top
+or bottom edge peels off it and floats just clear of it as an island, and grows ears, like an
 iPhone's island for a live activity: Claude's mark turns, its rays rippling, and what
 Claude is doing and for how long, such as "Editing main.rs 12m", with "×2" when two
 sessions are working, sits at the far end. Between tools it says "Thinking"; during one
 it names the to-do in progress, the command's description, or the file, search or site
 the tool works on, and a soft band of Claude's colour sweeps across it, keeping to its shape. It
 docks again when the panel opens or a request or alert arrives. When the ring shows another provider, Claude's mark gets the
-leading ear instead. Before a request card opens, the mark bursts once.
+leading ear instead. Before a request card opens, the mark bursts once. On a side edge
+the notch stays docked and shows only the working time, under the ring.
 
 Every change of shape rides a spring that keeps its speed when interrupted, so a
 pointer that leaves mid-morph turns the notch around smoothly. The pill leans toward a
@@ -110,8 +113,8 @@ screen edge as it fades in.
   close it.
 - **Drag** it with the left button anywhere, on any display. Let go and it glides
   onto the screen edge nearest the cursor (top, bottom, left or right), flat side
-  against it, and expands away from that edge. On the left or right edge it lies flat
-  as a tab pointing into the screen. It stays put next time. Turn on tucking in the
+  against it, and expands away from that edge. On the left or right edge it stands
+  upright along it, its readings stacked. It stays put next time. Turn on tucking in the
   settings and, on a side edge, it waits as a thin sliver until you point at it.
 - **Right-click** it to pick the provider shown (Claude, ChatGPT or Gemini, as many as
   you track), open the settings, or quit. While notchling runs, its button also appears

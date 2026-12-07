@@ -614,8 +614,10 @@ component Section inherits VerticalLayout {
 
 // The notchling mark, from assets/logo: the notch with a prompt for a face, in its
 // heavier small-size cut. Paper on a dark page, ink on a light one, the `>` in prompt
-// green and the `_` in the page's colour.
-component Mark inherits Rectangle {
+// green and the `_` in the page's colour. The resting notch wears it too.
+export component Mark inherits Rectangle {
+    in property <color> ink: Look.text;
+    in property <color> page: Look.base;
     width: 44px;
     height: self.width * 128 / 224;
 
@@ -626,7 +628,7 @@ component Mark inherits Rectangle {
         viewbox-y: 64;
         viewbox-width: 224;
         viewbox-height: 128;
-        fill: Look.text;
+        fill: root.ink;
         fill-rule: evenodd;
         commands: "M16 64H240A32 32 0 0 0 208 96V144A48 48 0 0 1 160 192H96A48 48 0 0 1 48 144V96A32 32 0 0 0 16 64ZM89.07 92.93L115.07 118.93A10 10 0 0 1 115.07 133.07L89.07 159.07A10 10 0 0 1 74.93 144.93L93.86 126L74.93 107.07A10 10 0 0 1 89.07 92.93ZM134 142H176A10 10 0 0 1 176 162H134A10 10 0 0 1 134 142Z";
     }
@@ -649,7 +651,7 @@ component Mark inherits Rectangle {
         viewbox-y: 64;
         viewbox-width: 224;
         viewbox-height: 128;
-        fill: Look.base;
+        fill: root.page;
         commands: "M134 142H176A10 10 0 0 1 176 162H134A10 10 0 0 1 134 142Z";
     }
 }

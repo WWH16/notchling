@@ -1088,18 +1088,14 @@ fn reset_text(at: Option<DateTime<Utc>>) -> Option<String> {
     Some(format!("resets {}", usage::reset_time(at, &Local::now())))
 }
 
-/// What the pill and a provider's ring say: "85%", "Ready" when the limit's window has
-/// not opened, so 0% does not pass for a failed read, or "-" when the share is unknown.
-fn short_text(usage: Option<&Usage>) -> String {
-    let Some(usage) = usage else {
-        return "-".to_owned();
-    };
+/// What the pill and a provider's ring say: "85%", or "Ready" when the limit's window has
+/// not opened, so 0% does not pass for a failed read; `None` when the share is unknown.
+fn short_text(usage: Option<&Usage>) -> Option<String> {
+    let usage = usage?;
     if usage::not_started(usage.used, usage.resets_at) {
-        return "Ready".to_owned();
+        return Some("Ready".to_owned());
     }
-    usage
-        .used
-        .map_or_else(|| "-".to_owned(), |used| format!("{:.0}%", used * 100.0))
+    usage.used.map(|used| format!("{:.0}%", used * 100.0))
 }
 
 /// Each tracked provider's ring for the hover panel, in their tracked order.
@@ -1113,7 +1109,7 @@ fn provider_rings(usages: &Usages) -> Vec<ui::ProviderRing> {
                 provider: provider.into(),
                 name: provider.name().into(),
                 fraction: latest.and_then(|usage| usage.used).unwrap_or(-1.0),
-                short: short_text(latest).into(),
+                short: short_text(latest).unwrap_or_else(|| "-".to_owned()).into(),
                 selected: usages.shown == Some(provider),
             }
         })
@@ -1245,7 +1241,8 @@ fn show_usage(
     notch.set_tall_lines(lines(1));
     let Some(usage) = usage else {
         notch.set_usage_fraction(-1.0);
-        notch.set_usage_short("-".into());
+        // An unknown share leaves the pill's reading out rather than showing a dash.
+        notch.set_usage_short("".into());
         notch.set_usage_tokens("".into());
         notch.set_usage_rate("".into());
         notch.set_usage_via("".into());
@@ -1253,7 +1250,7 @@ fn show_usage(
         return;
     };
     notch.set_usage_fraction(usage.used.unwrap_or(-1.0));
-    notch.set_usage_short(short_text(Some(usage)).into());
+    notch.set_usage_short(short_text(Some(usage)).unwrap_or_default().into());
     let via = usage.via.map(|via| format!("via {via}"));
     notch.set_usage_via(via.unwrap_or_default().into());
 
@@ -2029,7 +2026,7 @@ mod tests {
             limits: vec![limit(None, "Current session", 0.0)],
             ..Usage::default()
         };
-        assert_eq!(short_text(Some(&idle)), "Ready");
+        assert_eq!(short_text(Some(&idle)).as_deref(), Some("Ready"));
         let now = Local::now();
         let lines = limit_lines(&idle.limits, 1, false, &now);
         assert_eq!(lines[0].left.used_text, "Not started");
@@ -2041,9 +2038,9 @@ mod tests {
             resets_at: Some(Utc::now() + chrono::TimeDelta::hours(3)),
             ..idle.clone()
         };
-        assert_eq!(short_text(Some(&open)), "0%");
-        assert_eq!(short_text(None), "-");
-        assert_eq!(short_text(Some(&Usage { used: None, ..idle })), "-");
+        assert_eq!(short_text(Some(&open)).as_deref(), Some("0%"));
+        assert_eq!(short_text(None), None);
+        assert_eq!(short_text(Some(&Usage { used: None, ..idle })), None);
     }
 
     #[test]

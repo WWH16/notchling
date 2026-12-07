@@ -610,6 +610,12 @@ Suggested UI polish:
   of each working session's transcript: a last message of `[Request interrupted by
   user` logged after the turn began ends that turn. See FINDINGS.md. Commit
   `fix: end the working notch when a turn is interrupted`.
+- [x] **12.8** A resting notch wears the notchling mark, not a provider: the usage ring
+  and its share ride the idle notch only while an agent works or a request arrives.
+  With nothing running it shows the mark (shared with Settings' header) before any
+  system readings; the hover panel keeps the usage. An unknown share leaves the pill's
+  reading out instead of a "-"; the panel's provider chips still say "-". Checked live
+  on the left and top edges. Commit `fix: rest the notch on its own mark`.
 
 ## Deviations from SPEC.md
 

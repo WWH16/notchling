@@ -639,6 +639,9 @@ Suggested UI polish:
 - [x] **13.6** The tucked sliver lost the spikes at its ends: its 14 px shoulders
   reached past its 6 px body. A shoulder now goes no deeper than half the body. Commit
   `fix: smooth the ends of the tucked sliver`.
+- [x] **13.7** On a side edge the working glow runs down the tab. It swept across it,
+  a band wider than the tab, so the whole tab only blinked. Commit `fix: run the
+  working glow along a side tab`.
 
 ## Deviations from SPEC.md
 

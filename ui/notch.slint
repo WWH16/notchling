@@ -1286,14 +1286,18 @@ export component Notch inherits Window {
             : (radius / 1px - sqrt(max(pow(radius / 1px, 2)
                 - pow((radius - max(from-end, 0px)) / 1px, 2), 0))) * 1px;
     }
-    // How far the pill's outline lies inside its top and bottom at `u` along it.
-    pure function inset-top(u: length) -> length {
-        return max(self.corner-inset(pill.border-top-left-radius, u),
-            self.corner-inset(pill.border-top-right-radius, pill.width - u));
+    // How far the pill's outline lies inside its near and far sides at `u` along it: its
+    // top and bottom, or upright its left and right.
+    pure function inset-near(u: length) -> length {
+        return max(self.corner-inset(pill.border-top-left-radius, u), self.vertical
+            ? self.corner-inset(pill.border-bottom-left-radius, pill.height - u)
+            : self.corner-inset(pill.border-top-right-radius, pill.width - u));
     }
-    pure function inset-bottom(u: length) -> length {
-        return max(self.corner-inset(pill.border-bottom-left-radius, u),
-            self.corner-inset(pill.border-bottom-right-radius, pill.width - u));
+    pure function inset-far(u: length) -> length {
+        return max(self.corner-inset(pill.border-bottom-right-radius,
+                (self.vertical ? pill.height : pill.width) - u),
+            self.vertical ? self.corner-inset(pill.border-top-right-radius, u)
+            : self.corner-inset(pill.border-bottom-left-radius, u));
     }
     // Stays adrift when hovered, opened or picked up, so it never snaps back to the edge
     // under the pointer.
@@ -1649,24 +1653,31 @@ export component Notch inherits Window {
 
         // First, so the readings draw over it: a band of soft strips, each trimmed to the
         // pill's outline where it stands, so the sweep keeps to a capsule, a notch or a
-        // tab alike. Strips, since a gradient's middle stop drew a dark seam in the
-        // software renderer.
+        // tab alike. It runs along the pill, so down a tab. Strips, since a gradient's
+        // middle stop drew a dark seam in the software renderer.
         if root.sheen-on: sheen := Rectangle {
             private property <int> strips: 64;
-            private property <length> strip: self.width / self.strips;
-            width: max(parent.width * 0.5, 80px);
-            x: -self.width + (parent.width + self.width) * root.sheen-at;
-            height: parent.height;
+            private property <length> strip: self.band / self.strips;
+            private property <length> run: root.vertical ? parent.height : parent.width;
+            private property <length> across: root.vertical ? parent.width : parent.height;
+            private property <length> band: max(self.run * 0.5, 80px);
+            private property <length> at: -self.band + (self.run + self.band) * root.sheen-at;
+            x: root.vertical ? 0 : self.at;
+            y: root.vertical ? self.at : 0;
+            width: root.vertical ? self.across : self.band;
+            height: root.vertical ? self.band : self.across;
             for i in self.strips: Rectangle {
                 // The strip's two sides along the pill; it takes the tighter of the two,
                 // so no corner of it pokes out of a round end.
-                private property <length> near: sheen.x + i * sheen.strip;
+                private property <length> near: sheen.at + i * sheen.strip;
                 private property <length> far: self.near + sheen.strip;
-                x: i * sheen.strip;
-                y: max(root.inset-top(self.near), root.inset-top(self.far));
-                width: sheen.strip;
-                height: max(sheen.height - self.y
-                    - max(root.inset-bottom(self.near), root.inset-bottom(self.far)), 0px);
+                private property <length> inset: max(root.inset-near(self.near), root.inset-near(self.far));
+                private property <length> extent: max(sheen.across - self.inset
+                    - max(root.inset-far(self.near), root.inset-far(self.far)), 0px);
+                x: root.vertical ? self.inset : i * sheen.strip;
+                y: root.vertical ? i * sheen.strip : self.inset;
+                width: root.vertical ? self.extent : sheen.strip;
+                height: root.vertical ? sheen.strip : self.extent;
                 background: Theme.claude.with-alpha(0.24 * root.sheen-strength
                     * pow(sin((i + 0.5) / sheen.strips * 180deg), 2));
             }

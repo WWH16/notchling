@@ -150,9 +150,11 @@ component Value inherits Text {
 }
 
 // A Value that keeps its width while its digits change, as tabular digits would: it is
-// as wide as its widest sample, with the text against its right edge.
+// as wide as its widest sample, with the text against its right edge, or centred where
+// it sits under its label.
 component Reading inherits Rectangle {
     in property <string> text;
+    in property <TextHorizontalAlignment> align: right;
     in property <string> widest: "00%";
     min-width: max(sample.preferred-width, shown.preferred-width);
     min-height: shown.preferred-height;
@@ -167,7 +169,7 @@ component Reading inherits Rectangle {
         width: parent.width;
         height: parent.height;
         text: root.text;
-        horizontal-alignment: right;
+        horizontal-alignment: root.align;
     }
 }
 
@@ -1788,6 +1790,7 @@ export component Notch inherits Window {
                             alignment: center;
                             Reading {
                                 text: root.usage-short;
+                                align: center;
                             }
                         }
                     }
@@ -1802,6 +1805,7 @@ export component Notch inherits Window {
                             alignment: center;
                             Reading {
                                 text: "\{round(root.cpu * 100)}%";
+                                align: center;
                             }
                         }
                     }
@@ -1816,6 +1820,7 @@ export component Notch inherits Window {
                             alignment: center;
                             Reading {
                                 text: "\{round(root.gpu * 100)}%";
+                                align: center;
                             }
                         }
                     }
@@ -1863,6 +1868,7 @@ export component Notch inherits Window {
                     Label {
                         text: root.activity;
                         min-width: widest-time.preferred-width;
+                        horizontal-alignment: root.vertical ? center : left;
                     }
                     if root.activity-sessions > 1: Label {
                         text: "×\{root.activity-sessions}";

@@ -621,6 +621,10 @@ Suggested UI polish:
 
 - [x] **13.1** The usage history line in Settings read "latest 12s ago ago": the age
   already ends in "ago". Commit `fix: drop the doubled ago from the history line`.
+- [x] **13.2** On a side edge the readings and the working time sit centred under
+  their labels. They sat 3 to 6 px right of them, since a reading holds the width of
+  "00%" with its text against the right edge, which only suits the flat pill. Commit
+  `fix: centre the readings on a side edge`.
 
 ## Deviations from SPEC.md
 

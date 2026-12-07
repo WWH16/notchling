@@ -1002,6 +1002,9 @@ export component Notch inherits Window {
     // The activity time with every digit at its widest, which sizes its label so the pill
     // keeps still as the seconds tick.
     in property <string> activity-widest;
+    // Both again with the seconds on a line of their own, for the narrow tab on a side edge.
+    in property <string> activity-stacked;
+    in property <string> activity-stacked-widest;
     in property <int> activity-sessions;
     // What Claude is doing right now in a few words, such as "Thinking" or
     // "Editing main.rs"; shown ahead of the time while Claude works.
@@ -1874,17 +1877,28 @@ export component Notch inherits Window {
                         max-width: root.status-room;
                         overflow: elide;
                     }
-                    Label {
+                    if !root.vertical: Label {
                         text: root.activity;
                         min-width: widest-time.preferred-width;
-                        horizontal-alignment: root.vertical ? center : left;
                     }
-                    if root.activity-sessions > 1: Label {
+                    if !root.vertical && root.activity-sessions > 1: Label {
                         text: "×\{root.activity-sessions}";
+                    }
+                    // Stacked, so a long turn does not push the tab into the screen.
+                    if root.vertical: VerticalLayout {
+                        Label {
+                            text: root.activity-stacked;
+                            min-width: widest-time.preferred-width;
+                            horizontal-alignment: center;
+                        }
+                        if root.activity-sessions > 1: Label {
+                            text: "×\{root.activity-sessions}";
+                            horizontal-alignment: center;
+                        }
                     }
                 }
                 widest-time := Label {
-                    text: root.activity-widest;
+                    text: root.vertical ? root.activity-stacked-widest : root.activity-widest;
                     visible: false;
                 }
                 sessions-sample := Label {

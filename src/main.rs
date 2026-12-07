@@ -1532,7 +1532,10 @@ fn show_activity(notch: &Notch, awake: &KeepAwake) {
         .map_or((0, String::new()), |(sessions, longest)| {
             (sessions, working_time(longest))
         });
+    let stacked = stacked_time(&time);
     notch.set_activity_widest(widest_digits(&time).into());
+    notch.set_activity_stacked_widest(widest_digits(&stacked).into());
+    notch.set_activity_stacked(stacked.into());
     notch.set_activity(time.into());
     notch.set_activity_sessions(i32::try_from(sessions).unwrap_or(i32::MAX));
 }
@@ -1546,6 +1549,14 @@ fn working_time(elapsed: Duration) -> String {
         (0, _) => format!("{minutes}m {secs:02}s"),
         _ => format!("{hours}h {minutes:02}m {secs:02}s"),
     }
+}
+
+/// `time` with its seconds on a line of their own, for the narrow tab on a side edge.
+fn stacked_time(time: &str) -> String {
+    time.rsplit_once(' ').map_or_else(
+        || time.to_owned(),
+        |(rest, seconds)| format!("{rest}\n{seconds}"),
+    )
 }
 
 /// `time` with every digit made a "4", Inter's widest, so a label sized to it keeps the
@@ -1902,6 +1913,18 @@ mod tests {
             assert_eq!(working_time(Duration::from_secs(secs)), want, "{secs} s");
         }
         assert_eq!(widest_digits("1h 05m 12s"), "4h 44m 44s");
+    }
+
+    #[test]
+    fn stacked_time_puts_the_seconds_below() {
+        for (time, want) in [
+            ("", ""),
+            ("45s", "45s"),
+            ("3m 07s", "3m\n07s"),
+            ("1h 05m 12s", "1h 05m\n12s"),
+        ] {
+            assert_eq!(stacked_time(time), want);
+        }
     }
 
     #[test]

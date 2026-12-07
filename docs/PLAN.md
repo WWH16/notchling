@@ -632,6 +632,10 @@ Suggested UI polish:
   a long status, an hour of work and a second session it reached 554 px and lost both
   ends; now the status elides to what the rest of the pill leaves. Commit `fix: keep
   the working pill inside its window`.
+- [x] **13.5** On a side edge the working time stacks, seconds under minutes and the
+  session count under those, so the tab keeps close to its resting width. An hour with
+  two sessions took it from 47 px to 108 px. Commit `fix: keep the side tab narrow
+  while claude works`.
 
 ## Deviations from SPEC.md
 

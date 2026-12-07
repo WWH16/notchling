@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::mem;
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use crate::protocol::{Agent, Decision, Question};
 
@@ -66,7 +67,17 @@ pub enum Ask {
 pub struct Pending {
     pub id: RequestId,
     pub request: Request,
+    /// When the hook stops waiting for an answer.
+    expires: Instant,
     reply: Sender<Decision>,
+}
+
+impl Pending {
+    /// How long after `now` the hook still waits for an answer.
+    #[must_use]
+    pub fn time_left(&self, now: Instant) -> Duration {
+        self.expires.saturating_duration_since(now)
+    }
 }
 
 /// Requests in arrival order, except that a session waiting on a permission or a
@@ -81,10 +92,15 @@ pub struct Requests {
 }
 
 impl Requests {
-    /// Queues a request; `reply` receives the decision when the user clicks. A blocked
-    /// session matters more than a finished one, so a permission or a question goes
-    /// ahead of the reply cards behind the one on screen.
-    pub fn push(&mut self, request: Request, reply: Sender<Decision>) -> RequestId {
+    /// Queues a request whose hook waits until `expires`; `reply` receives the decision
+    /// when the user clicks. A blocked session matters more than a finished one, so a
+    /// permission or a question goes ahead of the reply cards behind the one on screen.
+    pub fn push(
+        &mut self,
+        request: Request,
+        expires: Instant,
+        reply: Sender<Decision>,
+    ) -> RequestId {
         let id = RequestId(self.next_id);
         self.next_id = (self.next_id + 1) % (1 << 31);
         let blocking = !matches!(request.ask, Ask::Reply { .. });
@@ -94,7 +110,13 @@ impl Requests {
             .skip(1)
             .position(|pending| blocking && matches!(pending.request.ask, Ask::Reply { .. }))
             .map_or(self.queue.len(), |behind_front| behind_front + 1);
-        self.queue.insert(at, Pending { id, request, reply });
+        let pending = Pending {
+            id,
+            request,
+            expires,
+            reply,
+        };
+        self.queue.insert(at, pending);
         id
     }
 
@@ -327,7 +349,8 @@ mod tests {
     #[test]
     fn blocked_sessions_go_ahead_of_waiting_replies() {
         let mut requests = Requests::default();
-        let mut queue = |request: Request| requests.push(request, mpsc::channel().0);
+        let mut queue =
+            |request: Request| requests.push(request, Instant::now(), mpsc::channel().0);
         let shown = queue(reply("s1"));
         let waiting = queue(reply("s2"));
         let permission = queue(request("s3", "Bash", "cargo test"));
@@ -369,7 +392,7 @@ mod tests {
 
     fn push(requests: &mut Requests, tool: &str) -> (RequestId, mpsc::Receiver<Decision>) {
         let (sender, receiver) = mpsc::channel();
-        let id = requests.push(request("s1", tool, "cmd"), sender);
+        let id = requests.push(request("s1", tool, "cmd"), Instant::now(), sender);
         (id, receiver)
     }
 
@@ -410,7 +433,7 @@ mod tests {
         let mut requests = Requests::default();
         let mut queue = |session: &str, tool: &str, detail: &str| {
             let (sender, receiver) = mpsc::channel();
-            requests.push(request(session, tool, detail), sender);
+            requests.push(request(session, tool, detail), Instant::now(), sender);
             receiver
         };
         let build = queue("s1", "Bash", "cargo build");
@@ -445,7 +468,7 @@ mod tests {
             ask: Ask::Questions(vec![question("Framework?", &["React"], false)]),
         };
         let (permission, _decision) = push(&mut requests, "Bash");
-        requests.push(ask, asked);
+        requests.push(ask, Instant::now(), asked);
 
         assert_eq!(requests.settle_questions(), ["site"]);
         assert_eq!(answer.try_recv(), Ok(Decision::AskInApp));

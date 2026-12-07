@@ -49,7 +49,7 @@ use config::Config;
 use gpu::GpuLoad;
 use pipe::Listener;
 use protocol::{Agent, Decision, Event, Question};
-use requests::{Answering, Ask, RequestId, Requests};
+use requests::{Answering, Ask, Pending, RequestId, Requests};
 use server::Update;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
 use status::Health;
@@ -1409,6 +1409,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
 
     let awake_check = Timer::default();
     let expiring = Arc::clone(&awake);
+    let waiting = Arc::clone(&requests);
     let weak = notch.as_weak();
     awake_check.start(TimerMode::Repeated, AWAKE_CHECK, move || {
         let mut awake = lock_awake(&expiring);
@@ -1419,6 +1420,9 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
         awake.expire(now);
         if let Some(notch) = weak.upgrade() {
             show_activity(&notch, &awake);
+            if let Some(front) = waiting.lock().expect("requests lock poisoned").front() {
+                show_time_left(&notch, front);
+            }
         }
     });
 
@@ -1710,6 +1714,7 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
     notch.set_request_id(next_id);
     notch.set_request_project(front.request.project.as_str().into());
     notch.set_request_more(i32::try_from(requests.behind_front()).unwrap_or(i32::MAX));
+    show_time_left(notch, front);
     let progress = match &front.request.ask {
         Ask::Permission {
             tool,
@@ -1743,6 +1748,13 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
     if new_request && Config::load().request_sound() {
         window::play_request_sound();
     }
+}
+
+/// Shows how long the hook behind the card on screen still waits, in whole seconds
+/// rounded up, so it reads 0 only once the time is over.
+fn show_time_left(notch: &Notch, front: &Pending) {
+    let seconds = front.time_left(Instant::now()).as_millis().div_ceil(1000);
+    notch.set_request_left(i32::try_from(seconds).unwrap_or(i32::MAX));
 }
 
 /// Puts the question `progress` has reached on the question card.

@@ -879,6 +879,26 @@ component LinkButton inherits Rectangle {
     }
 }
 
+// How long is left to answer a card, amber near the end. As wide as it gets, so the line
+// does not jitter as it counts down.
+component TimeLeft inherits Rectangle {
+    in property <int> seconds;
+    min-width: sample.preferred-width;
+    min-height: shown.preferred-height;
+    horizontal-stretch: 0;
+    sample := Label {
+        visible: false;
+        text: root.seconds >= 600 ? "44:44 left" : "4:44 left";
+    }
+    shown := Label {
+        width: parent.width;
+        height: parent.height;
+        text: "\{floor(root.seconds / 60)}:\{mod(root.seconds, 60) < 10 ? "0" : ""}\{mod(root.seconds, 60)} left";
+        color: root.seconds <= 15 ? Theme.warn : Theme.muted;
+        horizontal-alignment: right;
+    }
+}
+
 // Content that may be taller than its room: it scrolls with the wheel, and a thumb at the
 // right edge shows how far. Drags pass through, so the notch can still be picked up by it.
 component Scroller inherits Rectangle {
@@ -1110,6 +1130,9 @@ export component Notch inherits Window {
     // build:*)"; empty when Claude Code suggested no allow rule.
     in property <string> request-always;
     in property <int> request-more;
+    // Seconds until the hook behind the card stops waiting: Claude Code then asks in its
+    // own dialog, and a Gemini call is denied.
+    in property <int> request-left;
     // Whether Ctrl+Alt+Y and Ctrl+Alt+N answer the request; Rust claims the keys.
     in property <bool> shortcuts;
     // Whether tool requests are allowed without a card; the resting notch and the panel
@@ -2286,6 +2309,9 @@ export component Notch inherits Window {
                     text: "\{root.request-more} more";
                     color: Theme.text;
                 }
+                TimeLeft {
+                    seconds: root.request-left;
+                }
             }
 
             if root.long-tool: Rectangle {
@@ -2525,10 +2551,14 @@ export component Notch inherits Window {
                 }
                 Label {
                     text: root.request-project;
+                    overflow: elide;
                 }
                 if root.request-more > 0: Label {
                     text: "\{root.request-more} more";
                     color: Theme.text;
+                }
+                TimeLeft {
+                    seconds: root.request-left;
                 }
             }
 

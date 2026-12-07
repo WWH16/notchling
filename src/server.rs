@@ -5,7 +5,7 @@ use std::io::BufReader;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::pipe::{self, Listener};
@@ -154,7 +154,9 @@ fn queue(requests: &Mutex<Requests>, origin: Origin, ask: Ask) -> (RequestId, Re
         project: origin.project,
         ask,
     };
-    (lock(requests).push(request, reply), decision)
+    // The hook reads the same setting once its event is sent, so it waits as long.
+    let expires = Instant::now() + Config::load().hook_timeout();
+    (lock(requests).push(request, expires, reply), decision)
 }
 
 /// Writes the answer to request `id` back to its hook, or drops the request once the

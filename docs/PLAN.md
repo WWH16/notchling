@@ -690,6 +690,10 @@ Suggested UI polish:
   on a card wait out the first half second like its buttons, so a click meant for the
   window behind cannot settle a card unread. Commit `fix: say that going back to
   gemini denies the call`.
+- [x] **13.22** Request and question cards count down the time left to answer, in
+  amber for its last 15 seconds. A card used to vanish without warning when its hook
+  gave up, and Gemini's calls were denied with it. Commit `feat: show the time left to
+  answer a card`.
 
 ## Deviations from SPEC.md
 

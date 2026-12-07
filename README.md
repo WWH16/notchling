@@ -191,7 +191,8 @@ How a permission request works:
   instead, and "Dismiss" closes the card.
 - With automatic approval off, notchling never approves a request by itself. If the
   notch is not running, if you do not answer within the permission wait (120 s by
-  default), or if anything goes wrong, Claude Code shows its normal dialog.
+  default), or if anything goes wrong, Claude Code shows its normal dialog. The card
+  counts down the time left.
 - Requests from several sessions queue up on the notch.
 - If you answer in Claude Code instead, the card goes away by itself once the tool has
   run, failed or been denied, or when that session's turn ends.

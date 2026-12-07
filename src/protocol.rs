@@ -21,6 +21,7 @@ pub struct Origin {
     /// Project folder name, for display.
     pub project: String,
     /// Process ids from the hook's parent upward, used to find the window to focus.
+    /// Empty on events that never focus it.
     pub ancestors: Vec<u32>,
     /// Claude Code's transcript of the session, read to see a turn the user interrupted.
     /// `None` for Gemini, and on messages from older notchling hooks.

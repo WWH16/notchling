@@ -730,6 +730,10 @@ Suggested UI polish:
 - [x] **14.2** The working glow is drawn in 40 strips instead of 64, so a frame of it
   takes a fifth to a third less time. At 16 strips the glow showed bands. Commit
   `perf: draw the working glow in fewer strips`.
+- [x] **14.3** A hook lists the PC's processes only for the events that can bring the
+  session's window to the front: a finished turn and a call for input. It did so for
+  every event, after each tool call too, at about 10 ms each. Commit `perf: list
+  processes only to focus a window`.
 
 ## Deviations from SPEC.md
 

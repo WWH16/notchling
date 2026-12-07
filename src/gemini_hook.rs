@@ -46,18 +46,21 @@ pub fn run() {
 
 fn handle_stdin() -> Option<String> {
     let input: HookInput = hook::read_stdin()?;
-    let event = to_event(&input, process::ancestors())?;
+    let event = to_event(&input, process::ancestors)?;
     decision_output(input.hook_event_name, hook::ask_notch(&event))
 }
 
 /// Turns a Gemini hook payload into a notch event, or `None` for events the notch
 /// ignores.
-fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
+///
+/// `ancestors` reads the whole process table, so only the events whose alert or card can
+/// focus the session's window call it.
+fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<Event> {
     let origin = Origin {
         agent: Agent::Gemini,
         session_id: input.session_id.clone(),
         project: hook::project_name(&input.cwd),
-        ancestors,
+        ancestors: Vec::new(),
         transcript: None,
     };
     match input.hook_event_name {
@@ -78,7 +81,10 @@ fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
             detail: hook::tool_detail(&input.tool_input),
         }),
         HookEvent::AfterAgent => Some(Event::TaskDone {
-            origin,
+            origin: Origin {
+                ancestors: ancestors(),
+                ..origin
+            },
             message: input.prompt_response.trim().to_owned(),
         }),
         HookEvent::Other => None,
@@ -136,7 +142,7 @@ mod tests {
                 "tool_name":"run_shell_command",
                 "tool_input":{"command":"npm test","description":" Run the tests "}}"#,
         );
-        let event = to_event(&input, vec![7]).expect("BeforeTool is handled");
+        let event = to_event(&input, || vec![7]).expect("BeforeTool is handled");
         assert!(event.awaits_decision());
         assert_eq!(
             event,
@@ -145,7 +151,7 @@ mod tests {
                     agent: Agent::Gemini,
                     session_id: "s1".to_owned(),
                     project: "site".to_owned(),
-                    ancestors: vec![7],
+                    ancestors: Vec::new(),
                     transcript: None,
                 },
                 tool: "run_shell_command".to_owned(),
@@ -160,7 +166,7 @@ mod tests {
     fn after_tool_settles_and_after_agent_waits_for_a_reply() {
         let settled = to_event(
             &input(r#"{"hook_event_name":"AfterTool","tool_name":"read_file"}"#),
-            Vec::new(),
+            || vec![7],
         )
         .expect("AfterTool is handled");
         assert!(matches!(settled, Event::ToolSettled { .. }));
@@ -168,17 +174,20 @@ mod tests {
 
         let done = to_event(
             &input(r#"{"hook_event_name":"AfterAgent","prompt_response":" Done. "}"#),
-            Vec::new(),
+            || vec![7],
         )
         .expect("AfterAgent is handled");
-        assert!(matches!(&done, Event::TaskDone { message, .. } if message == "Done."));
+        assert!(matches!(
+            &done,
+            Event::TaskDone { origin, message } if message == "Done." && origin.ancestors == [7]
+        ));
         assert!(done.awaits_decision());
     }
 
     #[test]
     fn other_events_are_ignored() {
         for json in [r#"{"hook_event_name":"SessionStart"}"#, "{}"] {
-            assert!(to_event(&input(json), Vec::new()).is_none(), "{json}");
+            assert!(to_event(&input(json), Vec::new).is_none(), "{json}");
         }
     }
 

@@ -149,7 +149,7 @@ pub fn run() {
 
 fn handle_stdin() -> Option<String> {
     let input: HookInput = read_stdin()?;
-    let event = to_event(&input, process::ancestors())?;
+    let event = to_event(&input, process::ancestors)?;
     let decision = ask_notch(&event)?;
     decision_output(&input, decision)
 }
@@ -190,12 +190,15 @@ pub(crate) fn ask_notch(event: &Event) -> Option<Decision> {
 }
 
 /// Turns a hook payload into a notch event, or `None` for events the notch ignores.
-fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
+///
+/// `ancestors` reads the whole process table, so only the events whose alert or card can
+/// focus the session's window call it.
+fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<Event> {
     let origin = Origin {
         agent: Agent::Claude,
         session_id: input.session_id.clone(),
         project: project_name(&input.cwd),
-        ancestors,
+        ancestors: Vec::new(),
         transcript: input.transcript_path.clone(),
     };
     match input.hook_event_name.as_str() {
@@ -226,13 +229,19 @@ fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
             | "agent_needs_input"
             | "elicitation_dialog"
             | "elicitation_url_dialog" => Some(Event::NeedsInput {
-                origin,
+                origin: Origin {
+                    ancestors: ancestors(),
+                    ..origin
+                },
                 message: input.message.clone(),
             }),
             _ => None,
         },
         "Stop" => Some(Event::TaskDone {
-            origin,
+            origin: Origin {
+                ancestors: ancestors(),
+                ..origin
+            },
             message: input.last_assistant_message.trim().to_owned(),
         }),
         "UserPromptSubmit" => Some(Event::PromptSubmitted { origin }),
@@ -453,7 +462,7 @@ mod tests {
     }
 
     fn event_for(json: &str) -> Option<Event> {
-        to_event(&fixture(json), vec![42])
+        to_event(&fixture(json), || vec![42])
     }
 
     #[test]
@@ -532,7 +541,7 @@ mod tests {
         assert_eq!(description, "Build release binary");
         assert_eq!(detail, "cargo build --release");
         assert_eq!(origin.project, "example");
-        assert_eq!(origin.ancestors, vec![42]);
+        assert!(origin.ancestors.is_empty(), "nothing to focus");
     }
 
     #[test]
@@ -590,16 +599,21 @@ mod tests {
     fn idle_notifications_become_needs_input() {
         let json = r#"{"hook_event_name":"Notification","session_id":"s","cwd":"C:\\w\\p",
             "message":"Claude is waiting for your input","notification_type":"idle_prompt"}"#;
-        assert!(matches!(event_for(json), Some(Event::NeedsInput { .. })));
+        let event = event_for(json);
+        let Some(Event::NeedsInput { origin, .. }) = event else {
+            panic!("expected a call for input, got {event:?}");
+        };
+        assert_eq!(origin.ancestors, vec![42], "an alert to click");
     }
 
     #[test]
     fn stop_and_prompt_map_to_their_events() {
         let stop = event_for(include_str!("../tests/fixtures/hooks/stop.json"));
-        let Some(Event::TaskDone { message, .. }) = stop else {
+        let Some(Event::TaskDone { origin, message }) = stop else {
             panic!("expected a finished turn, got {stop:?}");
         };
         assert_eq!(message, "Done. All tests pass.");
+        assert_eq!(origin.ancestors, vec![42], "a card to open its window from");
         let prompt = event_for(include_str!(
             "../tests/fixtures/hooks/user_prompt_submit.json"
         ));

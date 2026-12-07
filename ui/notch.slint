@@ -701,7 +701,7 @@ component OptionButton inherits Rectangle {
     // Fades in as `progress` runs from 0 to 1, like the card's buttons.
     in property <float> progress: 1;
     callback clicked();
-    min-height: row.preferred-height;
+    height: words.preferred-height + 16px;
     border-radius: 10px;
     border-width: 1px;
     border-color: self.option.picked ? Theme.claude.with-alpha(0.75) : Theme.code-edge;
@@ -718,66 +718,57 @@ component OptionButton inherits Rectangle {
         root.clicked();
     }
 
-    row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        spacing: 10px;
-        if root.multi: Rectangle {
-            width: 14px * Theme.text-scale;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: parent.width;
-                height: self.width;
-                border-radius: 4px;
-                border-width: root.option.picked ? 0 : 1px;
-                border-color: Theme.muted;
-                background: root.option.picked ? Theme.claude : transparent;
-                if root.option.picked: Path {
-                    width: parent.width;
-                    height: parent.height;
-                    viewbox-width: 16;
-                    viewbox-height: 16;
-                    stroke: #ffffff;
-                    stroke-width: 2px;
-                    commands: "M4 8.5 L7 11.5 L12.5 5";
-                }
-            }
+    // Where the words start: after the tick box or the number.
+    private property <length> lead: (self.multi ? 14px : 20px) * Theme.text-scale;
+    if self.multi: Rectangle {
+        x: 12px;
+        width: root.lead;
+        height: self.width;
+        border-radius: 4px;
+        border-width: root.option.picked ? 0 : 1px;
+        border-color: Theme.muted;
+        background: root.option.picked ? Theme.claude : transparent;
+        if root.option.picked: Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            stroke: #ffffff;
+            stroke-width: 2px;
+            commands: "M4 8.5 L7 11.5 L12.5 5";
         }
-        // The option's number in a small disc, Claude's colour on a tint of it.
-        if !root.multi: Rectangle {
-            width: 20px * Theme.text-scale;
-            horizontal-stretch: 0;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: parent.width;
-                height: self.width;
-                border-radius: self.width / 2;
-                background: Theme.claude.with-alpha(0.16);
-                Text {
-                    text: root.number;
-                    color: Theme.claude;
-                    font-family: Theme.font;
-                    font-size: Theme.size-label;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
+    }
+    // The option's number in a small disc, Claude's colour on a tint of it.
+    if !self.multi: Rectangle {
+        x: 12px;
+        width: root.lead;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.claude.with-alpha(0.16);
+        Text {
+            text: root.number;
+            color: Theme.claude;
+            font-family: Theme.font;
+            font-size: Theme.size-label;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            horizontal-stretch: 1;
-            Value {
-                text: root.option.label;
-                overflow: elide;
-            }
-            if root.option.description != "": Label {
-                text: root.option.description;
-                overflow: elide;
-            }
+    }
+    // Placed by hand, not in a row, so the words know their width and the option grows
+    // with the lines they wrap to.
+    words := VerticalLayout {
+        x: 22px + root.lead;
+        width: parent.width - self.x - 12px;
+        height: self.preferred-height;
+        spacing: 2px;
+        Value {
+            text: root.option.label;
+            wrap: word-wrap;
+        }
+        if root.option.description != "": Label {
+            text: root.option.description;
+            wrap: word-wrap;
         }
     }
 
@@ -884,8 +875,9 @@ component LinkButton inherits Rectangle {
 // right edge shows how far. Drags pass through, so the notch can still be picked up by it.
 component Scroller inherits Rectangle {
     in property <length> content-length;
+    // Where the thumb stands; a list that fills its width keeps it in the margin.
+    in property <length> thumb-x: self.width - 6px;
     in-out property <length> offset <=> flick.content-y;
-    clip: true;
 
     flick := Flickable {
         interactive: false;
@@ -895,7 +887,7 @@ component Scroller inherits Rectangle {
 
     if root.content-length > root.height + 1px: Rectangle {
         private property <length> room: root.height - 44px;
-        x: parent.width - 6px;
+        x: root.thumb-x;
         y: 22px + self.room * -root.offset / root.content-length;
         width: 3px;
         height: self.room * root.height / root.content-length;
@@ -2532,15 +2524,27 @@ export component Notch inherits Window {
                 wrap: word-wrap;
             }
 
-            for option[index] in root.question-options: OptionButton {
-                option: option;
-                number: index + 1;
-                multi: root.question-multi;
-                armed: root.request-armed;
-                progress: root.arming;
-                clicked => {
-                    if root.request-armed {
-                        root.option-picked(root.request-id, index);
+            // Scrolls when the options are too tall for the window.
+            Scroller {
+                preferred-height: options.preferred-height;
+                min-height: min(options.preferred-height, 120px);
+                content-length: options.preferred-height;
+                thumb-x: self.width + 7px;
+                options := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    spacing: 10px;
+                    for option[index] in root.question-options: OptionButton {
+                        option: option;
+                        number: index + 1;
+                        multi: root.question-multi;
+                        armed: root.request-armed;
+                        progress: root.arming;
+                        clicked => {
+                            if root.request-armed {
+                                root.option-picked(root.request-id, index);
+                            }
+                        }
                     }
                 }
             }

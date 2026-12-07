@@ -674,6 +674,10 @@ Suggested UI polish:
 - [x] **13.17** The name of the tool a request is for is always shown in full: a long
   one, as a tool server's often is, gets a line of its own. It was cut off beside the
   project, which now gives way instead. Commit `fix: show the whole name of the tool`.
+- [x] **13.18** A question's options wrap instead of being cut off, and scroll when
+  they are taller than the window. A long option could not be read before it was
+  picked, and the last of many could not be reached. Commit `fix: show every option of
+  a question in full`.
 
 ## Deviations from SPEC.md
 

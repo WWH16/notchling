@@ -249,6 +249,10 @@ fn main() -> anyhow::Result<()> {
             install_shortcuts(&notch, &native);
             let typing = Rc::clone(&native);
             notch.on_reply_focus_requested(move || typing.activate());
+            let typed = Rc::clone(&native);
+            notch.on_keyboard_done(move || typed.deactivate());
+            let menu_window = Rc::clone(&native);
+            let menu_placement = Rc::clone(&placement);
             let weak = notch.as_weak();
             let resized = Rc::clone(&placement);
             let settled = Rc::clone(&clip);
@@ -289,7 +293,7 @@ fn main() -> anyhow::Result<()> {
             });
 
             let weak = notch.as_weak();
-            notch.on_menu_requested(move || {
+            notch.on_menu_requested(move |by_key| {
                 let Some(notch) = weak.upgrade() else {
                     return;
                 };
@@ -298,7 +302,14 @@ fn main() -> anyhow::Result<()> {
                     let usages = lock_usages(&menu_usages);
                     (usages.shown, usages.tracked.clone())
                 };
-                match window::show_menu(shown, &tracked) {
+                let pointer = window::cursor().filter(|_| !by_key);
+                let at =
+                    pointer.unwrap_or_else(|| notch_center(&notch, menu_placement.borrow().edge));
+                let picked = window::show_menu(at, shown, &tracked);
+                if by_key && matches!(picked, None | Some(MenuChoice::Show(_))) {
+                    menu_window.activate();
+                }
+                match picked {
                     Some(MenuChoice::Quit) => {
                         // Only fails when the loop already stopped, which is what we want anyway.
                         let _ = slint::quit_event_loop();
@@ -480,20 +491,29 @@ fn repaint_all(notch: &Weak<Notch>) {
     }
 }
 
-/// Installs Ctrl+Alt+P for the pinned panel and Ctrl+Alt+Y/N for permission requests.
+/// Installs Ctrl+Alt+P, which moves the keyboard to the notch and back, and Ctrl+Alt+Y/N
+/// for permission requests.
 /// Request keys are claimed only while a permission card is visible and answer that card.
 fn install_shortcuts(notch: &Notch, native: &Rc<NotchWindow>) {
     native.set_panel_shortcut(Config::load().panel_shortcut());
     let weak = notch.as_weak();
+    let keyboard = Rc::clone(native);
     native.on_shortcut(move |shortcut| {
         let weak = weak.clone();
+        let keyboard = Rc::clone(&keyboard);
         // Answered once the window procedure has returned, not inside it.
         Timer::single_shot(Duration::ZERO, move || {
             if let Some(notch) = weak.upgrade() {
                 match shortcut {
                     Shortcut::Allow => notch.invoke_answer(Choice::Allow),
                     Shortcut::Deny => notch.invoke_answer(Choice::Deny),
-                    Shortcut::OpenPanel => notch.invoke_pin_panel(),
+                    Shortcut::OpenPanel if keyboard.has_keyboard() => {
+                        notch.invoke_leave_keyboard();
+                    }
+                    Shortcut::OpenPanel => {
+                        keyboard.activate();
+                        notch.invoke_take_keyboard();
+                    }
                 }
             }
         });
@@ -521,6 +541,18 @@ fn install_shortcuts(notch: &Notch, native: &Rc<NotchWindow>) {
 /// The notch window's fixed size in logical pixels.
 fn window_size(notch: &Notch) -> slint::LogicalSize {
     slint::LogicalSize::new(notch.get_fixed_width(), notch.get_fixed_height())
+}
+
+/// The middle of the notch as drawn, on the screen.
+fn notch_center(notch: &Notch, edge: Edge) -> POINT {
+    let drawn = slint::LogicalSize::new(notch.get_drawn_width(), notch.get_drawn_height());
+    let window = notch.window();
+    let shape = window::shape_rect(window_size(notch), drawn, window.scale_factor(), edge);
+    let (center, position) = (window::center(shape), window.position());
+    POINT {
+        x: position.x + center.x,
+        y: position.y + center.y,
+    }
 }
 
 /// Tells the notch which edge it sticks to.

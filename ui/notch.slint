@@ -690,6 +690,79 @@ component PillOutline inherits Rectangle {
     border-bottom-right-radius: self.radius-bottom-right;
 }
 
+// Lets the keyboard reach what it fills: Tab moves to it, Space and Enter act on it, and
+// a ring `gap` outside shows where the keyboard is. The pointer passes through.
+component KeyTarget inherits FocusScope {
+    in property <length> radius;
+    in property <length> gap: 2px;
+    callback acted();
+    private property <length> reach: self.gap + 2px;
+    focus-on-click: false;
+    key-pressed(event) => {
+        if event.text != Key.Space && event.text != Key.Return {
+            return reject;
+        }
+        // A key held down acts once, so it cannot run on into the next card.
+        if !event.repeat {
+            root.acted();
+        }
+        return accept;
+    }
+
+    if self.has-focus: Rectangle {
+        x: -root.reach;
+        y: -root.reach;
+        width: root.width + 2 * root.reach;
+        height: root.height + 2 * root.reach;
+        border-radius: root.radius + root.reach;
+        border-width: 2px;
+        border-color: Theme.text;
+    }
+}
+
+// The pill, as what the keyboard is on while it is on the notch itself. Keys that what
+// is inside has no use for come here too.
+component KeyPill inherits Rectangle {
+    // The keyboard is on the pill, and the notch is the window that has it.
+    out property <bool> keyed;
+    // Any key pressed while the keyboard is on the notch, before it does anything.
+    callback touched();
+    callback key(KeyEvent) -> EventResult;
+    public function take-keys() {
+        scope.focus();
+        self.keyed = true;
+    }
+    // Moves the keyboard here from inside, should the notch have it.
+    public function hold-keys() {
+        scope.focus();
+    }
+    // Takes the keyboard off whatever on the notch has it; the next Tab starts over.
+    public function drop-keys() {
+        scope.focus();
+        scope.clear-focus();
+    }
+    forward-focus: scope;
+
+    scope := FocusScope {
+        focus-on-click: false;
+        focus-gained(reason) => {
+            // A window that is not active has a focus too, which shows only once it is.
+            root.keyed = reason == FocusReason.window-activation || reason == FocusReason.tab-navigation;
+        }
+        focus-lost => {
+            root.keyed = false;
+        }
+        capture-key-pressed => {
+            root.touched();
+            return reject;
+        }
+        key-pressed(event) => {
+            return root.key(event);
+        }
+        @children
+    }
+}
+
 // One option of a question: its label over its description, the whole row a button.
 // A multiple-choice option shows a tick box. Until armed it ignores clicks.
 component OptionButton inherits Rectangle {
@@ -772,6 +845,14 @@ component OptionButton inherits Rectangle {
         }
     }
 
+    KeyTarget {
+        radius: root.border-radius - 4px;
+        // Inside, since the list it scrolls in would cut a ring off.
+        gap: -2px;
+        acted => {
+            root.clicked();
+        }
+    }
     touch := TouchArea {
         enabled: root.armed;
         clicked => {
@@ -835,6 +916,14 @@ component PillButton inherits Rectangle {
         }
     }
 
+    KeyTarget {
+        radius: root.border-radius;
+        acted => {
+            if root.armed {
+                root.clicked();
+            }
+        }
+    }
     touch := TouchArea {
         enabled: root.armed;
         clicked => {
@@ -871,6 +960,17 @@ component LinkButton inherits Rectangle {
         vertical-alignment: center;
     }
 
+    KeyTarget {
+        x: -4px;
+        width: parent.width + 8px;
+        radius: 6px;
+        gap: -2px;
+        acted => {
+            if root.armed {
+                root.clicked();
+            }
+        }
+    }
     touch := TouchArea {
         enabled: root.armed;
         clicked => {
@@ -959,6 +1059,14 @@ component IconButton inherits Rectangle {
         commands: root.icon;
     }
 
+    KeyTarget {
+        radius: root.border-radius;
+        // The two buttons stand 2 px apart.
+        gap: -2px;
+        acted => {
+            root.clicked();
+        }
+    }
     touch := TouchArea {
         clicked => {
             root.clicked();
@@ -1034,6 +1142,13 @@ component ProviderRingChip inherits Rectangle {
         }
     }
 
+    KeyTarget {
+        radius: root.border-radius;
+        gap: -1px;
+        acted => {
+            root.clicked();
+        }
+    }
     touch := TouchArea {
         clicked => {
             root.clicked();
@@ -1211,6 +1326,11 @@ export component Notch inherits Window {
             pulse-timer.stop();
             self.card-settled = false;
             self.swapping = false;
+            // Answered, or gone: a keyboard that came for the card goes back.
+            pill.hold-keys();
+            if !self.pinned {
+                self.keyboard-done();
+            }
         }
         self.reply-waited = 0;
         self.request-shown-changed();
@@ -1233,6 +1353,11 @@ export component Notch inherits Window {
             self.arm();
         }
         self.reply-text = "";
+        // A key meant for the last card, or for the box on it, must not answer this one.
+        pill.drop-keys();
+        // It starts at its top, however far the last one was scrolled.
+        code.content-y = 0;
+        options-scroll.offset = 0;
         // A card that arrives under the pointer is already being looked at.
         self.reply-touched = self.hovered;
         self.reply-waited = 0;
@@ -1287,6 +1412,87 @@ export component Notch inherits Window {
         if self.has-request && self.request-armed && self.request-kind == RequestKind.permission {
             self.decide(self.request-id, choice);
         }
+    }
+
+    // One option of the question picked, by a click or by its number.
+    function pick(index: int) {
+        if self.request-armed {
+            self.option-picked(self.request-id, index);
+        }
+    }
+
+    // The keyboard is done with the notch, which then gives it back to the window it came
+    // from.
+    callback keyboard-done();
+
+    /// Puts the keyboard on the notch, once its window is the active one: on the card or
+    /// alert that shows, or on the panel, which opens for it.
+    public function take-keyboard() {
+        if !self.has-request && !self.alert-active {
+            self.pin-panel();
+        }
+        pill.take-keys();
+    }
+
+    /// Takes the keyboard off the notch again, and closes the panel.
+    public function leave-keyboard() {
+        if self.pinned && !self.has-request {
+            self.toggle-panel();
+        }
+        pill.hold-keys();
+        self.keyboard-done();
+    }
+
+    // What a key does that the button or box it was pressed on has no use for.
+    function key(event: KeyEvent) -> EventResult {
+        if event.text == Key.Escape {
+            self.leave-keyboard();
+            return accept;
+        }
+        if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+            self.menu-requested(true);
+            return accept;
+        }
+        if event.text == Key.Space || event.text == Key.Return {
+            if !event.repeat && !self.has-request {
+                if self.alert-active {
+                    self.alert-clicked();
+                } else {
+                    self.toggle-panel();
+                }
+            }
+            return accept;
+        }
+        if event.text == Key.UpArrow || event.text == Key.DownArrow
+                || event.text == Key.PageUp || event.text == Key.PageDown {
+            self.scroll((event.text == Key.UpArrow ? 1 : event.text == Key.DownArrow ? -1
+                : event.text == Key.PageUp ? 4 : -4) * self.scroll-step);
+            return accept;
+        }
+        if self.has-request && self.request-kind == RequestKind.question && !event.repeat
+                && event.text.character-count == 1 && event.text.is-float()
+                && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                && event.text.to-float() >= 1 && event.text.to-float() <= self.question-options.length {
+            self.pick(event.text.to-float() - 1);
+            return accept;
+        }
+        return reject;
+    }
+    // How far one press of an arrow key scrolls.
+    private property <length> scroll-step: 40px * Theme.text-scale;
+    // Scrolls what the notch shows: the panel, the command on a card, or its options. The
+    // message on a reply card scrolls by itself, once Tab reaches it.
+    function scroll(by: length) {
+        if !self.has-request {
+            panel-scroll.offset = self.scrolled(panel-scroll.offset + by, panel-scroll.height, panel-scroll.content-length);
+        } else if self.request-kind == RequestKind.permission {
+            code.content-y = self.scrolled(code.content-y + by, code.height, code.content-height);
+        } else if self.request-kind == RequestKind.question {
+            options-scroll.offset = self.scrolled(options-scroll.offset + by, options-scroll.height, options-scroll.content-length);
+        }
+    }
+    pure function scrolled(to: length, room: length, content: length) -> length {
+        return clamp(to, min(room - content, 0px), 0px);
     }
 
     /// Opens the detail panel and keeps it pinned until the user closes it.
@@ -1360,9 +1566,10 @@ export component Notch inherits Window {
         self.shape-changed();
     }
 
-    // Right-click on the notch; Rust shows a native menu because a Slint popup would be
-    // clipped by the window region.
-    callback menu-requested();
+    // Right-click on the notch, or the menu key; Rust shows a native menu because a Slint
+    // popup would be clipped by the window region. From the keyboard it opens at the
+    // notch, not at the pointer.
+    callback menu-requested(by-key: bool);
     // The panel's Settings button.
     callback settings-requested();
 
@@ -1509,7 +1716,7 @@ export component Notch inherits Window {
         if self.pinned {
             self.expanded = false;
             self.pinned = false;
-            self.dismissed = true;
+            self.dismissed = self.hovered;
         } else {
             self.expanded = true;
             self.pinned = true;
@@ -1721,7 +1928,17 @@ export component Notch inherits Window {
         surface: root.pill-surface;
     }
 
-    pill := Rectangle {
+    forward-focus: pill;
+
+    pill := KeyPill {
+        key(event) => {
+            return root.key(event);
+        }
+        touched => {
+            if root.has-request && root.request-kind == RequestKind.reply {
+                root.reply-touched = true;
+            }
+        }
         // Against the window side that faces the screen edge, centered the other way, so
         // the notch always grows away from the edge.
         x: root.edge == NotchEdge.left ? root.drift
@@ -1806,7 +2023,7 @@ export component Notch inherits Window {
             }
             pointer-event(event) => {
                 if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
-                    root.menu-requested();
+                    root.menu-requested(false);
                 }
                 if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                     root.drag-started();
@@ -2457,6 +2674,15 @@ export component Notch inherits Window {
                     wrap: word-wrap;
                     overflow: elide;
                 }
+                KeyTarget {
+                    x: -4px;
+                    width: parent.width + 8px;
+                    radius: 6px;
+                    gap: -2px;
+                    acted => {
+                        root.answer(Choice.allow-always);
+                    }
+                }
                 // Only the words take the click, not the whole row.
                 always-touch := TouchArea {
                     x: 0;
@@ -2573,7 +2799,7 @@ export component Notch inherits Window {
             }
 
             // Scrolls when the options are too tall for the window.
-            Scroller {
+            options-scroll := Scroller {
                 preferred-height: options.preferred-height;
                 min-height: min(options.preferred-height, 120px);
                 content-length: options.preferred-height;
@@ -2589,9 +2815,7 @@ export component Notch inherits Window {
                         armed: root.request-armed;
                         progress: root.arming;
                         clicked => {
-                            if root.request-armed {
-                                root.option-picked(root.request-id, index);
-                            }
+                            root.pick(index);
                         }
                     }
                 }
@@ -2688,11 +2912,23 @@ export component Notch inherits Window {
                 height: min(message.preferred-height + 16px, 132px * Theme.text-scale);
                 background: Theme.code-surface;
                 border-radius: 12px;
-                border-width: 1px;
-                border-color: Theme.code-edge;
+                border-width: message-keys.has-focus ? 2px : 1px;
+                border-color: message-keys.has-focus ? Theme.text : Theme.code-edge;
                 clip: true;
 
-                Flickable {
+                message-keys := FocusScope {
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text != Key.UpArrow && event.text != Key.DownArrow {
+                            return reject;
+                        }
+                        message-flick.content-y = root.scrolled(
+                            message-flick.content-y + (event.text == Key.UpArrow ? 1 : -1) * root.scroll-step,
+                            message-flick.height, message-flick.content-height);
+                        return accept;
+                    }
+                }
+                message-flick := Flickable {
                     x: 12px;
                     y: 8px;
                     width: parent.width - 24px;
@@ -2822,6 +3058,18 @@ export component Notch inherits Window {
             animate width { duration: Theme.reduce-motion ? 0ms : 1s; easing: linear; }
         }
 
+        if pill.keyed: PillOutline {
+            pill-width: pill.width;
+            pill-height: pill.height;
+            radius-top-left: pill.border-top-left-radius;
+            radius-top-right: pill.border-top-right-radius;
+            radius-bottom-left: pill.border-bottom-left-radius;
+            radius-bottom-right: pill.border-bottom-right-radius;
+            stroke: 2px;
+            fill: Theme.text;
+            open-edge: !root.loose;
+            edge: root.edge;
+        }
         if Theme.light-panel && !root.request-pulsing: PillOutline {
             pill-width: pill.width;
             pill-height: pill.height;

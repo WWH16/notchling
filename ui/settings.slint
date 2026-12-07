@@ -917,7 +917,8 @@ export component Settings inherits Window {
                             checked <=> root.request-shortcuts;
                         }
                         ToggleRow {
-                            title: "Open and pin the panel";
+                            title: "Open the panel";
+                            hint: "Ctrl+Alt+P moves the keyboard to the notch, and Escape gives it back.";
                             keys: ["Ctrl", "Alt", "P"];
                             checked <=> root.panel-shortcut;
                         }

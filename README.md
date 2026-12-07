@@ -122,6 +122,11 @@ screen edge as it fades in.
   on the Windows taskbar, where you can pin it for quick access.
 - **Click** a "Needs your input" alert to bring that Claude Code window to the front.
 
+The keyboard works too. With the panel shortcut turned on in the settings, Ctrl+Alt+P
+moves it to the notch and opens the panel; Ctrl+Alt+P or Escape gives it back. There, Tab
+moves between the buttons, Space or Enter presses one, 1 to 9 pick an option of a
+question, the arrow keys scroll, and the menu key opens the right-click menu.
+
 The notch grows with Windows' text size (Settings, Accessibility, Text size), and the
 hover panel and Settings window follow Windows' Light or Dark app mode (Settings,
 Personalization, Colors).
@@ -273,6 +278,7 @@ Right-click the notch and choose **Settings…**, or edit
 | `reply_wait_secs` | `8` | How long a reply card nobody touches stays; `0` keeps it as long as a request waits |
 | `gemini_daily_requests` | `1000` | Your Gemini CLI daily request limit |
 | `request_shortcuts` | `false` | Ctrl+Alt+Y allows and Ctrl+Alt+N denies the request on the notch |
+| `panel_shortcut` | `false` | Ctrl+Alt+P moves the keyboard to the notch, opening the panel, and back |
 | `request_sound` | `false` | Play a notification chime when Claude asks for a permission, question or reply |
 | `auto_accept_tool_requests` | `false` | Allow each Claude and Gemini tool permission once without review; does not add permanent rules |
 | `tuck` | `false` | On the left or right edge, the notch waits as a thin sliver until you point at it |

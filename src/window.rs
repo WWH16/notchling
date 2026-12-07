@@ -31,9 +31,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallWindowProcW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW,
     DestroyMenu, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetCursorPos,
-    GetSystemMetrics, GetWindowLongPtrW, HMENU, IDYES, IsWindowVisible, MB_ICONERROR,
-    MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MF_BYPOSITION, MF_SEPARATOR, MF_STRING,
-    MONITORINFOF_PRIMARY, MessageBoxW, PostMessageW, SM_CXDRAG, SM_CYDRAG,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, HMENU, IDYES, IsWindowVisible,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MF_BYPOSITION,
+    MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MessageBoxW, PostMessageW, SM_CXDRAG, SM_CYDRAG,
     SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD,
@@ -582,6 +582,8 @@ fn monitor_scale(monitor: HMONITOR) -> anyhow::Result<f32> {
 #[derive(Debug)]
 pub struct NotchWindow {
     hwnd: HWND,
+    /// The window that had the keyboard before the notch took it.
+    came_from: Cell<Option<HWND>>,
 }
 
 impl NotchWindow {
@@ -601,7 +603,10 @@ impl NotchWindow {
             bail!("expected a Win32 window handle, got {raw:?}");
         };
         let hwnd = HWND(win32.hwnd.get() as *mut c_void);
-        Ok(Self { hwnd })
+        Ok(Self {
+            hwnd,
+            came_from: Cell::new(None),
+        })
     }
 
     /// Shows the window on the taskbar, keeps clicks from stealing focus, and drops the
@@ -732,14 +737,35 @@ impl NotchWindow {
         }
     }
 
-    /// Makes the notch the foreground window with the keyboard focus, so a text box on it
-    /// takes typing. Clicks never do this, because the window does not activate on its
-    /// own; call it from a click on the notch, which Windows then allows.
+    /// Makes the notch the foreground window with the keyboard focus, so it takes typing.
+    /// Clicks never do this, because the window does not activate on its own; call it from
+    /// a click on the notch or one of its [`Shortcut`]s, which Windows then allows.
     pub fn activate(&self) {
+        if !self.has_keyboard() {
+            // SAFETY: the call takes no arguments.
+            let front = unsafe { GetForegroundWindow() };
+            self.came_from.set(Some(front));
+        }
         // SAFETY: `hwnd` is a live window of this thread, the one SetFocus requires.
         unsafe {
             let _ = SetForegroundWindow(self.hwnd);
             let _ = SetFocus(Some(self.hwnd));
+        }
+    }
+
+    /// Whether the notch is the foreground window, which the keyboard goes to.
+    #[must_use]
+    pub fn has_keyboard(&self) -> bool {
+        // SAFETY: the call takes no arguments.
+        unsafe { GetForegroundWindow() == self.hwnd }
+    }
+
+    /// Gives the keyboard back to the window [`NotchWindow::activate`] took it from, unless
+    /// another window has taken it since.
+    pub fn deactivate(&self) {
+        if let Some(came_from) = self.came_from.take().filter(|_| self.has_keyboard()) {
+            // SAFETY: the call refuses a handle whose window is gone.
+            let _ = unsafe { SetForegroundWindow(came_from) };
         }
     }
 
@@ -816,7 +842,7 @@ unsafe extern "system" fn notch_procedure(
     }
 }
 
-/// Shows the right-click menu at the cursor, offering the `tracked` providers with
+/// Shows the right-click menu at `at` on the screen, offering the `tracked` providers with
 /// `shown` marked as the one on the notch, and waits for a pick.
 ///
 /// The menu belongs to a hidden helper window, not the notch. A menu's owner has to be
@@ -825,7 +851,7 @@ unsafe extern "system" fn notch_procedure(
 ///
 /// Returns `None` when the menu is dismissed or cannot be shown.
 #[must_use]
-pub fn show_menu(shown: Option<Provider>, tracked: &[Provider]) -> Option<MenuChoice> {
+pub fn show_menu(at: POINT, shown: Option<Provider>, tracked: &[Provider]) -> Option<MenuChoice> {
     // SAFETY: the helper window and the menu are created, used and destroyed here on
     // this thread; the helper owns the menu while it tracks.
     let picked = unsafe {
@@ -846,12 +872,10 @@ pub fn show_menu(shown: Option<Provider>, tracked: &[Provider]) -> Option<MenuCh
         .ok()?;
         let picked = CreatePopupMenu().ok().and_then(|menu| {
             let picked = fill_menu(menu, shown, tracked).ok().and_then(|()| {
-                let mut cursor = POINT::default();
-                GetCursorPos(&mut cursor).ok()?;
                 // Without this the menu does not close when clicking elsewhere.
                 let _ = SetForegroundWindow(owner);
                 let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
-                let id = TrackPopupMenu(menu, flags, cursor.x, cursor.y, None, owner, None);
+                let id = TrackPopupMenu(menu, flags, at.x, at.y, None, owner, None);
                 // The TrackPopupMenu docs advise this, so the next menu closes properly.
                 let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
                 usize::try_from(id.0).ok()

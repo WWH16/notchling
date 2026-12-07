@@ -698,6 +698,12 @@ Suggested UI polish:
   long as a request waits. It was always 8 seconds, too short to read a long reply in
   or to notice one from across the room. Commit `feat: set how long a reply card
   stays`.
+- [x] **13.24** The notch works from the keyboard: Ctrl+Alt+P moves the keyboard to it
+  and back, Tab reaches every button with a ring around the one it is on, Space and
+  Enter press it, digits pick an option of a question, arrows scroll, Escape gives the
+  keyboard back and the menu key opens the menu. Only the reply box could be reached
+  before. A key held down, or meant for the last card, never answers the next one.
+  Commit `feat: use the notch from the keyboard`.
 
 ## Deviations from SPEC.md
 

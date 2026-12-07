@@ -717,6 +717,10 @@ Suggested UI polish:
   has. Commit `fix: grow the settings window with the text size`.
 - [x] **13.28** Reset times follow Windows' 12 or 24-hour clock. They were always
   12-hour. Commit `feat: follow the 24-hour clock`.
+- [x] **13.29** The notch and the Settings window take the colours of a Windows
+  contrast theme while one is on, with outlines around the pill, the cards and the
+  switches. They kept their own colours, dim greys among them. Commit `feat: wear a
+  windows contrast theme`.
 
 ## Deviations from SPEC.md
 

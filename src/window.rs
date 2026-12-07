@@ -9,19 +9,23 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, bail};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::Color;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, RGN_OR, SetWindowRgn,
+    COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, CombineRgn,
+    CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, GetSysColor, HDC, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, RGN_OR,
+    SYS_COLOR_INDEX, SetWindowRgn,
 };
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, SetFocus, UnregisterHotKey, VIRTUAL_KEY,
@@ -36,12 +40,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, HMENU, IDYES, IsWindowVisible,
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MF_BYPOSITION,
     MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MessageBoxW, PostMessageW, SM_CXDRAG, SM_CYDRAG,
-    SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, WM_HOTKEY, WM_NCACTIVATE, WM_NCPAINT, WM_NULL, WM_PAINT,
-    WNDPROC, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE,
-    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SIZEBOX, WS_SYSMENU,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_HOTKEY, WM_NCACTIVATE, WM_NCPAINT, WM_NULL,
+    WM_PAINT, WNDPROC, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SIZEBOX, WS_SYSMENU,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -214,15 +218,17 @@ pub fn animations_enabled() -> bool {
 }
 
 /// Paints a framed window's title bar, its text and its border in the window's own ink
-/// or paper, so the frame reads as part of the window instead of Windows' chrome. Does
-/// nothing before the native window exists. Windows 10 keeps its own caption colours and
-/// only takes the dark mode.
+/// or paper, so the frame reads as part of the window instead of Windows' chrome; a
+/// contrast theme keeps its own. Does nothing before the native window exists. Windows 10
+/// keeps its own caption colours and only takes the dark mode.
 pub fn tint_frame(window: &slint::Window, light: bool) {
     let Ok(native) = NotchWindow::attach(window) else {
         return;
     };
     // COLORREF is 0x00BBGGRR: paper #f5f5f7, ink #0b0b0d and the light text #1c1c1e.
-    let (caption, text) = if light {
+    let (caption, text) = if ContrastTheme::current().is_some() {
+        (COLORREF(DWMWA_COLOR_DEFAULT), COLORREF(DWMWA_COLOR_DEFAULT))
+    } else if light {
         (COLORREF(0x00f7_f5f5), COLORREF(0x001e_1c1c))
     } else {
         (COLORREF(0x000d_0b0b), COLORREF(0x00f7_f5f5))
@@ -274,6 +280,51 @@ pub fn light_theme() -> bool {
         )
     };
     status.is_ok() && light != 0
+}
+
+/// The colours of the Windows contrast theme in use.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContrastTheme {
+    /// Behind everything.
+    pub page: Color,
+    /// Text and outlines.
+    pub ink: Color,
+    /// What is selected or stands out, and the text on it.
+    pub highlight: Color,
+    pub highlight_ink: Color,
+}
+
+impl ContrastTheme {
+    /// The theme in use, if one is: Settings, Accessibility, Contrast themes.
+    #[must_use]
+    pub fn current() -> Option<Self> {
+        let mut contrast = HIGHCONTRASTW {
+            cbSize: mem::size_of::<HIGHCONTRASTW>() as u32,
+            ..HIGHCONTRASTW::default()
+        };
+        // SAFETY: SPI_GETHIGHCONTRAST fills in `contrast`, whose size is set and which
+        // outlives the call.
+        let read = unsafe {
+            SystemParametersInfoW(
+                SPI_GETHIGHCONTRAST,
+                contrast.cbSize,
+                Some((&raw mut contrast).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        (read.is_ok() && contrast.dwFlags.contains(HCF_HIGHCONTRASTON)).then(|| Self {
+            page: system_color(COLOR_WINDOW),
+            ink: system_color(COLOR_WINDOWTEXT),
+            highlight: system_color(COLOR_HIGHLIGHT),
+            highlight_ink: system_color(COLOR_HIGHLIGHTTEXT),
+        })
+    }
+}
+
+fn system_color(index: SYS_COLOR_INDEX) -> Color {
+    // SAFETY: the call only reads a table, and answers 0 for an index it does not know.
+    let [red, green, blue, _] = unsafe { GetSysColor(index) }.to_le_bytes();
+    Color::from_rgb_u8(red, green, blue)
 }
 
 /// Windows' text size (Settings, Accessibility, Text size) as a factor, 1 at 100%.

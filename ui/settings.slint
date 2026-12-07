@@ -9,31 +9,47 @@ export struct ConnectionInfo {
     history: string,
 }
 
+// A Windows contrast theme. While one is on, the notch and Settings wear its four colours
+// instead of their own, with an outline where they would tell surfaces apart by shade.
+export global Contrast {
+    in property <bool> on;
+    in property <color> page;
+    in property <color> ink;
+    in property <color> highlight;
+    in property <color> highlight-ink;
+    // The page a step towards the ink, for what lies between the two.
+    out property <color> shade: self.page.mix(self.ink, 0.75);
+}
+
 // Colours and motion for this window. Settings copies Windows' app mode and "Show
 // animations" into it.
 global Look {
     in-out property <bool> light;
     in-out property <bool> reduce-motion;
     // Ink and paper, the notch's own colours, as in assets/logo.
-    out property <color> base: self.light ? #f5f5f7 : #0b0b0d;
+    out property <color> base: Contrast.on ? Contrast.page : self.light ? #f5f5f7 : #0b0b0d;
     // A group of rows, lifted a step off the base.
-    out property <color> card: self.light ? #ffffff : #151517;
+    out property <color> card: Contrast.on ? Contrast.page : self.light ? #ffffff : #151517;
     // A menu floating over the cards.
-    out property <color> raised: self.light ? #ffffff : #1e1e21;
+    out property <color> raised: Contrast.on ? Contrast.page : self.light ? #ffffff : #1e1e21;
     // Inputs sink back to the base colour inside a card.
-    out property <color> field: self.light ? #f0f0f3 : #0b0b0d;
-    out property <color> edge: self.light ? #00000017 : #ffffff14;
-    out property <color> rule: self.light ? #0000000f : #ffffff0d;
-    out property <color> hover: self.light ? #0000000a : #ffffff0d;
-    out property <color> text: self.light ? #1c1c1e : #f5f5f7;
-    out property <color> muted: self.light ? #6b6b70 : #8e8e93;
+    out property <color> field: Contrast.on ? Contrast.page : self.light ? #f0f0f3 : #0b0b0d;
+    out property <color> edge: Contrast.on ? Contrast.ink : self.light ? #00000017 : #ffffff14;
+    out property <color> rule: Contrast.on ? Contrast.ink : self.light ? #0000000f : #ffffff0d;
+    out property <color> hover: Contrast.on ? Contrast.shade : self.light ? #0000000a : #ffffff0d;
+    out property <color> text: Contrast.on ? Contrast.ink : self.light ? #1c1c1e : #f5f5f7;
+    out property <color> muted: Contrast.on ? Contrast.ink : self.light ? #6b6b70 : #8e8e93;
     // A switch that is off, at 3:1 on its card and under its knob.
-    out property <color> track: self.light ? #86868b : #6a6a6e;
-    out property <color> knob-off: self.light ? #ffffff : #f5f5f7;
-    out property <color> knob-on: self.light ? #ffffff : #0b0b0d;
-    out property <color> good: self.light ? #248a3d : #30d158;
-    out property <color> caution: self.light ? #c93400 : #ff9f0a;
-    out property <color> bad: self.light ? #d70015 : #ff453a;
+    out property <color> track: Contrast.on ? Contrast.page : self.light ? #86868b : #6a6a6e;
+    out property <color> knob-off: Contrast.on ? Contrast.ink : self.light ? #ffffff : #f5f5f7;
+    out property <color> knob-on: Contrast.on ? Contrast.highlight-ink : self.light ? #ffffff : #0b0b0d;
+    out property <color> caution: Contrast.on ? Contrast.highlight : self.light ? #c93400 : #ff9f0a;
+    out property <color> bad: Contrast.on ? Contrast.highlight : self.light ? #d70015 : #ff453a;
+    // A switch that is on, and what the keyboard is on.
+    out property <color> switch-on: Contrast.on ? Contrast.highlight : self.text;
+    out property <color> focus: Contrast.on ? Contrast.highlight : self.text.with-alpha(0.7);
+    // The border of a control with the keyboard, which a contrast theme outlines anyway.
+    out property <length> focus-border: Contrast.on ? 3px : 1px;
     out property <color> claude: #d97757;
     out property <color> chatgpt: #10a37f;
     out property <color> gemini: #4c8df6;
@@ -92,7 +108,10 @@ component Switch inherits Rectangle {
     width: 36px * Look.scale;
     height: 20px * Look.scale;
     border-radius: self.height / 2;
-    background: !self.checked ? Look.track : self.caution ? Look.caution : Look.text;
+    background: !self.checked ? Look.track : self.caution ? Look.caution : Look.switch-on;
+    // A contrast theme's page colour fills a switch that is off.
+    border-width: Contrast.on ? 1px : 0;
+    border-color: Look.text;
     animate background { duration: Look.quick; }
 
     if root.focused: Rectangle {
@@ -102,7 +121,7 @@ component Switch inherits Rectangle {
         height: root.height + 6px;
         border-radius: self.height / 2;
         border-width: 1.5px;
-        border-color: Look.text.with-alpha(0.7);
+        border-color: Look.focus;
     }
 
     Rectangle {
@@ -262,8 +281,8 @@ component Action inherits Rectangle {
     height: 32px * Look.scale;
     width: max(84px * Look.scale, label.preferred-width + 32px);
     border-radius: self.height / 2;
-    border-width: self.primary ? 0 : 1px;
-    border-color: focus.has-focus ? Look.text.with-alpha(0.7) : Look.edge;
+    border-width: self.primary ? 0 : focus.has-focus ? Look.focus-border : 1px;
+    border-color: focus.has-focus ? Look.focus : Look.edge;
     background: self.primary
         ? (touch.pressed ? Look.text.darker(0.2) : touch.has-hover ? Look.text.darker(0.08) : Look.text)
         : (touch.pressed ? Look.edge : touch.has-hover ? Look.hover : transparent);
@@ -281,7 +300,7 @@ component Action inherits Rectangle {
         height: root.height + 6px;
         border-radius: self.height / 2;
         border-width: 1.5px;
-        border-color: Look.text.with-alpha(0.7);
+        border-color: Look.focus;
     }
 
     label := Text {
@@ -361,8 +380,8 @@ component Stepper inherits Rectangle {
     height: 32px * Look.scale;
     border-radius: 9px;
     background: Look.field;
-    border-width: 1px;
-    border-color: input.has-focus ? Look.text.with-alpha(0.7) : Look.edge;
+    border-width: input.has-focus ? Look.focus-border : 1px;
+    border-color: input.has-focus ? Look.focus : Look.edge;
     animate border-color { duration: Look.quick; }
     accessible-role: spinbox;
     accessible-label: self.label;
@@ -482,8 +501,8 @@ component Select inherits Rectangle {
     height: 32px * Look.scale;
     border-radius: 9px;
     background: touch.has-hover ? Look.hover : Look.field;
-    border-width: 1px;
-    border-color: focus.has-focus ? Look.text.with-alpha(0.7) : Look.edge;
+    border-width: focus.has-focus ? Look.focus-border : 1px;
+    border-color: focus.has-focus ? Look.focus : Look.edge;
     animate background, border-color { duration: Look.quick; }
     accessible-role: combobox;
     accessible-label: self.label;
@@ -578,7 +597,7 @@ component Select inherits Rectangle {
                     border-radius: 8px;
                     background: pick.has-hover ? Look.hover : transparent;
                     border-width: index == root.marked ? 1.5px : 0;
-                    border-color: Look.text.with-alpha(0.7);
+                    border-color: Look.focus;
                     accessible-role: list-item;
                     accessible-label: item;
                     accessible-item-index: index;

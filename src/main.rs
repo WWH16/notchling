@@ -764,8 +764,8 @@ fn replace(notch: &Notch, placement: &mut Placement, clip: &Rc<dyn Fn()>) {
     Timer::single_shot(MONITOR_MOVE_SETTLE, move || clip());
 }
 
-/// Keeps the notch in line with Windows' "Show animations", text size and app mode
-/// settings until the returned timer is dropped.
+/// Keeps the notch in line with Windows' "Show animations", text size, app mode and
+/// contrast theme until the returned timer is dropped.
 fn follow_system_settings(notch: &Notch, settings: &Rc<RefCell<Option<ui::Settings>>>) -> Timer {
     notch
         .global::<ui::Theme>()
@@ -776,6 +776,7 @@ fn follow_system_settings(notch: &Notch, settings: &Rc<RefCell<Option<ui::Settin
         theme.set_light(light);
         theme.set_reduce_motion(!window::animations_enabled());
         theme.set_text_scale(window::text_scale());
+        crate::settings::follow_contrast(&notch.global());
         if let Some(settings) = settings.borrow().as_ref() {
             crate::settings::follow_system(settings);
         }

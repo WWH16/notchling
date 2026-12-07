@@ -9,9 +9,9 @@ use crate::autostart;
 use crate::config::Config;
 use crate::install;
 use crate::start_menu;
-use crate::ui::{ConnectionInfo, Settings};
+use crate::ui::{ConnectionInfo, Contrast, Settings};
 use crate::usage::Provider;
-use crate::window;
+use crate::window::{self, ContrastTheme};
 
 /// Opens the settings window filled from the config file, or brings it back if it is
 /// already open. `saved` runs with the new config after each successful save.
@@ -232,15 +232,29 @@ fn show_hooks(settings: &Settings) {
     settings.set_hooks_status(status.into());
 }
 
-/// Matches the window to Windows' app mode, text size and "Show animations", repainting
-/// its frame when the mode changes.
+/// Puts the Windows contrast theme in use, if one is, in a window's colours.
+pub fn follow_contrast(colors: &Contrast<'_>) {
+    let theme = ContrastTheme::current();
+    if let Some(theme) = theme {
+        colors.set_page(theme.page);
+        colors.set_ink(theme.ink);
+        colors.set_highlight(theme.highlight);
+        colors.set_highlight_ink(theme.highlight_ink);
+    }
+    colors.set_on(theme.is_some());
+}
+
+/// Matches the window to Windows' app mode, contrast theme, text size and "Show
+/// animations", repainting its frame when its colours change.
 pub fn follow_system(settings: &Settings) {
     let light = window::light_theme();
-    let changed = settings.get_light() != light;
+    let colors = settings.global::<Contrast>();
+    let was = (settings.get_light(), colors.get_on());
     settings.set_light(light);
+    follow_contrast(&colors);
     settings.set_reduce_motion(!window::animations_enabled());
     settings.set_text_scale(window::text_scale());
-    if changed {
+    if was != (light, colors.get_on()) {
         window::tint_frame(settings.window(), light);
     }
 }

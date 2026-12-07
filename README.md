@@ -130,7 +130,8 @@ question, the arrow keys scroll, and the menu key opens the right-click menu.
 
 The notch and the Settings window grow with Windows' text size (Settings,
 Accessibility, Text size), and the hover panel and Settings window follow Windows' Light
-or Dark app mode (Settings, Personalization, Colors).
+or Dark app mode (Settings, Personalization, Colors). With a Windows contrast theme on
+(Settings, Accessibility, Contrast themes), both take its colours.
 
 With Windows' "Show animations" turned off (Settings, Accessibility, Visual effects),
 the notch changes shape at once instead of morphing and gliding.

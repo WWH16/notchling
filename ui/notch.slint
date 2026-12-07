@@ -2,8 +2,8 @@
 // states. At rest it wears the notchling mark; while an agent works, the provider's logo
 // inside the ring of the provider's limit.
 
-export { Settings } from "settings.slint";
-import { Mark } from "settings.slint";
+export { Contrast, Settings } from "settings.slint";
+import { Contrast, Mark } from "settings.slint";
 
 // Inter, bundled so the notch and Settings read the same on every PC (SIL Open Font
 // License, fonts/Inter-OFL.txt). The weights the UI uses: 400, 500, 600 and 700.
@@ -17,33 +17,39 @@ export global Theme {
     // the idle pill stays near-black against the screen edge.
     in property <bool> light;
     in-out property <bool> panel-open;
-    out property <bool> light-panel: self.light && self.panel-open;
+    out property <bool> light-panel: self.light && self.panel-open && !Contrast.on;
     // Near-black, tinted a touch cool, so the shape reads as a cut-out of the screen;
     // warm off-white when the panel opens in Windows Light mode.
-    out property <color> surface: self.light-panel ? #f5f5f7 : #0b0b0d;
-    out property <color> text: self.light-panel ? #1c1c1e : #f5f5f7;
-    out property <color> muted: self.light-panel ? #68686d : #8e8e93;
-    out property <color> track: self.light-panel ? #e0e0e6 : #2c2c2e;
+    out property <color> surface: Contrast.on ? Contrast.page : self.light-panel ? #f5f5f7 : #0b0b0d;
+    out property <color> text: Contrast.on ? Contrast.ink : self.light-panel ? #1c1c1e : #f5f5f7;
+    out property <color> muted: Contrast.on ? Contrast.ink : self.light-panel ? #68686d : #8e8e93;
+    out property <color> track: Contrast.on ? Contrast.shade : self.light-panel ? #e0e0e6 : #2c2c2e;
     // The hairline between the panel's usage and its system readings.
-    out property <color> rule: self.light-panel ? #d8d8de : #1f1f22;
-    // Borders, and an outline button while pressed.
-    out property <color> outline: self.light-panel ? #c7c7cc : #3a3a3c;
+    out property <color> rule: Contrast.on ? Contrast.ink : self.light-panel ? #d8d8de : #1f1f22;
+    // Borders.
+    out property <color> outline: Contrast.on ? Contrast.ink : self.light-panel ? #c7c7cc : #3a3a3c;
+    // What is pressed or selected.
+    out property <color> press: Contrast.on ? Contrast.page.mix(Contrast.ink, 0.6)
+        : self.light-panel ? #c7c7cc : #3a3a3c;
+    // The ring around what the keyboard is on.
+    out property <color> focus: Contrast.on ? Contrast.highlight : self.text;
     // The command box on a request card, and the hairline that lifts it off the card.
-    out property <color> code-surface: #161618;
-    out property <color> code-text: #e5e5ea;
-    out property <color> code-edge: #ffffff12;
+    out property <color> code-surface: Contrast.on ? Contrast.page : #161618;
+    out property <color> code-text: Contrast.on ? Contrast.ink : #e5e5ea;
+    out property <color> code-edge: Contrast.on ? Contrast.ink : #ffffff12;
     // A quiet raised fill for chips on the card or panel.
-    out property <color> chip: self.light-panel ? #e8e8ed : #1c1c1f;
+    out property <color> chip: Contrast.on ? Contrast.shade : self.light-panel ? #e8e8ed : #1c1c1f;
     // The primary button, contrasting with the surface.
-    out property <color> button: self.light-panel ? #1c1c1e : #ececee;
-    // The Allow button: a green deep enough for white text at 5:1.
-    out property <color> allow: #1e7b34;
-    out property <color> claude: #d97757;
-    out property <color> chatgpt: #10a37f;
-    out property <color> gemini: #4c8df6;
-    out property <color> good: self.light-panel ? #248a3d : #30d158;
-    out property <color> warn: self.light-panel ? #c93400 : #ff9f0a;
-    out property <color> bad: self.light-panel ? #d70015 : #ff453a;
+    out property <color> button: Contrast.on ? Contrast.ink : self.light-panel ? #1c1c1e : #ececee;
+    // The Allow button: a green deep enough for white text at 5:1. `on-fill` is that text.
+    out property <color> on-fill: Contrast.on ? Contrast.highlight-ink : #ffffff;
+    out property <color> allow: Contrast.on ? Contrast.highlight : #1e7b34;
+    out property <color> claude: Contrast.on ? Contrast.highlight : #d97757;
+    out property <color> chatgpt: Contrast.on ? Contrast.highlight : #10a37f;
+    out property <color> gemini: Contrast.on ? Contrast.highlight : #4c8df6;
+    out property <color> good: Contrast.on ? Contrast.highlight : self.light-panel ? #248a3d : #30d158;
+    out property <color> warn: Contrast.on ? Contrast.highlight : self.light-panel ? #c93400 : #ff9f0a;
+    out property <color> bad: Contrast.on ? Contrast.highlight : self.light-panel ? #d70015 : #ff453a;
     // A limit's colour: green while there is room, amber from 80% used, red from 95%,
     // where the usage alerts fire by default.
     public pure function level(fraction: float) -> color {
@@ -718,7 +724,7 @@ component KeyTarget inherits FocusScope {
         height: root.height + 2 * root.reach;
         border-radius: root.radius + root.reach;
         border-width: 2px;
-        border-color: Theme.text;
+        border-color: Theme.focus;
     }
 }
 
@@ -780,7 +786,7 @@ component OptionButton inherits Rectangle {
     border-radius: 10px;
     border-width: 1px;
     border-color: self.option.picked ? Theme.claude.with-alpha(0.75) : Theme.code-edge;
-    background: touch.pressed ? Theme.outline
+    background: touch.pressed ? Theme.press
         : touch.has-hover && self.armed ? Theme.track
         : self.option.picked ? Theme.claude.with-alpha(0.12) : Theme.code-surface;
     animate background, border-color { duration: Theme.quick; }
@@ -808,7 +814,7 @@ component OptionButton inherits Rectangle {
             height: parent.height;
             viewbox-width: 16;
             viewbox-height: 16;
-            stroke: #ffffff;
+            stroke: Theme.on-fill;
             stroke-width: 2px;
             commands: "M4 8.5 L7 11.5 L12.5 5";
         }
@@ -1041,7 +1047,7 @@ component IconButton inherits Rectangle {
     width: 24px * Theme.text-scale;
     height: self.width;
     border-radius: 8px;
-    background: touch.pressed ? Theme.outline : touch.has-hover || self.checked ? Theme.track : transparent;
+    background: touch.pressed ? Theme.press : touch.has-hover || self.checked ? Theme.track : transparent;
     animate background { duration: Theme.quick; }
     accessible-role: button;
     accessible-label: self.label;
@@ -1096,7 +1102,7 @@ component QueueDots inherits HorizontalLayout {
         width: 5px * Theme.text-scale;
         height: self.width;
         border-radius: self.width / 2;
-        background: Theme.outline;
+        background: Theme.press;
     }
 }
 
@@ -1113,7 +1119,7 @@ component ProviderRingChip inherits Rectangle {
     border-radius: self.height / 2;
     border-width: self.ring.selected ? 1px : 0;
     border-color: self.ring.selected ? self.mark.with-alpha(0.6) : transparent;
-    background: touch.pressed ? Theme.outline
+    background: touch.pressed ? Theme.press
         : (touch.has-hover || self.ring.selected) ? Theme.track : transparent;
     animate background { duration: Theme.quick; }
     accessible-role: button;
@@ -1656,7 +1662,8 @@ export component Notch inherits Window {
     // An open panel keeps its palette through a request's pulse, since it is still shown.
     private property <bool> panel-open: self.expanded && (!self.has-request || self.request-pulsing)
         && !self.alert-active;
-    private property <color> pill-surface: self.panel-open && Theme.light ? #f5f5f7 : #0b0b0d;
+    private property <color> pill-surface: Contrast.on ? Contrast.page
+        : self.panel-open && Theme.light ? #f5f5f7 : #0b0b0d;
     // Switches `Theme.panel-open` `quick` into the open/close transition, right when both
     // `idle-row` and `detail` are at 0 opacity, so neither flashes the other's palette.
     changed panel-open => {
@@ -2728,7 +2735,7 @@ export component Notch inherits Window {
                     shortcut: root.shortcuts ? "Ctrl+Alt+Y" : "";
                     primary: true;
                     fill: Theme.allow;
-                    ink: #ffffff;
+                    ink: Theme.on-fill;
                     armed: root.request-armed;
                     progress: root.arming;
                     clicked => {
@@ -2917,7 +2924,7 @@ export component Notch inherits Window {
                 background: Theme.code-surface;
                 border-radius: 12px;
                 border-width: message-keys.has-focus ? 2px : 1px;
-                border-color: message-keys.has-focus ? Theme.text : Theme.code-edge;
+                border-color: message-keys.has-focus ? Theme.focus : Theme.code-edge;
                 clip: true;
 
                 message-keys := FocusScope {
@@ -2959,8 +2966,8 @@ export component Notch inherits Window {
                     horizontal-stretch: 1;
                     height: 30px * Theme.text-scale;
                     border-radius: self.height / 2;
-                    border-width: reply-input.has-focus ? 1.5px : 1px;
-                    border-color: reply-input.has-focus ? Theme.text : Theme.muted;
+                    border-width: reply-input.has-focus ? 2px : 1px;
+                    border-color: reply-input.has-focus ? Theme.focus : Theme.muted;
 
                     if root.reply-text == "": Label {
                         x: 14px;
@@ -2974,7 +2981,7 @@ export component Notch inherits Window {
                         single-line: true;
                         text <=> root.reply-text;
                         color: Theme.text;
-                        selection-background-color: Theme.outline;
+                        selection-background-color: Theme.press;
                         font-family: Theme.font;
                         font-size: Theme.size-value;
                         accessible-label: "Reply to \{root.request-agent-name}";
@@ -3062,19 +3069,7 @@ export component Notch inherits Window {
             animate width { duration: Theme.reduce-motion ? 0ms : 1s; easing: linear; }
         }
 
-        if pill.keyed: PillOutline {
-            pill-width: pill.width;
-            pill-height: pill.height;
-            radius-top-left: pill.border-top-left-radius;
-            radius-top-right: pill.border-top-right-radius;
-            radius-bottom-left: pill.border-bottom-left-radius;
-            radius-bottom-right: pill.border-bottom-right-radius;
-            stroke: 2px;
-            fill: Theme.text;
-            open-edge: !root.loose;
-            edge: root.edge;
-        }
-        if Theme.light-panel && !root.request-pulsing: PillOutline {
+        if Contrast.on || (Theme.light-panel && !root.request-pulsing): PillOutline {
             pill-width: pill.width;
             pill-height: pill.height;
             radius-top-left: pill.border-top-left-radius;
@@ -3083,6 +3078,18 @@ export component Notch inherits Window {
             radius-bottom-right: pill.border-bottom-right-radius;
             stroke: 1px;
             fill: Theme.outline;
+            open-edge: !root.loose;
+            edge: root.edge;
+        }
+        if pill.keyed: PillOutline {
+            pill-width: pill.width;
+            pill-height: pill.height;
+            radius-top-left: pill.border-top-left-radius;
+            radius-top-right: pill.border-top-right-radius;
+            radius-bottom-left: pill.border-bottom-left-radius;
+            radius-bottom-right: pill.border-bottom-right-radius;
+            stroke: 2px;
+            fill: Theme.focus;
             open-edge: !root.loose;
             edge: root.edge;
         }

@@ -1031,7 +1031,7 @@ fn connection_rows(
                     },
                 );
                 format!(
-                    "Recording · {} readings / 24h · {peak} · latest {latest} ago",
+                    "Recording · {} readings / 24h · {peak} · latest {latest}",
                     summary.count
                 )
             };

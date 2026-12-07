@@ -617,6 +617,11 @@ Suggested UI polish:
   reading out instead of a "-"; the panel's provider chips still say "-". Checked live
   on the left and top edges. Commit `fix: rest the notch on its own mark`.
 
+## Phase 13: Fixes from the UI audit
+
+- [x] **13.1** The usage history line in Settings read "latest 12s ago ago": the age
+  already ends in "ago". Commit `fix: drop the doubled ago from the history line`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

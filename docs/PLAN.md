@@ -636,6 +636,9 @@ Suggested UI polish:
   session count under those, so the tab keeps close to its resting width. An hour with
   two sessions took it from 47 px to 108 px. Commit `fix: keep the side tab narrow
   while claude works`.
+- [x] **13.6** The tucked sliver lost the spikes at its ends: its 14 px shoulders
+  reached past its 6 px body. A shoulder now goes no deeper than half the body. Commit
+  `fix: smooth the ends of the tucked sliver`.
 
 ## Deviations from SPEC.md
 

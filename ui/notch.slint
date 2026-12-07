@@ -1540,9 +1540,12 @@ export component Notch inherits Window {
     // Out, so Rust can keep the window region off the empty space beside the body.
     // `shoulder` is how far a shoulder reaches out from the edge, `shoulder-reach` how far
     // along it.
-    out property <length> shoulder: self.shoulder-radius * (1 - self.edge-round);
+    // Never deeper than where the body's far corners begin, which a tucked sliver's do at
+    // half its thickness: past that a shoulder would stick out of it as a spike.
+    out property <length> shoulder: min(self.shoulder-radius, (self.vertical ? pill.width : pill.height) / 2)
+        * (1 - self.edge-round);
     out property <length> shoulder-reach: self.shoulder-reach-max * (1 - self.edge-round);
-    out property <length> target-shoulder: self.loose ? 0 : self.shoulder-radius;
+    out property <length> target-shoulder: self.loose ? 0 : min(self.shoulder-radius, self.thickness / 2);
     out property <length> target-shoulder-reach: self.loose ? 0 : self.shoulder-reach-max;
     // Each shoulder tucks this far under the body, so no seam shows between them.
     private property <length> shoulder-overlap: 1px;

@@ -660,6 +660,10 @@ Suggested UI polish:
 - [x] **13.13** While Claude works the panel says what it is doing, for how long and
   in how many sessions. On a side edge nothing did: the tab only has room for the
   time. Commit `feat: show what claude is doing in the panel`.
+- [x] **13.14** A panel taller than its window scrolls with the wheel and shows how
+  far. Upright, several of Gemini's limits and every system reading fell off its end,
+  and the automatic-approval notice with them, so that notice now leads the panel.
+  Commit `fix: scroll a panel taller than its window`.
 
 ## Deviations from SPEC.md
 

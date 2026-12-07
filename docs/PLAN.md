@@ -598,6 +598,12 @@ Suggested UI polish:
   progress, a command's description or the command, or the file, pattern or site a
   tool works on. A prompt or a settled tool sets "Thinking". Hooks installed before
   this count as out of date, so Settings and the start-up check offer to reinstall.
+- [x] **12.6** Upright on the sides: on a left or right edge the idle notch stands along
+  the edge as a tab, its readings stacked and the working time under them (the status
+  words have no room there), instead of a flat pill poking into the screen. It no
+  longer floats off a side edge while Claude works, and the side panel is 250 px, so
+  "Weekly (all models)" fits beside its share. Checked live on the left and right
+  edges, idle, working and open. Commit `fix: stand the notch upright on side edges`.
 
 ## Deviations from SPEC.md
 

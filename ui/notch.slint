@@ -1256,10 +1256,11 @@ export component Notch inherits Window {
     in property <NotchEdge> edge;
     // While it is dragged, the notch is a free pill with every corner round.
     in property <bool> floating;
-    // While Claude works, the idle notch with its ears peels off its edge and floats
-    // `drift` clear of it as an island: shoulders folded, every corner round. It stays
-    // adrift through a request's beat and docks again as a card, an alert or the panel
-    // grows, or when it tucks.
+    // While Claude works, the idle notch with its ears peels off the top or bottom edge
+    // and floats `drift` clear of it as an island: shoulders folded, every corner round.
+    // It stays adrift through a request's beat and docks again as a card, an alert or
+    // the panel grows. On a side edge it stays docked, where a floating tab reads as a
+    // stray toast.
     // While Claude works on the idle notch, a soft band of Claude's colour sweeps across
     // it, under the readings; with motion off the notch only floats. One sweep, eased in
     // and out and brightest midway, then a rest.
@@ -1287,7 +1288,7 @@ export component Notch inherits Window {
     }
     // Stays adrift when hovered, opened or picked up, so it never snaps back to the edge
     // under the pointer.
-    private property <bool> adrift: self.working
+    private property <bool> adrift: self.working && !self.vertical
         && (!self.has-request || self.request-pulsing) && !self.alert-active && !self.tucked;
     private property <bool> loose: self.floating || self.adrift;
     private property <length> drift-gap: 8px * Theme.text-scale;
@@ -1386,12 +1387,14 @@ export component Notch inherits Window {
 
     private property <length> target-width: self.has-request ? request-width
         : self.alert-active ? alert-width
-        : self.expanded ? open-width : idle-width + (self.peeking ? self.peek-along : 0);
+        : self.expanded ? open-width
+        : idle-width + (self.peeking ? (self.vertical ? self.peek-along / 2 : self.peek-along) : 0);
     private property <length> target-height: self.has-request ? request-height
         : self.alert-active ? alert-height
-        : self.expanded ? open-height : idle-height + (self.peeking ? self.peek-along / 2 : 0);
-    // On a side edge the idle notch lies flat as a tab pointing away from the edge, so its
-    // round end stays a true semicircle; the open panel stands upright.
+        : self.expanded ? open-height
+        : idle-height + (self.peeking ? (self.vertical ? self.peek-along : self.peek-along / 2) : 0);
+    // On a side edge the notch stands upright along it, the idle tab as well as the open
+    // panel, so it grows along the edge instead of poking into the screen.
     private property <bool> vertical: self.edge == NotchEdge.left || self.edge == NotchEdge.right;
     private property <bool> tucked: self.tuck && self.vertical && !self.hovered && !self.expanded
         && !self.has-request && !self.alert-active && !self.floating;
@@ -1412,7 +1415,7 @@ export component Notch inherits Window {
 
     // While Claude works the idle notch grows ears, as an iPhone's island does for a live
     // activity: Claude's turning mark on the leading end, and what it is doing and for how
-    // long on the trailing one, each uncovered as the pill widens. The mark also shows for
+    // long on the trailing one, each uncovered as the pill grows. The mark also shows for
     // the beat before a request card. When the ring already holds Claude's mark, that
     // mark turns instead and there is no leading ear.
     private property <bool> ears-shown: (self.working || self.request-pulsing) && !self.tucked;
@@ -1421,9 +1424,12 @@ export component Notch inherits Window {
     private property <bool> lead-shown: self.ears-shown && !self.mark-in-ring;
     private property <length> ear-inset: 22px;
     private property <length> ear-gap: 10px * Theme.text-scale;
-    private property <length> lead-room: self.lead-shown ? lead-ear.preferred-width + self.ear-gap : 0;
-    private property <length> trail-room: self.ears-shown && self.working
-        ? trail-ear.preferred-width + self.ear-gap : 0;
+    // Upright on a side edge, the ears sit above and below the readings instead.
+    private property <bool> trail-shown: self.ears-shown && self.working;
+    private property <length> lead-room: !self.lead-shown ? 0
+        : (self.vertical ? lead-ear.preferred-height : lead-ear.preferred-width) + self.ear-gap;
+    private property <length> trail-room: !self.trail-shown ? 0
+        : (self.vertical ? trail-ear.preferred-height : trail-ear.preferred-width) + self.ear-gap;
     private property <length> drawn-lead-room: self.lead-room;
     private property <length> drawn-trail-room: self.trail-room;
     animate drawn-lead-room, drawn-trail-room {
@@ -1431,25 +1437,35 @@ export component Notch inherits Window {
         easing: spring(0.16);
     }
     // The idle pill fits what it shows, so turning readings off shrinks it: its core, the
-    // readings with room around them, and its ears.
-    private property <length> core-width: self.tucked ? 6px : max(idle-wide.preferred-width + 2 * self.ear-inset, 60px);
-    private property <length> idle-width: self.core-width + self.lead-room + self.trail-room;
-    private property <length> idle-height: self.tucked ? 96px : 32px * Theme.text-scale;
-    // Wide enough for "ChatGPT", "Outage" and "estimated" on one line, and never narrower
-    // than the tab it opens from; as tall as the provider's limits need, within the window
-    // less its shoulders.
-    private property <length> open-width: self.vertical ? max(230px * Theme.text-scale, self.idle-width)
-        : 460px * Theme.text-scale;
+    // readings with room around them, and its ears. The core runs `core-length` along the
+    // edge and `thickness` out from it; upright, it is as thick as its widest line.
+    private property <length> tall-inset: 10px * Theme.text-scale;
+    private property <length> tall-pad: 8px * Theme.text-scale;
+    private property <length> core-length: self.tucked ? 96px
+        : self.vertical ? idle-tall.preferred-height + 2 * self.tall-inset
+        : max(idle-wide.preferred-width + 2 * self.ear-inset, 60px);
+    private property <length> thickness: self.tucked ? 6px
+        : self.vertical ? max(32px * Theme.text-scale, 2 * self.tall-pad + max(idle-tall.preferred-width,
+            self.trail-shown ? trail-ear.preferred-width : 0, self.lead-shown ? lead-ear.preferred-width : 0))
+        : 32px * Theme.text-scale;
+    private property <length> core-width: self.vertical ? self.thickness : self.core-length;
+    private property <length> core-height: self.vertical ? self.core-length : self.thickness;
+    private property <length> idle-width: self.core-width + (self.vertical ? 0 : self.lead-room + self.trail-room);
+    private property <length> idle-height: self.core-height + (self.vertical ? self.lead-room + self.trail-room : 0);
+    // Wide enough for "ChatGPT", "Outage" and "estimated" on one line, and upright for
+    // "Weekly (all models)" beside its share; as tall as the provider's limits need,
+    // within the window less its shoulders.
+    private property <length> open-width: (self.vertical ? 250px : 460px) * Theme.text-scale;
     private property <length> open-height: min(panel.preferred-height,
         self.fixed-height - 2 * self.shoulder-reach-max);
     // The idle and open sizes as drawn, easing into the other orientation when the notch
     // moves between a side edge and the top or bottom. The window region follows the
     // targets above instead, since re-clipping on every frame made the notch flicker.
     private property <length> drawn-core-width: self.core-width;
-    private property <length> drawn-idle-height: self.idle-height;
+    private property <length> drawn-core-height: self.core-height;
     private property <length> drawn-open-width: self.open-width;
     private property <length> drawn-open-height: self.open-height;
-    animate drawn-core-width, drawn-idle-height, drawn-open-width, drawn-open-height {
+    animate drawn-core-width, drawn-core-height, drawn-open-width, drawn-open-height {
         duration: Theme.morph-out;
         easing: spring(0);
     }
@@ -1570,8 +1586,10 @@ export component Notch inherits Window {
         y: root.edge == NotchEdge.top ? root.drift
             : root.edge == NotchEdge.bottom ? parent.height - self.height - root.drift
             : (parent.height - self.height) / 2;
-        width: root.drawn-core-width + root.drawn-lead-room + root.drawn-trail-room + root.peek-u;
-        height: root.drawn-idle-height + root.peek-v;
+        width: root.drawn-core-width
+            + (root.vertical ? root.peek-v : root.drawn-lead-room + root.drawn-trail-room + root.peek-u);
+        height: root.drawn-core-height
+            + (root.vertical ? root.drawn-lead-room + root.drawn-trail-room + root.peek-u : root.peek-v);
         background: root.pill-surface;
         animate background {
             duration: Theme.morph-out;
@@ -1672,6 +1690,7 @@ export component Notch inherits Window {
                 // the ears, keeping its distance from the core's leading end, so when a
                 // reading arrives the others stay put and the growing pill reveals it.
                 idle-wide := HorizontalLayout {
+                    visible: !root.vertical;
                     x: root.drawn-lead-room + (parent.width - root.drawn-lead-room - root.drawn-trail-room - self.width) / 2
                         - (root.drawn-core-width - root.core-width) / 2;
                     width: self.preferred-width;
@@ -1713,11 +1732,76 @@ export component Notch inherits Window {
                         }
                     }
                 }
-                // The ears sit just outside the readings, so the widening pill uncovers
+                // Upright on a side edge, the same readings stack, each centred across
+                // the tab and kept in place against the edge as the tab grows.
+                idle-tall := VerticalLayout {
+                    visible: root.vertical;
+                    x: root.pinned-x(root.core-width) + (root.core-width - self.width) / 2;
+                    y: root.drawn-lead-room + (parent.height - root.drawn-lead-room - root.drawn-trail-room - self.height) / 2
+                        - (root.drawn-core-height - root.core-height) / 2;
+                    width: self.preferred-width;
+                    height: self.preferred-height;
+                    spacing: 8px * Theme.text-scale;
+                    if root.show-usage: VerticalLayout {
+                        spacing: 3px;
+                        HorizontalLayout {
+                            alignment: center;
+                            MarkRing {
+                                provider: root.usage-provider;
+                                fraction: root.usage-fraction;
+                                level: Theme.level(root.usage-fraction);
+                                mark: root.accent;
+                                pulse: root.ring-pulse;
+                                pulse-color: root.ring-pulse-color;
+                                working: root.ears-shown && root.mark-in-ring;
+                                animate-rays: root.animate-agent;
+                                burst: root.burst;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Reading {
+                                text: root.usage-short;
+                            }
+                        }
+                    }
+                    if root.show-cpu: VerticalLayout {
+                        HorizontalLayout {
+                            alignment: center;
+                            Label {
+                                text: "CPU";
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Reading {
+                                text: "\{round(root.cpu * 100)}%";
+                            }
+                        }
+                    }
+                    if root.show-gpu: VerticalLayout {
+                        HorizontalLayout {
+                            alignment: center;
+                            Label {
+                                text: "GPU";
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Reading {
+                                text: "\{round(root.gpu * 100)}%";
+                            }
+                        }
+                    }
+                }
+                // The ears sit just outside the readings, so the growing pill uncovers
                 // them instead of sliding them over the readings.
                 lead-ear := HorizontalLayout {
-                    x: idle-wide.x - root.ear-gap - self.width;
+                    x: root.vertical ? root.pinned-x(root.core-width) + (root.core-width - self.width) / 2
+                        : idle-wide.x - root.ear-gap - self.width;
+                    y: root.vertical ? idle-tall.y - root.ear-gap - self.height : 0;
                     width: self.preferred-width;
+                    height: root.vertical ? self.preferred-height : parent.height;
                     opacity: root.lead-shown ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
                     if root.request-pulsing && root.request-agent == Provider.gemini: Logo {
@@ -1730,12 +1814,16 @@ export component Notch inherits Window {
                     }
                 }
                 trail-ear := HorizontalLayout {
-                    x: idle-wide.x + idle-wide.width + root.ear-gap;
+                    x: root.vertical ? root.pinned-x(root.core-width) + (root.core-width - self.width) / 2
+                        : idle-wide.x + idle-wide.width + root.ear-gap;
+                    y: root.vertical ? idle-tall.y + idle-tall.height + root.ear-gap : 0;
                     width: self.preferred-width;
+                    height: root.vertical ? self.preferred-height : parent.height;
                     spacing: 6px;
-                    opacity: root.ears-shown && root.working ? 1 : 0;
+                    opacity: root.trail-shown ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
-                    if root.activity-status != "": Text {
+                    // Upright there is no room for what Claude is doing; the time stays.
+                    if root.activity-status != "" && !root.vertical: Text {
                         text: root.activity-status;
                         color: Theme.text;
                         font-family: Theme.font;

@@ -1100,6 +1100,8 @@ export component Notch inherits Window {
     in property <int> request-id;
     in property <Provider> request-agent: Provider.claude;
     in property <string> request-tool;
+    // Too long for the card's first line, as the name of a tool from a server often is.
+    private property <bool> long-tool: self.request-tool.character-count > 16;
     // What Claude says the call does, such as "Build release binary"; often empty.
     in property <string> request-description;
     in property <string> request-project;
@@ -2268,20 +2270,37 @@ export component Notch inherits Window {
                     text: "\{root.request-agent-name} wants to use";
                     horizontal-stretch: 0;
                 }
-                Chip {
+                if !root.long-tool: Chip {
                     text: root.request-tool;
                     mono: true;
+                    min-width: self.preferred-width;
                 }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
+                // The project gives way first: the tool's name must be read in full.
                 Label {
                     text: root.request-project;
+                    horizontal-alignment: right;
+                    horizontal-stretch: 1;
                     overflow: elide;
                 }
                 if root.request-more > 0: Label {
                     text: "\{root.request-more} more";
                     color: Theme.text;
+                }
+            }
+
+            if root.long-tool: Rectangle {
+                height: tool-name.preferred-height + 8px;
+                border-radius: 6px;
+                background: Theme.chip;
+                tool-name := Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    text: root.request-tool;
+                    color: Theme.text;
+                    font-family: Theme.mono;
+                    font-size: Theme.size-label;
+                    font-weight: 600;
+                    wrap: char-wrap;
                 }
             }
 

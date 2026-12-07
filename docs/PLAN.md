@@ -671,6 +671,9 @@ Suggested UI polish:
   wraps. Its end was cut off, which hid whether a long rule counts for this project or
   for all of them. A card is now as tall as what it shows. Commit `fix: show all of
   what always allow grants`.
+- [x] **13.17** The name of the tool a request is for is always shown in full: a long
+  one, as a tool server's often is, gets a line of its own. It was cut off beside the
+  project, which now gives way instead. Commit `fix: show the whole name of the tool`.
 
 ## Deviations from SPEC.md
 

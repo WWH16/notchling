@@ -37,6 +37,18 @@ all = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "warn"
 allow_attributes_without_reason = "warn"
 
+# The notch is drawn on the CPU, where an unoptimized frame takes six times as long. So
+# debug builds optimize what draws it: Slint's core and renderer, and the code Slint
+# generates into this crate.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package.i-slint-core]
+opt-level = 2
+
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 2
+
 [profile.release]
 lto = true
 codegen-units = 1

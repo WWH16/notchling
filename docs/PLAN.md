@@ -722,6 +722,12 @@ Suggested UI polish:
   switches. They kept their own colours, dim greys among them. Commit `feat: wear a
   windows contrast theme`.
 
+## Phase 14: Efficiency
+
+- [x] **14.1** A debug build, as `cargo run` starts, draws as fast as a release build. A
+  frame of the working notch took 3.4 ms unoptimized, measured offscreen; now 0.5 ms.
+  Commit `perf: optimize the drawing code in debug builds`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

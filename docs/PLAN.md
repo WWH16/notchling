@@ -648,6 +648,9 @@ Suggested UI polish:
 - [x] **13.9** The bars side by side in the panel are equally wide. A longer name or
   value took width from its neighbours, so equal shares drew bars of unequal length.
   Commit `fix: make the bars in the panel equally wide`.
+- [x] **13.10** How old the numbers are moved into the panel's header, on one line
+  with the tokens and the source, which saves the panel a row. Commit `feat: move the
+  usage age into the panel header`.
 
 ## Deviations from SPEC.md
 

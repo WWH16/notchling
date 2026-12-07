@@ -567,27 +567,14 @@ component LimitRow inherits VerticalLayout {
     }
 }
 
-// The provider's mark and name, any incident on its status page, and whether its
-// numbers are an estimate.
-component ProviderName inherits HorizontalLayout {
-    in property <Provider> provider;
-    in property <color> accent;
-    in property <string> name;
+// Any incident on the provider's status page, and whether its numbers are an estimate. A
+// healthy or unknown status takes no space.
+component ProviderChips inherits HorizontalLayout {
     in property <Health> status;
     in property <bool> estimated;
     alignment: start;
     spacing: 8px;
 
-    Logo {
-        provider: root.provider;
-        fill: root.accent;
-        size: 15px * Theme.text-scale;
-    }
-    Value {
-        text: root.name;
-        font-size: Theme.size-large;
-    }
-    // Only incidents show; a healthy or unknown status takes no space.
     if root.status == Health.degraded || root.status == Health.down: Chip {
         text: root.status == Health.down ? "Outage" : "Degraded";
         ink: root.status == Health.down ? Theme.bad : Theme.warn;
@@ -1025,6 +1012,17 @@ export component Notch inherits Window {
         : self.usage-provider == Provider.gemini ? Theme.gemini : Theme.claude;
     private property <string> provider-name: self.usage-provider == Provider.chatgpt ? "ChatGPT"
         : self.usage-provider == Provider.gemini ? "Gemini" : "Claude";
+    // Where the shown numbers come from and how fast they grow: one line in the panel's
+    // header, two upright. Beside a chip the line has no room for how fast.
+    private property <string> usage-meta: self.joined(self.joined(self.usage-freshness, self.usage-via, " · "),
+        self.joined(self.usage-tokens, self.usage-flagged && !self.vertical ? "" : self.usage-rate, " · "),
+        self.vertical ? "\n" : " · ");
+    pure function joined(first: string, second: string, by: string) -> string {
+        return first == "" ? second : second == "" ? first : "\{first}\{by}\{second}";
+    }
+    // The provider has something to flag beside its name.
+    private property <bool> usage-flagged: self.usage-estimated || self.status == Health.degraded
+        || self.status == Health.down;
     private property <string> request-agent-name: self.request-agent == Provider.gemini
         ? "Gemini" : "Claude";
 
@@ -1974,42 +1972,38 @@ export component Notch inherits Window {
                             }
                         }
 
-                        HorizontalLayout {
-                            spacing: 12px;
-                            ProviderName {
-                                provider: root.usage-provider;
-                                accent: root.accent;
-                                name: root.provider-name;
+                        VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Logo {
+                                    provider: root.usage-provider;
+                                    fill: root.accent;
+                                    size: 15px * Theme.text-scale;
+                                }
+                                Value {
+                                    text: root.provider-name;
+                                    font-size: Theme.size-large;
+                                }
+                                if !root.vertical && root.usage-flagged: ProviderChips {
+                                    status: root.status;
+                                    estimated: root.usage-estimated;
+                                }
+                                Label {
+                                    text: root.vertical ? "" : root.usage-meta;
+                                    horizontal-alignment: right;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                            }
+                            // Upright, the header is too narrow for more than the name.
+                            if root.vertical && root.usage-flagged: ProviderChips {
                                 status: root.status;
                                 estimated: root.usage-estimated;
                             }
-                            Rectangle {
-                                horizontal-stretch: 1;
-                            }
-                            if !root.vertical && root.usage-tokens != "": Label {
-                                text: root.usage-tokens;
-                            }
-                            if !root.vertical && root.usage-rate != "": Label {
-                                text: root.usage-rate;
-                            }
-                            if !root.vertical && root.usage-via != "": Label {
-                                text: root.usage-via;
-                            }
-                        }
-                        if root.usage-freshness != "": Label {
-                            text: root.usage-freshness;
-                        }
-                        if root.vertical && (root.usage-tokens != "" || root.usage-rate != "" || root.usage-via != ""): HorizontalLayout {
-                            alignment: start;
-                            spacing: 12px;
-                            if root.usage-tokens != "": Label {
-                                text: root.usage-tokens;
-                            }
-                            if root.usage-rate != "": Label {
-                                text: root.usage-rate;
-                            }
-                            if root.usage-via != "": Label {
-                                text: root.usage-via;
+                            if root.vertical && root.usage-meta != "": Label {
+                                text: root.usage-meta;
+                                wrap: word-wrap;
                             }
                         }
 

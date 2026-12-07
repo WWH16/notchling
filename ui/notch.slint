@@ -1443,6 +1443,12 @@ export component Notch inherits Window {
         : (self.vertical ? lead-ear.preferred-height : lead-ear.preferred-width) + self.ear-gap;
     private property <length> trail-room: !self.trail-shown ? 0
         : (self.vertical ? trail-ear.preferred-height : trail-ear.preferred-width) + self.trail-gap;
+    // What Claude is doing elides rather than push the pill past its window, which would
+    // cut off both ends: it gets what the readings, the time and the pill's spring leave.
+    private property <length> status-room: clamp(self.fixed-width - self.core-length - self.lead-room
+            - self.trail-gap - widest-time.preferred-width - sessions-sample.preferred-width
+            - self.peek-along - 28px * Theme.text-scale,
+        40px * Theme.text-scale, 150px * Theme.text-scale);
     private property <length> drawn-lead-room: self.lead-room;
     private property <length> drawn-trail-room: self.trail-room;
     animate drawn-lead-room, drawn-trail-room {
@@ -1865,7 +1871,7 @@ export component Notch inherits Window {
                         font-weight: 500;
                         vertical-alignment: center;
                         // Long file names and commands elide instead of stretching the pill.
-                        max-width: 150px * Theme.text-scale;
+                        max-width: root.status-room;
                         overflow: elide;
                     }
                     Label {
@@ -1879,6 +1885,10 @@ export component Notch inherits Window {
                 }
                 widest-time := Label {
                     text: root.activity-widest;
+                    visible: false;
+                }
+                sessions-sample := Label {
+                    text: root.activity-sessions > 1 ? "×\{root.activity-sessions}" : "";
                     visible: false;
                 }
             }

@@ -628,6 +628,10 @@ Suggested UI polish:
 - [x] **13.3** The working status keeps the same 16 px from the last reading as the
   readings keep from each other. At 10 px, "1% Editing main.rs" read as one phrase.
   Commit `fix: set the working status apart from the readings`.
+- [x] **13.4** The working pill never outgrows its 520 px window. With both readings,
+  a long status, an hour of work and a second session it reached 554 px and lost both
+  ends; now the status elides to what the rest of the pill leaves. Commit `fix: keep
+  the working pill inside its window`.
 
 ## Deviations from SPEC.md
 

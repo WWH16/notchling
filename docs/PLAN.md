@@ -682,6 +682,9 @@ Suggested UI polish:
   sixteen lines, and breaks lines between words. It was always six lines tall, so a
   one-line command sat in an empty box and a longer one scrolled, and it broke words
   in two. Commit `fix: fit the command box to the command`.
+- [x] **13.20** A request to edit a file shows the lines it takes out and puts in, and
+  one to write a file shows the file. Both came as one line of JSON, every line break
+  and quote in it escaped. Commit `feat: show edits as changed lines`.
 
 ## Deviations from SPEC.md
 

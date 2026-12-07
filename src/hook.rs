@@ -283,12 +283,69 @@ pub(crate) fn tool_description(tool_input: &Value) -> String {
         .to_owned()
 }
 
-/// The full command for shell tools, otherwise the whole tool input as indented JSON.
+/// What a call would do, for its card: a shell command as it is, an edit as the lines it
+/// takes out and puts in, a file as it would be written, and any other tool's whole input
+/// as indented JSON. Equal inputs give equal text, by which a settled call finds its card.
 pub(crate) fn tool_detail(tool_input: &Value) -> String {
-    match tool_input.get("command").and_then(Value::as_str) {
-        Some(command) => command.to_owned(),
-        None => serde_json::to_string_pretty(tool_input).unwrap_or_default(),
+    let text = |key: &str| tool_input.get(key).and_then(Value::as_str);
+    if let Some(command) = text("command") {
+        return command.to_owned();
     }
+    if let Some(path) = text("file_path") {
+        if let (Some(old), Some(new)) = (text("old_string"), text("new_string")) {
+            let shown = ["file_path", "old_string", "new_string"];
+            return file_detail(path, &changed_lines(old, new), tool_input, &shown);
+        }
+        if let Some(content) = text("content") {
+            return file_detail(path, content, tool_input, &["file_path", "content"]);
+        }
+    }
+    serde_json::to_string_pretty(tool_input).unwrap_or_default()
+}
+
+/// A file's path, every field of `tool_input` not already `shown`, then `body`.
+fn file_detail(path: &str, body: &str, tool_input: &Value, shown: &[&str]) -> String {
+    // One line, so nothing in the path passes for a part of the body.
+    let mut detail = path.replace(char::is_control, "\u{fffd}");
+    for (key, value) in tool_input.as_object().into_iter().flatten() {
+        if !shown.contains(&key.as_str()) {
+            detail.push_str(&format!("\n{key}: {value}"));
+        }
+    }
+    detail.push_str("\n\n");
+    detail.push_str(body);
+    detail
+}
+
+/// Unchanged lines kept on each side of a change, to place it.
+const CONTEXT_LINES: usize = 3;
+
+/// The lines `old` and `new` differ in, `-` for those taken out and `+` for those put in,
+/// between a few they share at either end.
+// ponytail: one changed block from the first difference to the last, so two far apart
+// repeat the lines between them; a real diff would split those if they turn up often.
+fn changed_lines(old: &str, new: &str) -> String {
+    // Not `str::lines`, which would hide a change to the line breaks themselves.
+    let [old, new] = [old, new].map(|text| -> Vec<&str> {
+        match text {
+            "" => Vec::new(),
+            _ => text.split('\n').collect(),
+        }
+    });
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let rest = old[head..].iter().rev().zip(new[head..].iter().rev());
+    let tail = rest.take_while(|(a, b)| a == b).count();
+    let (old_end, new_end) = (old.len() - tail, new.len() - tail);
+
+    let mut shown = Vec::new();
+    let mut push = |mark: &str, lines: &[&str]| {
+        shown.extend(lines.iter().map(|line| format!("{mark} {line}")));
+    };
+    push(" ", &old[head.saturating_sub(CONTEXT_LINES)..head]);
+    push("-", &old[head..old_end]);
+    push("+", &new[head..new_end]);
+    push(" ", &old[old_end..old.len().min(old_end + CONTEXT_LINES)]);
+    shown.join("\n")
 }
 
 /// The first suggestion that adds allow rules, with the words the card puts on it:
@@ -479,14 +536,46 @@ mod tests {
     }
 
     #[test]
-    fn non_shell_tools_show_their_whole_input() {
-        let input = json!({ "file_path": "src/main.rs", "old_string": "a", "new_string": "b" });
-        let detail = tool_detail(&input);
+    fn other_tools_show_their_whole_input() {
+        let detail = tool_detail(&json!({ "url": "https://example.com", "depth": 2 }));
         assert!(
-            detail.contains("\"file_path\": \"src/main.rs\""),
+            detail.contains("\"url\": \"https://example.com\""),
             "{detail}"
         );
-        assert!(detail.contains("\"new_string\": \"b\""), "{detail}");
+        assert!(detail.contains("\"depth\": 2"), "{detail}");
+    }
+
+    #[test]
+    fn edits_show_the_lines_they_change() {
+        let edit = json!({
+            "file_path": "src/main.rs",
+            "old_string": "one\ntwo\nthree\nfour\nold\nlast",
+            "new_string": "one\ntwo\nthree\nfour\nnew\nnewer\nlast",
+            "replace_all": true,
+        });
+        assert_eq!(
+            tool_detail(&edit),
+            "src/main.rs\nreplace_all: true\n\n  two\n  three\n  four\n- old\n+ new\n+ newer\n  last"
+        );
+    }
+
+    #[test]
+    fn every_edit_shows_a_change() {
+        for (old, new, want) in [
+            ("", "a\nb", "+ a\n+ b"),
+            ("a\nb", "", "- a\n- b"),
+            ("a", "a\na", "  a\n+ a"),
+            ("a\n", "a", "  a\n- "),
+            ("a\r\nb", "a\nb", "- a\r\n+ a\n  b"),
+        ] {
+            assert_eq!(changed_lines(old, new), want, "{old:?} to {new:?}");
+        }
+    }
+
+    #[test]
+    fn writes_show_the_file_and_a_path_stays_on_one_line() {
+        let write = json!({ "file_path": "a.txt\n+ b.txt", "content": "x\ny" });
+        assert_eq!(tool_detail(&write), "a.txt\u{fffd}+ b.txt\n\nx\ny");
     }
 
     #[test]

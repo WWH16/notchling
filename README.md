@@ -161,8 +161,8 @@ How a permission request works:
 
 - The notch shows the tool, what Claude says the call does (the line Claude Code shows
   above the command) and the **full** command or input, with Allow, Deny and
-  "Open in app". A command too long for the card fades out at the bottom with
-  "+N lines"; scroll to read the rest.
+  "Open in app". An edit shows the lines it takes out and puts in. A command too long
+  for the card fades out at the bottom with "+N lines"; scroll to read the rest.
 - When Claude Code suggests an allow rule for the call, the card offers it by name,
   such as "Always allow in this project: Bash(cargo build:*)". Clicking it allows the
   call and has Claude Code keep that rule; notchling keeps no rules of its own.

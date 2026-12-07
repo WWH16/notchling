@@ -58,6 +58,7 @@ fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
         session_id: input.session_id.clone(),
         project: hook::project_name(&input.cwd),
         ancestors,
+        transcript: None,
     };
     match input.hook_event_name {
         HookEvent::BeforeTool => Some(Event::PermissionRequest {
@@ -145,6 +146,7 @@ mod tests {
                     session_id: "s1".to_owned(),
                     project: "site".to_owned(),
                     ancestors: vec![7],
+                    transcript: None,
                 },
                 tool: "run_shell_command".to_owned(),
                 description: "Run the tests".to_owned(),

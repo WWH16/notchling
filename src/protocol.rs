@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Read, Write};
+use std::path::PathBuf;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,10 @@ pub struct Origin {
     pub project: String,
     /// Process ids from the hook's parent upward, used to find the window to focus.
     pub ancestors: Vec<u32>,
+    /// Claude Code's transcript of the session, read to see a turn the user interrupted.
+    /// `None` for Gemini, and on messages from older notchling hooks.
+    #[serde(default)]
+    pub transcript: Option<PathBuf>,
 }
 
 /// An AI coding CLI whose activity can arrive through hooks.
@@ -195,6 +200,7 @@ mod tests {
             session_id: "s1".to_owned(),
             project: "notchling".to_owned(),
             ancestors: vec![10, 20],
+            transcript: None,
         }
     }
 

@@ -21,6 +21,7 @@ mod start_menu;
 mod status;
 mod system;
 mod toast;
+mod transcript;
 mod usage;
 mod usage_history;
 mod window;
@@ -101,8 +102,8 @@ const NEEDS_INPUT_ALERT: Duration = Duration::from_secs(15);
 /// How long a usage alert stays on the notch.
 const USAGE_ALERT: Duration = Duration::from_secs(10);
 
-/// How often silent sessions are checked against the keep-awake safety window, and the
-/// working time on the notch ticks; it shows seconds.
+/// How often silent sessions are checked against the keep-awake safety window and for an
+/// interrupt, and the working time on the notch ticks; it shows seconds.
 const AWAKE_CHECK: Duration = Duration::from_secs(1);
 
 /// How often Claude Code's logs are checked; each check parses only appended lines.
@@ -1361,7 +1362,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
         {
             // Claude goes back to work on the reply, with no prompt event to say so.
             let mut awake = lock_awake(&working);
-            awake.started(session_id, Instant::now());
+            awake.started(session_id, None, Instant::now());
             show_activity(&notch, &awake);
         }
         show_requests(&notch, &mut requests);
@@ -1401,7 +1402,11 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
     let weak = notch.as_weak();
     awake_check.start(TimerMode::Repeated, AWAKE_CHECK, move || {
         let mut awake = lock_awake(&expiring);
-        awake.expire(Instant::now());
+        let now = Instant::now();
+        // ponytail: reads a transcript's last 64 KB per working session every tick on the
+        // UI thread; check only when the file grew if that ever stalls the notch.
+        awake.end_interrupted(now, transcript::interrupted_ago);
+        awake.expire(now);
         if let Some(notch) = weak.upgrade() {
             show_activity(&notch, &awake);
         }
@@ -1491,19 +1496,19 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
             // if two working at once ever show the wrong one for long.
             Update::Session(Event::PromptSubmitted { origin }) => {
                 let mut awake = lock_awake(&awake);
-                awake.started(origin.session_id, Instant::now());
+                awake.started(origin.session_id, origin.transcript, Instant::now());
                 notch.set_activity_status(THINKING.into());
                 show_activity(&notch, &awake);
             }
             Update::Session(Event::ToolSettled { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
-                awake.active(&origin.session_id, Instant::now());
+                awake.active(&origin.session_id, origin.transcript, Instant::now());
                 notch.set_activity_status(THINKING.into());
                 show_activity(&notch, &awake);
             }
             Update::Session(Event::ToolStarted { origin, activity }) => {
                 let mut awake = lock_awake(&awake);
-                awake.active(&origin.session_id, Instant::now());
+                awake.active(&origin.session_id, origin.transcript, Instant::now());
                 notch.set_activity_status(activity.into());
                 show_activity(&notch, &awake);
             }

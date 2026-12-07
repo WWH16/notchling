@@ -604,6 +604,12 @@ Suggested UI polish:
   longer floats off a side edge while Claude works, and the side panel is 250 px, so
   "Weekly (all models)" fits beside its share. Checked live on the left and right
   edges, idle, working and open. Commit `fix: stand the notch upright on side edges`.
+- [x] **12.7** An interrupted turn stops the working notch. Esc runs no hook, not even
+  `Stop`, so the notch kept counting until the two-hour safety release. Hook messages
+  now carry the session's `transcript_path`, and every second the notch reads the end
+  of each working session's transcript: a last message of `[Request interrupted by
+  user` logged after the turn began ends that turn. See FINDINGS.md. Commit
+  `fix: end the working notch when a turn is interrupted`.
 
 ## Deviations from SPEC.md
 

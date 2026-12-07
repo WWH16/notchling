@@ -6,7 +6,7 @@
 //! its own dialog. It never approves anything on its own.
 
 use std::io::{self, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 
@@ -48,6 +48,7 @@ struct HookInput {
     last_assistant_message: String,
     /// The permission updates Claude Code suggests for a request, such as an allow rule.
     permission_suggestions: Vec<Value>,
+    transcript_path: Option<PathBuf>,
 }
 
 /// Runs the background activity hook: tells the notch which tool Claude is about to use.
@@ -67,6 +68,7 @@ pub fn run_activity() {
         session_id: input.session_id,
         project: project_name(&input.cwd),
         ancestors: Vec::new(),
+        transcript: input.transcript_path,
     };
     // Nothing waits for an answer; a notch that is not running just misses the update.
     let _ = ask_notch(&Event::ToolStarted { origin, activity });
@@ -194,6 +196,7 @@ fn to_event(input: &HookInput, ancestors: Vec<u32>) -> Option<Event> {
         session_id: input.session_id.clone(),
         project: project_name(&input.cwd),
         ancestors,
+        transcript: input.transcript_path.clone(),
     };
     match input.hook_event_name.as_str() {
         // A question is answered before it runs, through PreToolUse; a permission card

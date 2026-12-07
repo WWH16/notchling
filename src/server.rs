@@ -20,6 +20,10 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 /// Something the UI should react to.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one update per hook event; boxing would only complicate the UI's matches"
+)]
 pub enum Update {
     /// A second launch asked the running app to open and pin the detail panel.
     ShowPanel,

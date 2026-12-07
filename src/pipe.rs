@@ -302,6 +302,7 @@ mod tests {
                 session_id: "s".to_owned(),
                 project: "p".to_owned(),
                 ancestors: vec![1],
+                transcript: None,
             },
             message: String::new(),
         };

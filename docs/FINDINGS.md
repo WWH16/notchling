@@ -95,6 +95,21 @@ explicit timeout slightly above the notch's own wait, so the notch always gives 
   not after the hook returns as V1 read it; the notch ignores that type either way.
 - Not tried live yet: step 10.3 checks that a `session` rule stops the next prompt.
 
+### Interrupted turns (2026-12-06, Claude Code 2.1.335, hooks docs read the same day)
+
+- The docs say `Stop` "does not run if the stoppage occurred due to a user interrupt",
+  and no other hook fires for one. Esc also cancels pending `PostToolUse` hooks.
+- Every payload carries `transcript_path`. On an interrupt Claude Code logs a user
+  message whose text is `[Request interrupted by user]`, or `... for tool use]` when a
+  tool was running. Until the next prompt only bookkeeping rows follow it
+  (`queue-operation`, `data-flow-records`, `last-prompt`), never another `user` or
+  `assistant` row.
+- The transcript is written asynchronously, so a new prompt's row can land after its
+  `UserPromptSubmit`. The notch counts an interrupt only if its timestamp falls after
+  the turn began.
+- Not handled: `StopFailure` (a turn ended by an API error) and `SessionEnd` (a session
+  closed mid-turn) are not hooked. Those turns still end at the two-hour safety release.
+
 ### Compared with CodeIsland (2026-11-10)
 
 CodeIsland (macOS, Swift, 30+ agents) is the same idea. For Claude Code it does what

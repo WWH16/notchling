@@ -5,6 +5,7 @@
 //! request to the calling thread, so every method must run on the UI thread.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
@@ -17,11 +18,15 @@ pub const SAFETY_RELEASE: Duration = Duration::from_secs(2 * 60 * 60);
 /// turn that just ended. Those reports run in the background, so one can arrive late.
 const STRAGGLER_WINDOW: Duration = Duration::from_secs(5);
 
-/// When a working session started its turn and when it was last heard from.
-#[derive(Debug, Clone, Copy)]
+/// When a working session started its turn, when it was last heard from, and where
+/// its transcript is.
+#[derive(Debug, Clone)]
 struct Work {
     since: Instant,
     heard: Instant,
+    /// Read for an interrupt, which no hook reports. `None` for Gemini, and after a reply
+    /// from the notch until the session's next tool call says where it is.
+    transcript: Option<PathBuf>,
 }
 
 /// Sessions currently working, and whether sleep is being blocked for them.
@@ -35,11 +40,12 @@ pub struct KeepAwake {
 
 impl KeepAwake {
     /// A session started working, e.g. the user sent a prompt.
-    pub fn started(&mut self, session_id: String, now: Instant) {
+    pub fn started(&mut self, session_id: String, transcript: Option<PathBuf>, now: Instant) {
         self.stopped.remove(&session_id);
         let work = Work {
             since: now,
             heard: now,
+            transcript,
         };
         self.working.insert(session_id, work);
         self.apply();
@@ -48,7 +54,7 @@ impl KeepAwake {
     /// A session ran a tool, so it is working even if no prompt was seen: the notch
     /// started mid-turn, or Claude went on after the user answered it. Its working time
     /// keeps counting from where it began.
-    pub fn active(&mut self, session_id: &str, now: Instant) {
+    pub fn active(&mut self, session_id: &str, transcript: Option<PathBuf>, now: Instant) {
         let straggler = self
             .stopped
             .get(session_id)
@@ -57,11 +63,17 @@ impl KeepAwake {
             return;
         }
         match self.working.get_mut(session_id) {
-            Some(work) => work.heard = now,
+            Some(work) => {
+                work.heard = now;
+                if transcript.is_some() {
+                    work.transcript = transcript;
+                }
+            }
             None => {
                 let work = Work {
                     since: now,
                     heard: now,
+                    transcript,
                 };
                 self.working.insert(session_id.to_owned(), work);
             }
@@ -74,6 +86,30 @@ impl KeepAwake {
         self.working.remove(session_id);
         self.stopped.insert(session_id.to_owned(), now);
         self.apply();
+    }
+
+    /// Stops the sessions whose turn the user interrupted, which no hook reports.
+    /// `interrupted_ago` reads a transcript and says how long ago its last turn was
+    /// interrupted, if it was; an interrupt from before a turn began ended an earlier one.
+    pub fn end_interrupted(
+        &mut self,
+        now: Instant,
+        interrupted_ago: impl Fn(&Path) -> Option<Duration>,
+    ) {
+        let interrupted: Vec<String> = self
+            .working
+            .iter()
+            .filter(|(_, work)| {
+                work.transcript
+                    .as_deref()
+                    .and_then(&interrupted_ago)
+                    .is_some_and(|ago| ago < now.saturating_duration_since(work.since))
+            })
+            .map(|(session_id, _)| session_id.clone())
+            .collect();
+        for session_id in interrupted {
+            self.stopped(&session_id, now);
+        }
     }
 
     /// How many sessions are working at `now`, and for how long the longest-running one
@@ -128,8 +164,8 @@ mod tests {
     fn holds_while_any_session_works() {
         let now = Instant::now();
         let mut awake = KeepAwake::default();
-        awake.started("a".to_owned(), now);
-        awake.started("b".to_owned(), now);
+        awake.started("a".to_owned(), None, now);
+        awake.started("b".to_owned(), None, now);
         assert!(awake.holding);
         awake.stopped("a", now);
         assert!(awake.holding, "b is still working");
@@ -141,10 +177,10 @@ mod tests {
     fn a_tool_call_marks_its_session_working_and_keeps_its_start() {
         let start = Instant::now();
         let mut awake = KeepAwake::default();
-        awake.active("a", start);
+        awake.active("a", None, start);
         assert!(awake.holding, "seen mid-turn, with no prompt");
         let later = start + Duration::from_secs(120);
-        awake.active("a", later);
+        awake.active("a", None, later);
         assert_eq!(awake.activity(later), Some((1, Duration::from_secs(120))));
 
         // Heard from at `later`, so the safety window runs from there.
@@ -158,11 +194,11 @@ mod tests {
     fn a_late_report_from_a_finished_turn_does_not_restart_it() {
         let start = Instant::now();
         let mut awake = KeepAwake::default();
-        awake.started("a".to_owned(), start);
+        awake.started("a".to_owned(), None, start);
         awake.stopped("a", start);
-        awake.active("a", start + Duration::from_secs(1));
+        awake.active("a", None, start + Duration::from_secs(1));
         assert!(!awake.holding, "a straggler");
-        awake.active("a", start + STRAGGLER_WINDOW);
+        awake.active("a", None, start + STRAGGLER_WINDOW);
         assert!(awake.holding, "a new turn's tool call");
     }
 
@@ -171,8 +207,8 @@ mod tests {
         let start = Instant::now();
         let mut awake = KeepAwake::default();
         assert_eq!(awake.activity(start), None);
-        awake.started("a".to_owned(), start);
-        awake.started("b".to_owned(), start + Duration::from_secs(60));
+        awake.started("a".to_owned(), None, start);
+        awake.started("b".to_owned(), None, start + Duration::from_secs(60));
         let later = start + Duration::from_secs(300);
         assert_eq!(awake.activity(later), Some((2, Duration::from_secs(300))));
         awake.stopped("a", later);
@@ -183,10 +219,28 @@ mod tests {
     fn silent_sessions_are_released_after_the_safety_window() {
         let start = Instant::now();
         let mut awake = KeepAwake::default();
-        awake.started("a".to_owned(), start);
+        awake.started("a".to_owned(), None, start);
         awake.expire(start + SAFETY_RELEASE - Duration::from_secs(1));
         assert!(awake.holding, "still inside the window");
         awake.expire(start + SAFETY_RELEASE);
+        assert!(!awake.holding);
+    }
+
+    #[test]
+    fn an_interrupt_ends_its_turn_but_not_the_next_one() {
+        let start = Instant::now();
+        let mut awake = KeepAwake::default();
+        let transcript = PathBuf::from("a.jsonl");
+        awake.started("a".to_owned(), Some(transcript.clone()), start);
+        let later = start + Duration::from_secs(10);
+        awake.end_interrupted(later, |_| Some(Duration::from_secs(20)));
+        assert!(awake.holding, "interrupted before this turn began");
+        awake.end_interrupted(later, |_| None);
+        assert!(awake.holding, "not interrupted");
+        awake.end_interrupted(later, |path| {
+            (path == transcript).then_some(Duration::from_secs(3))
+        });
+        assert_eq!(awake.activity(later), None);
         assert!(!awake.holding);
     }
 

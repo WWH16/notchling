@@ -1434,12 +1434,15 @@ export component Notch inherits Window {
     private property <bool> ring-shown: self.show-usage && self.ears-shown;
     private property <length> ear-inset: 22px;
     private property <length> ear-gap: 10px * Theme.text-scale;
+    // What Claude is doing stands as far from the readings as they do from each other, so
+    // it does not read as part of the last one.
+    private property <length> trail-gap: self.vertical ? self.ear-gap : 16px;
     // Upright on a side edge, the ears sit above and below the readings instead.
     private property <bool> trail-shown: self.ears-shown && self.working;
     private property <length> lead-room: !self.lead-shown ? 0
         : (self.vertical ? lead-ear.preferred-height : lead-ear.preferred-width) + self.ear-gap;
     private property <length> trail-room: !self.trail-shown ? 0
-        : (self.vertical ? trail-ear.preferred-height : trail-ear.preferred-width) + self.ear-gap;
+        : (self.vertical ? trail-ear.preferred-height : trail-ear.preferred-width) + self.trail-gap;
     private property <length> drawn-lead-room: self.lead-room;
     private property <length> drawn-trail-room: self.trail-room;
     animate drawn-lead-room, drawn-trail-room {
@@ -1846,8 +1849,8 @@ export component Notch inherits Window {
                 }
                 trail-ear := HorizontalLayout {
                     x: root.vertical ? root.pinned-x(root.core-width) + (root.core-width - self.width) / 2
-                        : idle-wide.x + idle-wide.width + root.ear-gap;
-                    y: root.vertical ? idle-tall.y + idle-tall.height + root.ear-gap : 0;
+                        : idle-wide.x + idle-wide.width + root.trail-gap;
+                    y: root.vertical ? idle-tall.y + idle-tall.height + root.trail-gap : 0;
                     width: self.preferred-width;
                     height: root.vertical ? self.preferred-height : parent.height;
                     spacing: 6px;

@@ -625,6 +625,9 @@ Suggested UI polish:
   their labels. They sat 3 to 6 px right of them, since a reading holds the width of
   "00%" with its text against the right edge, which only suits the flat pill. Commit
   `fix: centre the readings on a side edge`.
+- [x] **13.3** The working status keeps the same 16 px from the last reading as the
+  readings keep from each other. At 10 px, "1% Editing main.rs" read as one phrase.
+  Commit `fix: set the working status apart from the readings`.
 
 ## Deviations from SPEC.md
 

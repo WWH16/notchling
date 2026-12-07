@@ -713,6 +713,8 @@ Suggested UI polish:
   the light panel, an option's description under the pointer, and a keycap in light
   mode (3.2 to 4.5:1, now all over 4.5:1). Commit `fix: raise the contrast of switches
   and small text`.
+- [x] **13.27** The Settings window grows with Windows' text size, as the notch always
+  has. Commit `fix: grow the settings window with the text size`.
 
 ## Deviations from SPEC.md
 

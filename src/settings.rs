@@ -232,13 +232,14 @@ fn show_hooks(settings: &Settings) {
     settings.set_hooks_status(status.into());
 }
 
-/// Matches the window to Windows' app mode and "Show animations", repainting its frame
-/// when the mode changes.
+/// Matches the window to Windows' app mode, text size and "Show animations", repainting
+/// its frame when the mode changes.
 pub fn follow_system(settings: &Settings) {
     let light = window::light_theme();
     let changed = settings.get_light() != light;
     settings.set_light(light);
     settings.set_reduce_motion(!window::animations_enabled());
+    settings.set_text_scale(window::text_scale());
     if changed {
         window::tint_frame(settings.window(), light);
     }

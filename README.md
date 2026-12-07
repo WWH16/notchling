@@ -127,9 +127,9 @@ moves it to the notch and opens the panel; Ctrl+Alt+P or Escape gives it back. T
 moves between the buttons, Space or Enter presses one, 1 to 9 pick an option of a
 question, the arrow keys scroll, and the menu key opens the right-click menu.
 
-The notch grows with Windows' text size (Settings, Accessibility, Text size), and the
-hover panel and Settings window follow Windows' Light or Dark app mode (Settings,
-Personalization, Colors).
+The notch and the Settings window grow with Windows' text size (Settings,
+Accessibility, Text size), and the hover panel and Settings window follow Windows' Light
+or Dark app mode (Settings, Personalization, Colors).
 
 With Windows' "Show animations" turned off (Settings, Accessibility, Visual effects),
 the notch changes shape at once instead of morphing and gliding.

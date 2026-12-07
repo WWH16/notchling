@@ -39,6 +39,11 @@ global Look {
     out property <color> gemini: #4c8df6;
     // Inter, which notch.slint bundles.
     out property <string> font: "Inter";
+    // Windows' text size, 1 at 100%. Text and the controls holding it grow with it.
+    in-out property <float> scale: 1;
+    out property <length> size-hint: 12px * self.scale;
+    out property <length> size-text: 13px * self.scale;
+    out property <length> size-title: 20px * self.scale;
     out property <duration> quick: self.reduce-motion ? 0ms : 120ms;
     out property <duration> slide: self.reduce-motion ? 0ms : 240ms;
 }
@@ -46,21 +51,21 @@ global Look {
 component Title inherits Text {
     color: Look.text;
     font-family: Look.font;
-    font-size: 13px;
+    font-size: Look.size-text;
     vertical-alignment: center;
 }
 
 component Hint inherits Text {
     color: Look.muted;
     font-family: Look.font;
-    font-size: 12px;
+    font-size: Look.size-hint;
     wrap: word-wrap;
 }
 
 // A keycap, for the global shortcuts.
 component Keycap inherits Rectangle {
     in property <string> label;
-    height: 20px;
+    height: 20px * Look.scale;
     width: max(self.height, cap.preferred-width + 10px);
     border-radius: 5px;
     background: Look.field;
@@ -71,7 +76,7 @@ component Keycap inherits Rectangle {
         text: root.label;
         color: Look.muted;
         font-family: Look.font;
-        font-size: 12px;
+        font-size: Look.size-hint;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -84,8 +89,8 @@ component Switch inherits Rectangle {
     in property <bool> checked;
     in property <bool> caution;
     in property <bool> focused;
-    width: 36px;
-    height: 20px;
+    width: 36px * Look.scale;
+    height: 20px * Look.scale;
     border-radius: self.height / 2;
     background: !self.checked ? Look.track : self.caution ? Look.caution : Look.text;
     animate background { duration: Look.quick; }
@@ -101,8 +106,8 @@ component Switch inherits Rectangle {
     }
 
     Rectangle {
-        width: 16px;
-        height: 16px;
+        width: root.height - 4px;
+        height: self.width;
         y: 2px;
         x: root.checked ? root.width - self.width - 2px : 2px;
         animate x {
@@ -122,7 +127,7 @@ component Row inherits Rectangle {
     in property <string> hint;
     in property <color> hint-color: Look.muted;
     in property <bool> divider: true;
-    min-height: max(46px, line.preferred-height);
+    min-height: max(46px * Look.scale, line.preferred-height);
 
     if root.divider: Rectangle {
         x: 16px;
@@ -167,7 +172,7 @@ component ToggleRow inherits Rectangle {
     in property <color> dot: transparent;
     in property <[string]> keys;
     in-out property <bool> checked;
-    min-height: max(46px, line.preferred-height);
+    min-height: max(46px * Look.scale, line.preferred-height);
     accessible-role: checkbox;
     accessible-label: self.title;
     accessible-description: self.hint;
@@ -202,9 +207,9 @@ component ToggleRow inherits Rectangle {
                 if root.dot != transparent: VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
+                        width: 8px * Look.scale;
+                        height: self.width;
+                        border-radius: self.width / 2;
                         background: root.dot;
                     }
                 }
@@ -254,8 +259,8 @@ component Action inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
     callback clicked();
-    height: 32px;
-    width: max(84px, label.preferred-width + 32px);
+    height: 32px * Look.scale;
+    width: max(84px * Look.scale, label.preferred-width + 32px);
     border-radius: self.height / 2;
     border-width: self.primary ? 0 : 1px;
     border-color: focus.has-focus ? Look.text.with-alpha(0.7) : Look.edge;
@@ -283,7 +288,7 @@ component Action inherits Rectangle {
         text: root.text;
         color: root.primary ? Look.base : Look.text;
         font-family: Look.font;
-        font-size: 13px;
+        font-size: Look.size-text;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -312,7 +317,7 @@ component StepButton inherits Rectangle {
     in property <bool> plus;
     in property <bool> enabled: true;
     callback clicked();
-    width: 28px;
+    width: 28px * Look.scale;
     border-radius: 6px;
     background: touch.pressed ? Look.edge : touch.has-hover && self.enabled ? Look.hover : transparent;
     accessible-role: button;
@@ -323,14 +328,14 @@ component StepButton inherits Rectangle {
     }
 
     Rectangle {
-        width: 10px;
+        width: 10px * Look.scale;
         height: 1.5px;
         border-radius: 1px;
         background: root.enabled ? Look.text : Look.muted.with-alpha(0.5);
     }
     if root.plus: Rectangle {
         width: 1.5px;
-        height: 10px;
+        height: 10px * Look.scale;
         border-radius: 1px;
         background: root.enabled ? Look.text : Look.muted.with-alpha(0.5);
     }
@@ -352,8 +357,8 @@ component Stepper inherits Rectangle {
     in property <int> step: 1;
     in property <string> unit;
     in-out property <int> value;
-    width: 132px;
-    height: 32px;
+    width: 132px * Look.scale;
+    height: 32px * Look.scale;
     border-radius: 9px;
     background: Look.field;
     border-width: 1px;
@@ -400,7 +405,7 @@ component Stepper inherits Rectangle {
                 text: root.value;
                 color: Look.text;
                 font-family: Look.font;
-                font-size: 13px;
+                font-size: Look.size-text;
                 font-weight: 600;
                 vertical-alignment: center;
                 horizontal-alignment: right;
@@ -440,7 +445,7 @@ component Stepper inherits Rectangle {
                 text: root.unit;
                 color: Look.muted;
                 font-family: Look.font;
-                font-size: 13px;
+                font-size: Look.size-text;
                 vertical-alignment: center;
             }
         }
@@ -474,7 +479,7 @@ component Select inherits Rectangle {
         root.current-index = index;
         menu.close();
     }
-    height: 32px;
+    height: 32px * Look.scale;
     border-radius: 9px;
     background: touch.has-hover ? Look.hover : Look.field;
     border-width: 1px;
@@ -495,14 +500,14 @@ component Select inherits Rectangle {
             text: root.model[root.current-index];
             color: Look.text;
             font-family: Look.font;
-            font-size: 13px;
+            font-size: Look.size-text;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
         }
         Path {
-            width: 10px;
-            height: 6px;
+            width: 10px * Look.scale;
+            height: 6px * Look.scale;
             y: (parent.height - self.height) / 2;
             commands: "M1 1L5 5L9 1";
             viewbox-width: 10;
@@ -569,7 +574,7 @@ component Select inherits Rectangle {
                 padding: 5px;
                 spacing: 1px;
                 for item[index] in root.model: Rectangle {
-                    height: 32px;
+                    height: 32px * Look.scale;
                     border-radius: 8px;
                     background: pick.has-hover ? Look.hover : transparent;
                     border-width: index == root.marked ? 1.5px : 0;
@@ -588,8 +593,8 @@ component Select inherits Rectangle {
                         padding-right: 10px;
                         spacing: 10px;
                         Path {
-                            width: 12px;
-                            height: 9px;
+                            width: 12px * Look.scale;
+                            height: 9px * Look.scale;
                             y: (parent.height - self.height) / 2;
                             commands: "M1 4.5L4.5 8L11 1";
                             viewbox-width: 12;
@@ -602,7 +607,7 @@ component Select inherits Rectangle {
                             text: item;
                             color: Look.text;
                             font-family: Look.font;
-                            font-size: 13px;
+                            font-size: Look.size-text;
                             font-weight: index == root.current-index ? 600 : 400;
                             vertical-alignment: center;
                             overflow: elide;
@@ -635,7 +640,7 @@ component Section inherits VerticalLayout {
             text: root.title;
             color: Look.muted;
             font-family: Look.font;
-            font-size: 13px;
+            font-size: Look.size-text;
             font-weight: 600;
         }
     }
@@ -658,7 +663,7 @@ component Section inherits VerticalLayout {
 export component Mark inherits Rectangle {
     in property <color> ink: Look.text;
     in property <color> page: Look.base;
-    width: 44px;
+    width: 44px * Look.scale;
     height: self.width * 128 / 224;
 
     Path {
@@ -698,11 +703,12 @@ export component Mark inherits Rectangle {
 
 export component Settings inherits Window {
     title: "Notchling settings";
-    out property <length> open-width: 540px;
-    out property <length> open-height: 700px;
+    // What is too tall for the screen scrolls.
+    out property <length> open-width: 540px * self.text-scale;
+    out property <length> open-height: 700px * self.text-scale;
     preferred-width: self.open-width;
     preferred-height: self.open-height;
-    min-width: 440px;
+    min-width: 440px * self.text-scale;
     min-height: 420px;
     background: Look.base;
     default-font-family: Look.font;
@@ -731,6 +737,7 @@ export component Settings inherits Window {
     in-out property <bool> track-gemini;
     in property <bool> light;
     in property <bool> reduce-motion;
+    in-out property <float> text-scale <=> Look.scale;
     in property <[ConnectionInfo]> connections;
     changed light => {
         Look.light = self.light;
@@ -769,7 +776,7 @@ export component Settings inherits Window {
                 Text {
                     text: "Settings";
                     color: Look.text;
-                    font-size: 20px;
+                    font-size: Look.size-title;
                     font-weight: 700;
                     letter-spacing: -0.2px;
                 }
@@ -808,7 +815,7 @@ export component Settings inherits Window {
                             title: "Display";
                             divider: false;
                             Select {
-                                width: 230px;
+                                width: 230px * Look.scale;
                                 label: "Display";
                                 model: root.monitors;
                                 current-index <=> root.monitor-index;
@@ -932,7 +939,7 @@ export component Settings inherits Window {
                             title: "Gemini requests per day";
                             hint: "Your daily limit; Gemini's share is estimated against it.";
                             Stepper {
-                                width: 150px;
+                                width: 150px * Look.scale;
                                 label: "Gemini requests per day";
                                 minimum: 1;
                                 maximum: 100000;
@@ -1016,7 +1023,7 @@ export component Settings inherits Window {
                                     spacing: 12px;
                                     Hint {
                                         text: line.name;
-                                        width: 56px;
+                                        width: 56px * Look.scale;
                                         wrap: no-wrap;
                                     }
                                     Hint {
@@ -1081,7 +1088,7 @@ export component Settings inherits Window {
             Text {
                 text: root.error;
                 color: Look.bad;
-                font-size: 12px;
+                font-size: Look.size-hint;
                 wrap: word-wrap;
                 vertical-alignment: center;
                 horizontal-stretch: 1;

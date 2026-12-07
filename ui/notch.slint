@@ -2000,7 +2000,8 @@ export component Notch inherits Window {
         // tab alike. It runs along the pill, so down a tab. Strips, since a gradient's
         // middle stop drew a dark seam in the software renderer.
         if root.sheen-on: sheen := Rectangle {
-            private property <int> strips: 64;
+            // Each strip costs time in every frame; fewer than this and the steps show.
+            private property <int> strips: 40;
             private property <length> strip: self.band / self.strips;
             private property <length> run: root.vertical ? parent.height : parent.width;
             private property <length> across: root.vertical ? parent.width : parent.height;

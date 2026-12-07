@@ -727,6 +727,9 @@ Suggested UI polish:
 - [x] **14.1** A debug build, as `cargo run` starts, draws as fast as a release build. A
   frame of the working notch took 3.4 ms unoptimized, measured offscreen; now 0.5 ms.
   Commit `perf: optimize the drawing code in debug builds`.
+- [x] **14.2** The working glow is drawn in 40 strips instead of 64, so a frame of it
+  takes a fifth to a third less time. At 16 strips the glow showed bands. Commit
+  `perf: draw the working glow in fewer strips`.
 
 ## Deviations from SPEC.md
 

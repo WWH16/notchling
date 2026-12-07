@@ -708,6 +708,11 @@ Suggested UI polish:
   move a ring, Enter or Space picks what it is on and Escape closes it. The keyboard
   could open it, but only the mouse could then pick. Commit `fix: pick from an open
   list with the keyboard`.
+- [x] **13.26** More contrast where there was too little: a switch that is off in
+  Settings (1.3:1, now over 3:1), the shortcuts on Allow and Deny, a status chip on
+  the light panel, an option's description under the pointer, and a keycap in light
+  mode (3.2 to 4.5:1, now all over 4.5:1). Commit `fix: raise the contrast of switches
+  and small text`.
 
 ## Deviations from SPEC.md
 

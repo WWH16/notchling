@@ -576,9 +576,11 @@ component ProviderChips inherits HorizontalLayout {
     spacing: 8px;
 
     if root.status == Health.degraded || root.status == Health.down: Chip {
+        private property <color> tint: root.status == Health.down ? Theme.bad : Theme.warn;
         text: root.status == Health.down ? "Outage" : "Degraded";
-        ink: root.status == Health.down ? Theme.bad : Theme.warn;
-        fill: self.ink.with-alpha(0.16);
+        // Deeper on a light panel, where the tint alone reads at under 4:1 on itself.
+        ink: Theme.light-panel ? self.tint.darker(0.2) : self.tint;
+        fill: self.tint.with-alpha(0.16);
         horizontal-stretch: 0;
     }
     if root.estimated: Chip {
@@ -841,6 +843,8 @@ component OptionButton inherits Rectangle {
         }
         if root.option.description != "": Label {
             text: root.option.description;
+            // Brighter while the option under it is.
+            color: touch.has-hover ? Theme.code-text : Theme.muted;
             wrap: word-wrap;
         }
     }
@@ -908,7 +912,7 @@ component PillButton inherits Rectangle {
         }
         if root.shortcut != "": Text {
             text: root.shortcut;
-            color: root.ink.with-alpha(0.7);
+            color: root.ink;
             font-family: Theme.font;
             font-size: Theme.size-label;
             font-weight: 500;

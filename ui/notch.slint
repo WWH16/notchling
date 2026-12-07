@@ -845,13 +845,20 @@ component PillButton inherits Rectangle {
 
 component LinkButton inherits Rectangle {
     in property <string> label;
+    // As on a `PillButton`.
+    in property <bool> armed: true;
+    in property <float> progress: 0.6;
     callback clicked();
     width: link-text.preferred-width;
     height: 28px * Theme.text-scale;
+    opacity: self.armed ? 1 : 0.35 + 0.65 * clamp(self.progress, 0, 1);
     accessible-role: button;
     accessible-label: self.label;
+    accessible-enabled: self.armed;
     accessible-action-default => {
-        root.clicked();
+        if root.armed {
+            root.clicked();
+        }
     }
 
     link-text := Text {
@@ -865,6 +872,7 @@ component LinkButton inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: root.armed;
         clicked => {
             root.clicked();
         }
@@ -2435,8 +2443,12 @@ export component Notch inherits Window {
 
             HorizontalLayout {
                 spacing: 8px;
+                // Claude Code asks again in its own dialog; Gemini has no such dialog, so
+                // the call is denied and Gemini may try it again.
                 LinkButton {
-                    label: root.request-agent == Provider.gemini ? "Back to Gemini" : "Open in app";
+                    label: root.request-agent == Provider.gemini ? "Deny, retry in Gemini" : "Open in app";
+                    armed: root.request-armed;
+                    progress: root.arming;
                     clicked => {
                         root.decide(root.request-id, Choice.ask-in-app);
                     }
@@ -2558,6 +2570,8 @@ export component Notch inherits Window {
                 spacing: 8px;
                 LinkButton {
                     label: "Open in app";
+                    armed: root.request-armed;
+                    progress: root.arming;
                     clicked => {
                         root.decide(root.request-id, Choice.ask-in-app);
                     }
@@ -2622,12 +2636,16 @@ export component Notch inherits Window {
                 }
                 LinkButton {
                     label: root.request-agent == Provider.gemini ? "Back to Gemini" : "Open in app";
+                    armed: root.request-armed;
+                    progress: root.arming;
                     clicked => {
                         root.reply-opened(root.request-id);
                     }
                 }
                 LinkButton {
                     label: "Dismiss";
+                    armed: root.request-armed;
+                    progress: root.arming;
                     clicked => {
                         root.decide(root.request-id, Choice.ask-in-app);
                     }

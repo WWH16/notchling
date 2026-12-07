@@ -215,7 +215,7 @@ The `BeforeTool` hook matches every tool. By default, each call pauses for your
 decision. With automatic approval enabled, each gets a one-time Allow without a card.
 Otherwise, if notchling is unavailable or the request times out, the hook denies the
 tool call; Gemini's hook system otherwise continues when a hook does not return output.
-Choosing **Back to Gemini** denies the current call and returns focus to the terminal.
+Choosing **Deny, retry in Gemini** denies the current call, which Gemini may then retry.
 A reply typed after Gemini finishes asks Gemini to retry with that reply. See
 [Gemini CLI's hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)
 for its input and output rules.

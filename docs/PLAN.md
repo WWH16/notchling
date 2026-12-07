@@ -685,6 +685,11 @@ Suggested UI polish:
 - [x] **13.20** A request to edit a file shows the lines it takes out and puts in, and
   one to write a file shows the file. Both came as one line of JSON, every line break
   and quote in it escaped. Commit `feat: show edits as changed lines`.
+- [x] **13.21** "Back to Gemini" on a tool request now reads "Deny, retry in Gemini",
+  since that is what it does: Gemini has no dialog of its own to go back to. The links
+  on a card wait out the first half second like its buttons, so a click meant for the
+  window behind cannot settle a card unread. Commit `fix: say that going back to
+  gemini denies the call`.
 
 ## Deviations from SPEC.md
 

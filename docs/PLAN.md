@@ -694,6 +694,10 @@ Suggested UI polish:
   amber for its last 15 seconds. A card used to vanish without warning when its hook
   gave up, and Gemini's calls were denied with it. Commit `feat: show the time left to
   answer a card`.
+- [x] **13.23** Settings sets how long an untouched reply card stays, with 0 for as
+  long as a request waits. It was always 8 seconds, too short to read a long reply in
+  or to notice one from across the room. Commit `feat: set how long a reply card
+  stays`.
 
 ## Deviations from SPEC.md
 

@@ -672,6 +672,7 @@ export component Settings inherits Window {
     in-out property <int> first-alert;
     in-out property <int> second-alert;
     in-out property <int> permission-wait;
+    in-out property <int> reply-wait;
     in-out property <int> gemini-limit;
     in-out property <bool> request-shortcuts;
     in-out property <bool> panel-shortcut;
@@ -820,6 +821,17 @@ export component Settings inherits Window {
                                 step: 5;
                                 unit: "s";
                                 value <=> root.permission-wait;
+                            }
+                        }
+                        Row {
+                            title: "Close an untouched reply card";
+                            hint: "How long a finished turn waits for you. 0 keeps the card for as long as a request waits.";
+                            Stepper {
+                                label: "Close an untouched reply card, in seconds";
+                                maximum: 120;
+                                step: 2;
+                                unit: "s";
+                                value <=> root.reply-wait;
                             }
                         }
                         ToggleRow {

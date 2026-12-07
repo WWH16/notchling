@@ -30,6 +30,9 @@ pub struct Config {
     /// Seconds a permission request waits for a click before Claude Code shows its
     /// own dialog.
     hook_timeout_secs: u64,
+    /// Seconds an untouched reply card stays before it lets the agent stop; 0 keeps it
+    /// until it is answered or dismissed, or the hook's own wait ends.
+    reply_wait_secs: u32,
     /// Gemini CLI requests allowed per day. The CLI logs no quota, so this is the
     /// limit the Gemini share is estimated against.
     gemini_daily_requests: u32,
@@ -90,6 +93,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             hook_timeout_secs: 120,
+            reply_wait_secs: 8,
             // The Gemini CLI's daily request limit for a free Google login.
             gemini_daily_requests: 1000,
             provider: Provider::Claude,
@@ -142,6 +146,16 @@ impl Config {
             .hook_timeout_secs
             .clamp(MIN_HOOK_TIMEOUT_SECS, MAX_HOOK_TIMEOUT_SECS);
         Duration::from_secs(secs)
+    }
+
+    /// Seconds an untouched reply card stays; 0 keeps it up.
+    #[must_use]
+    pub fn reply_wait_secs(&self) -> u32 {
+        self.reply_wait_secs
+    }
+
+    pub fn set_reply_wait_secs(&mut self, secs: u32) {
+        self.reply_wait_secs = secs;
     }
 
     /// Gemini CLI requests allowed per day, at least 1.

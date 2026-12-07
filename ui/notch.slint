@@ -1167,14 +1167,15 @@ export component Notch inherits Window {
             self.reply-sent(self.request-id, self.reply-text);
         }
     }
-    // A reply card nobody touches closes after a few seconds and lets Claude stop; the
-    // pointer reaching it keeps it.
+    // A reply card nobody touches closes after `reply-patience` seconds and lets Claude
+    // stop, or with 0 stays for as long as the hook waits; the pointer reaching it keeps it.
     private property <bool> reply-touched;
     // Seconds the reply card on screen has waited untouched. Counted here because a
     // Timer that keeps running from one card to the next would not start over.
     private property <int> reply-waited;
-    private property <int> reply-patience: 8;
-    private property <bool> reply-counting: self.has-request && !self.request-pulsing
+    in property <int> reply-patience: 8;
+    private property <bool> reply-counting: self.reply-patience > 0
+        && self.has-request && !self.request-pulsing
         && self.request-kind == RequestKind.reply
         && !self.reply-touched && self.reply-text == "" && !reply-input.has-focus;
     Timer {
@@ -2814,7 +2815,7 @@ export component Notch inherits Window {
             x: 18px;
             y: parent.height - 7px;
             width: (parent.width - 36px)
-                * max(root.reply-patience - root.reply-waited - 1, 0) / (root.reply-patience - 1);
+                * max(root.reply-patience - root.reply-waited - 1, 0) / max(root.reply-patience - 1, 1);
             height: 2px;
             border-radius: 1px;
             background: Theme.muted;

@@ -186,7 +186,8 @@ How a permission request works:
   without you switching to Claude Code. Start the reply with a slash command, such as
   `/simplify` or `/beautiful-rust:rust-best-practices tidy main.rs`, and Claude loads
   that skill first. Built-in commands such as `/clear` only work in the app. Leave the
-  card alone and it closes after 8 seconds, as a thin line along its foot runs out;
+  card alone and it closes after 8 seconds, or the time set in Settings, as a thin line
+  along its foot runs out;
   pointing at the card keeps it. "Open in app" brings that Claude window to the front
   instead, and "Dismiss" closes the card.
 - With automatic approval off, notchling never approves a request by itself. If the
@@ -269,6 +270,7 @@ Right-click the notch and choose **Settings…**, or edit
 | `usage_alerts` | `[80, 95]` | Percentages that raise an alert |
 | `usage_history` | `false` | Keep sanitized usage snapshots locally for up to seven days |
 | `hook_timeout_secs` | `120` | How long a permission request waits for you (5 to 580) |
+| `reply_wait_secs` | `8` | How long a reply card nobody touches stays; `0` keeps it as long as a request waits |
 | `gemini_daily_requests` | `1000` | Your Gemini CLI daily request limit |
 | `request_shortcuts` | `false` | Ctrl+Alt+Y allows and Ctrl+Alt+N denies the request on the notch |
 | `request_sound` | `false` | Play a notification chime when Claude asks for a permission, question or reply |

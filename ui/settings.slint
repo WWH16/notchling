@@ -455,11 +455,26 @@ component Stepper inherits Rectangle {
     }
 }
 
-// Picks one label from a menu that drops below it. Up/Down change it; Space/Enter open.
+// Picks one label from a menu that drops below it. Up and Down change it; Space and Enter
+// open the menu, where Up and Down move a ring, Space and Enter pick what it is on, and
+// Escape closes it.
 component Select inherits Rectangle {
     in property <string> label;
     in property <[string]> model;
     in-out property <int> current-index;
+    // What the ring in the menu is on; below 0 until a key moves it.
+    private property <int> marked;
+    function open(marked: int) {
+        root.marked = marked;
+        menu.show();
+    }
+    function stepped(from: int, by: int) -> int {
+        return clamp(from + by, 0, root.model.length - 1);
+    }
+    function pick(index: int) {
+        root.current-index = index;
+        menu.close();
+    }
     height: 32px;
     border-radius: 9px;
     background: touch.has-hover ? Look.hover : Look.field;
@@ -470,7 +485,7 @@ component Select inherits Rectangle {
     accessible-label: self.label;
     accessible-value: self.model[self.current-index];
     accessible-action-default => {
-        menu.show();
+        root.open(root.current-index);
     }
 
     HorizontalLayout {
@@ -502,15 +517,11 @@ component Select inherits Rectangle {
     focus := FocusScope {
         key-pressed(event) => {
             if event.text == " " || event.text == Key.Return {
-                menu.show();
+                root.open(root.current-index);
                 return accept;
             }
-            if event.text == Key.DownArrow {
-                root.current-index = min(root.current-index + 1, root.model.length - 1);
-                return accept;
-            }
-            if event.text == Key.UpArrow {
-                root.current-index = max(root.current-index - 1, 0);
+            if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                root.current-index = root.stepped(root.current-index, event.text == Key.UpArrow ? -1 : 1);
                 return accept;
             }
             return reject;
@@ -519,7 +530,7 @@ component Select inherits Rectangle {
         touch := TouchArea {
             mouse-cursor: pointer;
             clicked => {
-                menu.show();
+                root.open(-1);
             }
         }
     }
@@ -528,12 +539,32 @@ component Select inherits Rectangle {
         x: 0;
         y: root.height + 6px;
         width: root.width;
+        close-policy: close-on-click-outside;
 
         Rectangle {
             background: Look.raised;
             border-radius: 12px;
             border-width: 1px;
             border-color: Look.edge;
+
+            // A menu is made anew each time it opens.
+            FocusScope {
+                init => {
+                    self.focus();
+                }
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                        root.marked = root.marked < 0 ? root.current-index
+                            : root.stepped(root.marked, event.text == Key.UpArrow ? -1 : 1);
+                        return accept;
+                    }
+                    if (event.text == " " || event.text == Key.Return) && root.marked >= 0 {
+                        root.pick(root.marked);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
 
             VerticalLayout {
                 padding: 5px;
@@ -542,6 +573,16 @@ component Select inherits Rectangle {
                     height: 32px;
                     border-radius: 8px;
                     background: pick.has-hover ? Look.hover : transparent;
+                    border-width: index == root.marked ? 1.5px : 0;
+                    border-color: Look.text.with-alpha(0.7);
+                    accessible-role: list-item;
+                    accessible-label: item;
+                    accessible-item-index: index;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: index == root.current-index;
+                    accessible-action-default => {
+                        root.pick(index);
+                    }
 
                     HorizontalLayout {
                         padding-left: 10px;
@@ -573,7 +614,7 @@ component Select inherits Rectangle {
                     pick := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
-                            root.current-index = index;
+                            root.pick(index);
                         }
                     }
                 }

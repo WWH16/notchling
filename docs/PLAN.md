@@ -704,6 +704,10 @@ Suggested UI polish:
   keyboard back and the menu key opens the menu. Only the reply box could be reached
   before. A key held down, or meant for the last card, never answers the next one.
   Commit `feat: use the notch from the keyboard`.
+- [x] **13.25** The Display list in Settings takes keys once it is open: Up and Down
+  move a ring, Enter or Space picks what it is on and Escape closes it. The keyboard
+  could open it, but only the mouse could then pick. Commit `fix: pick from an open
+  list with the keyboard`.
 
 ## Deviations from SPEC.md
 

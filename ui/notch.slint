@@ -468,11 +468,14 @@ component Bar inherits Rectangle {
     }
 }
 
-// A system reading: its name and value over a thin bar.
+// A system reading: its name and value over a thin bar, as wide as the others beside it.
 component Stat inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
     in property <float> fraction;
+    min-width: 0;
+    preferred-width: 0;
+    horizontal-stretch: 1;
     spacing: 6px;
 
     HorizontalLayout {
@@ -531,7 +534,8 @@ component LimitBar inherits VerticalLayout {
     }
 }
 
-// A line of limits: a model group's title, or one or two limits side by side.
+// A line of limits: a model group's title, or one or two limits side by side. With no
+// width of their own to start from, two share the line evenly.
 component LimitRow inherits VerticalLayout {
     in property <LimitLine> line;
 
@@ -546,13 +550,18 @@ component LimitRow inherits VerticalLayout {
         spacing: 24px;
         LimitBar {
             limit: root.line.left;
+            min-width: 0;
+            preferred-width: 0;
             horizontal-stretch: 1;
         }
         if root.line.paired: LimitBar {
             limit: root.line.right;
+            min-width: 0;
+            preferred-width: 0;
             horizontal-stretch: 1;
         }
         if root.line.half: Rectangle {
+            preferred-width: 0;
             horizontal-stretch: 1;
         }
     }

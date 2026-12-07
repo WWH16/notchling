@@ -645,6 +645,9 @@ Suggested UI polish:
 - [x] **13.8** The working animation steps 30 times a second instead of with every
   frame of the screen, which kept a sixth of a processor core busy for as long as
   Claude worked. Commit `perf: step the working animation 30 times a second`.
+- [x] **13.9** The bars side by side in the panel are equally wide. A longer name or
+  value took width from its neighbours, so equal shares drew bars of unequal length.
+  Commit `fix: make the bars in the panel equally wide`.
 
 ## Deviations from SPEC.md
 

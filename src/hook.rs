@@ -292,8 +292,8 @@ pub(crate) fn tool_detail(tool_input: &Value) -> String {
 }
 
 /// The first suggestion that adds allow rules, with the words the card puts on it:
-/// the rules as Claude Code writes them and where it keeps them, such as "Always allow
-/// Bash(cargo build:*) in this project". `None` when there is no such suggestion or it
+/// where Claude Code keeps the rules and the rules as it writes them, such as "Always
+/// allow in this project: Bash(cargo build:*)". `None` when there is no such suggestion or it
 /// has a shape this does not know, so the card never offers a rule it cannot name.
 fn always_allow(suggestions: &[Value]) -> Option<(&Value, String)> {
     suggestions.iter().find_map(|suggestion| {
@@ -320,7 +320,7 @@ fn always_allow(suggestions: &[Value]) -> Option<(&Value, String)> {
         (!rules.is_empty()).then(|| {
             (
                 suggestion,
-                format!("Always allow {} {kept}", rules.join(", ")),
+                format!("Always allow {kept}: {}", rules.join(", ")),
             )
         })
     })
@@ -470,7 +470,7 @@ mod tests {
         else {
             panic!("expected a permission request, got {event:?}");
         };
-        assert_eq!(always, "Always allow Bash(cargo build:*) in this project");
+        assert_eq!(always, "Always allow in this project: Bash(cargo build:*)");
         assert_eq!(tool, "Bash");
         assert_eq!(description, "Build release binary");
         assert_eq!(detail, "cargo build --release");
@@ -588,12 +588,12 @@ mod tests {
                 {"type": "addRules", "behavior": "allow", "destination": "session",
                  "rules": [{"toolName": "Read"}, {"toolName": "Bash", "ruleContent": "ls:*"}]},
             ])),
-            Some("Always allow Read, Bash(ls:*) for this session".to_owned())
+            Some("Always allow for this session: Read, Bash(ls:*)".to_owned())
         );
         assert_eq!(
             label(json!([{"type": "addRules", "behavior": "allow",
                 "destination": "userSettings", "rules": [{"toolName": "WebFetch"}]}])),
-            Some("Always allow WebFetch in every project".to_owned())
+            Some("Always allow in every project: WebFetch".to_owned())
         );
         for unknown in [
             json!([]),

@@ -667,6 +667,10 @@ Suggested UI polish:
 - [x] **13.15** While tool requests are allowed automatically the resting notch wears
   an amber "Auto". Only the open panel said so, and at its very end. Commit `feat:
   flag automatic approval on the resting notch`.
+- [x] **13.16** "Always allow" names where the rule is kept before the rule, and
+  wraps. Its end was cut off, which hid whether a long rule counts for this project or
+  for all of them. A card is now as tall as what it shows. Commit `fix: show all of
+  what always allow grants`.
 
 ## Deviations from SPEC.md
 

@@ -64,8 +64,8 @@ pub enum Event {
         description: String,
         /// The full command, or the full tool input for non-shell tools.
         detail: String,
-        /// What [`Decision::AllowAlways`] would grant, such as "Always allow
-        /// Bash(cargo build:*) in this project"; empty when Claude Code suggested no
+        /// What [`Decision::AllowAlways`] would grant, such as "Always allow in
+        /// this project: Bash(cargo build:*)"; empty when Claude Code suggested no
         /// allow rule.
         #[serde(default)]
         always: String,
@@ -212,7 +212,7 @@ mod tests {
                 tool: "Bash".to_owned(),
                 description: "Build release binary".to_owned(),
                 detail: "cargo build\n--release".to_owned(),
-                always: "Always allow Bash(cargo build:*) in this project".to_owned(),
+                always: "Always allow in this project: Bash(cargo build:*)".to_owned(),
             },
             Event::Question {
                 origin: origin(),

@@ -164,7 +164,7 @@ How a permission request works:
   "Open in app". A command too long for the card fades out at the bottom with
   "+N lines"; scroll to read the rest.
 - When Claude Code suggests an allow rule for the call, the card offers it by name,
-  such as "Always allow Bash(cargo build:*) in this project". Clicking it allows the
+  such as "Always allow in this project: Bash(cargo build:*)". Clicking it allows the
   call and has Claude Code keep that rule; notchling keeps no rules of its own.
 - **Automatically allow Claude and Gemini tool requests** is off by default in
   Settings. When on, each tool permission request is allowed once without review. It

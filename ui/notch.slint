@@ -1104,8 +1104,8 @@ export component Notch inherits Window {
     in property <string> request-description;
     in property <string> request-project;
     in property <string> request-detail;
-    // What "always allow" would grant, such as "Always allow Bash(cargo build:*) in this
-    // project"; empty when Claude Code suggested no allow rule.
+    // What "always allow" would grant, such as "Always allow in this project: Bash(cargo
+    // build:*)"; empty when Claude Code suggested no allow rule.
     in property <string> request-always;
     in property <int> request-more;
     // Whether Ctrl+Alt+Y and Ctrl+Alt+N answer the request; Rust claims the keys.
@@ -1608,15 +1608,12 @@ export component Notch inherits Window {
             * (self.edge == NotchEdge.top ? -1 : self.edge == NotchEdge.bottom ? 1 : 0);
     }
     private property <length> request-width: 460px * Theme.text-scale;
-    // Taller by a line when Claude explains the call; a question is as tall as its
-    // options, a reply as Claude's message, up to the window less its shoulders.
+    // A card is as tall as what it shows, up to the window less its shoulders.
     private property <length> card-room: self.fixed-height - 2 * self.shoulder-reach-max;
-    private property <length> request-height: self.request-kind == RequestKind.question
-        ? min(question-view.preferred-height, self.card-room)
-        : self.request-kind == RequestKind.reply ? min(reply-view.preferred-height, self.card-room)
-        : ((self.request-description != "" ? 230px : 202px) + (self.request-always != "" ? 34px : 0)
-            + (self.request-more > 0 ? 12px : 0))
-            * Theme.text-scale;
+    private property <length> request-height: min(self.card-room,
+        self.request-kind == RequestKind.question ? question-view.preferred-height
+            : self.request-kind == RequestKind.reply ? reply-view.preferred-height
+            : request-view.preferred-height);
     private property <length> drawn-request-height: self.request-height;
     animate drawn-request-height {
         duration: root.animate-agent ? Theme.morph : 0ms;
@@ -2383,10 +2380,11 @@ export component Notch inherits Window {
             }
 
             // Allows the call and has Claude Code keep the rule it suggested, so the
-            // next matching call asks nothing. Armed like Allow.
+            // next matching call asks nothing. Armed like Allow. It wraps, so a rule is
+            // granted only once it can be read, up to six lines.
             if root.request-always != "": Rectangle {
                 // 24 px, the smallest target WCAG 2.5.8 accepts.
-                height: 24px * Theme.text-scale;
+                height: clamp(always-text.preferred-height + 8px, 24px * Theme.text-scale, 100px * Theme.text-scale);
                 opacity: 0.35 + 0.65 * root.arming;
                 accessible-role: button;
                 accessible-label: root.request-always;
@@ -2405,6 +2403,7 @@ export component Notch inherits Window {
                     font-family: Theme.font;
                     font-size: Theme.size-label;
                     vertical-alignment: center;
+                    wrap: word-wrap;
                     overflow: elide;
                 }
                 // Only the words take the click, not the whole row.

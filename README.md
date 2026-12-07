@@ -169,7 +169,8 @@ How a permission request works:
 - **Automatically allow Claude and Gemini tool requests** is off by default in
   Settings. When on, each tool permission request is allowed once without review. It
   does not add a permanent allow rule, and it does not auto-answer questions or replies.
-  The hover panel says "Tool requests are allowed automatically" while it is on.
+  While it is on the resting notch shows an amber "Auto", and the hover panel says "Tool
+  requests are allowed automatically".
 - Allow and deny requests carefully: with automatic approval on, both agents can run
   requested commands without your review. Use it only for trusted projects.
 - Allow and Deny ignore clicks for half a second after a card appears, fading in

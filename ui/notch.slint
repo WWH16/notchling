@@ -1110,7 +1110,8 @@ export component Notch inherits Window {
     in property <int> request-more;
     // Whether Ctrl+Alt+Y and Ctrl+Alt+N answer the request; Rust claims the keys.
     in property <bool> shortcuts;
-    // Whether tool requests are allowed without a card; the panel says so while it is on.
+    // Whether tool requests are allowed without a card; the resting notch and the panel
+    // say so while it is on.
     in property <bool> auto-accept;
     // What the card asks. For a question, Rust shows the one the answers have reached,
     // with its options; for a reply, Claude's last message of the turn.
@@ -1740,7 +1741,8 @@ export component Notch inherits Window {
                 : "\{root.provider-name} usage unknown")
             + (root.show-cpu ? ", CPU \{round(root.cpu * 100)}%" : "")
             + (root.show-gpu ? ", GPU \{round(root.gpu * 100)}%" : "")
-            + (root.working ? ", Claude \{root.activity-status} \{root.activity}" : "");
+            + (root.working ? ", Claude \{root.activity-status} \{root.activity}" : "")
+            + (root.auto-accept ? ", tool requests are allowed automatically" : "");
 
         // First, so the readings draw over it: a band of soft strips, each trimmed to the
         // pill's outline where it stands, so the sweep keeps to a capsule, a notch or a
@@ -1850,6 +1852,12 @@ export component Notch inherits Window {
                             text: root.usage-short;
                         }
                     }
+                    if root.auto-accept: Chip {
+                        text: "Auto";
+                        ink: Theme.warn;
+                        fill: self.ink.with-alpha(0.16);
+                        horizontal-stretch: 0;
+                    }
                     if root.show-cpu: HorizontalLayout {
                         spacing: 5px;
                         Label {
@@ -1910,6 +1918,12 @@ export component Notch inherits Window {
                                 align: center;
                             }
                         }
+                    }
+                    if root.auto-accept: Label {
+                        text: "Auto";
+                        color: Theme.warn;
+                        font-weight: 600;
+                        horizontal-alignment: center;
                     }
                     if root.show-cpu: VerticalLayout {
                         HorizontalLayout {

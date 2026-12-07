@@ -664,6 +664,9 @@ Suggested UI polish:
   far. Upright, several of Gemini's limits and every system reading fell off its end,
   and the automatic-approval notice with them, so that notice now leads the panel.
   Commit `fix: scroll a panel taller than its window`.
+- [x] **13.15** While tool requests are allowed automatically the resting notch wears
+  an amber "Auto". Only the open panel said so, and at its very end. Commit `feat:
+  flag automatic approval on the resting notch`.
 
 ## Deviations from SPEC.md
 

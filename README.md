@@ -103,7 +103,8 @@ screen edge as it fades in.
 
 - **Hover** the pill and, after a moment's rest, the panel opens with every limit the
   provider has, each as a bar in the same green, amber and red, with how much is used
-  and left and the clock time it resets ("Resets at 10:59 PM", "Resets Fri 6:59 AM").
+  and left and the clock time it resets ("Resets at 10:59 PM", "Resets Fri 6:59 AM"),
+  on a 12 or 24-hour clock as set in Windows.
   With more than one provider tracked, a ring for each sits at the top; click one to
   switch. Claude shows
   its current session and weekly limits; ChatGPT its Codex windows (5-hour, weekly or

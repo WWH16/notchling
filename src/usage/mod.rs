@@ -158,15 +158,24 @@ pub fn not_started(used: Option<f32>, resets_at: Option<DateTime<Utc>>) -> bool 
     used.is_some_and(|used| used.abs() < f32::EPSILON) && resets_at.is_none()
 }
 
+/// How a time of day reads, as set in Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clock {
+    /// "2:20 PM".
+    TwelveHour,
+    /// "14:20".
+    TwentyFourHour,
+}
+
 /// "Resets at 2:20 PM" today, "Resets Thu 7:00 AM" within the coming week, "Resets
-/// Nov 14" after that, in the time zone of `at`.
+/// Nov 14" after that, in the time zone of `at` and by `clock`.
 #[must_use]
-pub fn reset_label<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>) -> String
+pub fn reset_label<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>, clock: Clock) -> String
 where
     Tz::Offset: fmt::Display,
 {
     let today = at.date_naive() == now.date_naive();
-    let time = reset_time(at, now);
+    let time = reset_time(at, now, clock);
     if today {
         format!("Resets at {time}")
     } else {
@@ -174,11 +183,11 @@ where
     }
 }
 
-/// When a limit resets, in the time zone of `at`: "2:20 PM" today, "Thu 7:00 AM" within
-/// the coming week, "Nov 14" after that. Rounded to the nearest minute, since providers
-/// report resets a fraction of a second off the minute.
+/// When a limit resets, in the time zone of `at` and by `clock`: "2:20 PM" today, "Thu
+/// 7:00 AM" within the coming week, "Nov 14" after that. Rounded to the nearest minute,
+/// since providers report resets a fraction of a second off the minute.
 #[must_use]
-pub fn reset_time<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>) -> String
+pub fn reset_time<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>, clock: Clock) -> String
 where
     Tz::Offset: fmt::Display,
 {
@@ -188,9 +197,11 @@ where
         .duration_round(TimeDelta::minutes(1))
         .unwrap_or(at);
     let days_ahead = (at.date_naive() - now.date_naive()).num_days();
-    let format = match days_ahead {
-        ..=0 => "%-I:%M %p",
-        1..=6 => "%a %-I:%M %p",
+    let format = match (days_ahead, clock) {
+        (..=0, Clock::TwelveHour) => "%-I:%M %p",
+        (..=0, Clock::TwentyFourHour) => "%H:%M",
+        (1..=6, Clock::TwelveHour) => "%a %-I:%M %p",
+        (1..=6, Clock::TwentyFourHour) => "%a %H:%M",
         _ => "%b %-d",
     };
     at.format(format).to_string()
@@ -229,14 +240,16 @@ mod tests {
         };
         let now = at("2026-10-27T11:47:00+08:00");
         let cases = [
-            ("2026-10-27T06:19:59.904791Z", "2:20 PM"),
-            ("2026-10-27T15:59:00+08:00", "3:59 PM"),
-            ("2026-10-29T23:00:00.114010Z", "Fri 7:00 AM"),
-            ("2026-10-28T00:30:00+08:00", "Wed 12:30 AM"),
-            ("2026-11-14T04:06:25Z", "Nov 14"),
+            ("2026-10-27T06:19:59.904791Z", "2:20 PM", "14:20"),
+            ("2026-10-27T15:59:00+08:00", "3:59 PM", "15:59"),
+            ("2026-10-29T23:00:00.114010Z", "Fri 7:00 AM", "Fri 07:00"),
+            ("2026-10-28T00:30:00+08:00", "Wed 12:30 AM", "Wed 00:30"),
+            ("2026-11-14T04:06:25Z", "Nov 14", "Nov 14"),
         ];
-        for (reset, want) in cases {
-            assert_eq!(reset_time(at(reset), &now), want, "reset {reset}");
+        for (reset, twelve, twenty_four) in cases {
+            let time = |clock| reset_time(at(reset), &now, clock);
+            assert_eq!(time(Clock::TwelveHour), twelve, "reset {reset}");
+            assert_eq!(time(Clock::TwentyFourHour), twenty_four, "reset {reset}");
         }
     }
 
@@ -250,15 +263,15 @@ mod tests {
         };
         let now = at("2026-10-27T11:47:00+08:00");
         assert_eq!(
-            reset_label(at("2026-10-27T22:59:00+08:00"), &now),
+            reset_label(at("2026-10-27T22:59:00+08:00"), &now, Clock::TwelveHour),
             "Resets at 10:59 PM"
         );
         assert_eq!(
-            reset_label(at("2026-10-30T06:59:00+08:00"), &now),
+            reset_label(at("2026-10-30T06:59:00+08:00"), &now, Clock::TwelveHour),
             "Resets Fri 6:59 AM"
         );
         assert_eq!(
-            reset_label(at("2026-11-14T12:00:00+08:00"), &now),
+            reset_label(at("2026-11-14T12:00:00+08:00"), &now, Clock::TwelveHour),
             "Resets Nov 14"
         );
     }

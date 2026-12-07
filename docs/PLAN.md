@@ -715,6 +715,8 @@ Suggested UI polish:
   and small text`.
 - [x] **13.27** The Settings window grows with Windows' text size, as the notch always
   has. Commit `fix: grow the settings window with the text size`.
+- [x] **13.28** Reset times follow Windows' 12 or 24-hour clock. They were always
+  12-hour. Commit `feat: follow the 24-hour clock`.
 
 ## Deviations from SPEC.md
 

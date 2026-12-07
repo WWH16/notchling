@@ -1131,7 +1131,8 @@ fn usage_alert_text(provider: Provider, usage: &Usage) -> String {
 /// "resets 2:20 PM", in the PC's time zone.
 fn reset_text(at: Option<DateTime<Utc>>) -> Option<String> {
     let at = at?.with_timezone(&Local);
-    Some(format!("resets {}", usage::reset_time(at, &Local::now())))
+    let time = usage::reset_time(at, &Local::now(), window::clock());
+    Some(format!("resets {time}"))
 }
 
 /// What the pill and a provider's ring say: "85%", or "Ready" when the limit's window has
@@ -1198,6 +1199,7 @@ fn limit_lines(
     per_line: usize,
     no_data: bool,
     now: &DateTime<Local>,
+    clock: usage::Clock,
 ) -> Vec<ui::LimitLine> {
     let view = |limit: &usage::Limit| {
         // A window not opened yet has its whole allowance and no reset to count down to.
@@ -1212,7 +1214,7 @@ fn limit_lines(
         } else {
             limit
                 .resets_at
-                .map(|at| usage::reset_label(at.with_timezone(&Local), now))
+                .map(|at| usage::reset_label(at.with_timezone(&Local), now, clock))
                 .unwrap_or_default()
         };
         ui::LimitView {
@@ -1278,9 +1280,9 @@ fn show_usage(
     notch.set_usage_provider(provider.into());
     set_usage_freshness(notch, provider, last_success);
     let limits = panel_limits(provider, usage);
-    let now = Local::now();
+    let (now, clock) = (Local::now(), window::clock());
     let lines = |per_line| {
-        let lines = limit_lines(&limits, per_line, usage.is_none(), &now);
+        let lines = limit_lines(&limits, per_line, usage.is_none(), &now, clock);
         ModelRc::new(VecModel::from(lines))
     };
     notch.set_wide_lines(lines(2));
@@ -2037,7 +2039,13 @@ mod tests {
         ];
         let now = Local::now();
         assert_eq!(
-            layout(&limit_lines(&limits, 2, false, &now)),
+            layout(&limit_lines(
+                &limits,
+                2,
+                false,
+                &now,
+                usage::Clock::TwelveHour
+            )),
             [
                 "# Gemini Models",
                 "5-hour limit|Weekly limit",
@@ -2046,7 +2054,13 @@ mod tests {
             ]
         );
         assert_eq!(
-            layout(&limit_lines(&limits, 1, false, &now)),
+            layout(&limit_lines(
+                &limits,
+                1,
+                false,
+                &now,
+                usage::Clock::TwelveHour
+            )),
             [
                 "# Gemini Models",
                 "5-hour limit",
@@ -2063,7 +2077,7 @@ mod tests {
             limit(None, "Current session", 1.0),
             limit(None, "Weekly (all models)", 0.23),
         ];
-        let lines = limit_lines(&limits, 2, false, &Local::now());
+        let lines = limit_lines(&limits, 2, false, &Local::now(), usage::Clock::TwelveHour);
         assert_eq!(layout(&lines), ["Current session|Weekly (all models)"]);
         assert_eq!(
             (
@@ -2109,7 +2123,7 @@ mod tests {
         };
         assert_eq!(short_text(Some(&idle)).as_deref(), Some("Ready"));
         let now = Local::now();
-        let lines = limit_lines(&idle.limits, 1, false, &now);
+        let lines = limit_lines(&idle.limits, 1, false, &now, usage::Clock::TwelveHour);
         assert_eq!(lines[0].left.used_text, "Not started");
         assert_eq!(lines[0].left.left_text, "100% left");
         assert_eq!(lines[0].left.reset, "Starts with your next message");

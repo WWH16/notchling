@@ -19,7 +19,9 @@ use windows::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, SetFocus, UnregisterHotKey, VIRTUAL_KEY,
@@ -43,7 +45,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
-use crate::usage::Provider;
+use crate::usage::{Clock, Provider};
 
 /// DPI that Windows treats as 100% scaling.
 const BASE_DPI: f32 = 96.0;
@@ -298,6 +300,32 @@ pub fn text_scale() -> f32 {
     }
     // A percentage is far inside f32's exact range.
     (percent as f32 / 100.0).clamp(1.0, MAX_TEXT_SCALE)
+}
+
+/// Whether Windows' short time, the one on the taskbar, is a 12-hour or a 24-hour clock.
+#[must_use]
+pub fn clock() -> Clock {
+    // Windows caps the format at 80 characters.
+    let mut format = [0u16; 81];
+    let mut size = mem::size_of_val(&format) as u32;
+    // SAFETY: the key and value names are static wide strings; the call writes at most
+    // `size` bytes into `format`, which outlives it.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Control Panel\International"),
+            w!("sShortTime"),
+            RRF_RT_REG_SZ,
+            None,
+            Some((&raw mut format).cast()),
+            Some(&mut size),
+        )
+    };
+    if status.is_ok() && format.contains(&u16::from(b'H')) {
+        Clock::TwentyFourHour
+    } else {
+        Clock::TwelveHour
+    }
 }
 
 /// The monospaced font for commands: Cascadia Mono where it is installed for everyone

@@ -2077,6 +2077,11 @@ export component Notch inherits Window {
                         }
                     }
 
+                    if !root.show-usage && !root.show-cpu && !root.show-gpu: Label {
+                        text: "Nothing to show. Turn on a provider or the system readings in Settings.";
+                        wrap: word-wrap;
+                    }
+
                     if root.show-usage && (root.show-cpu || root.show-gpu): Rectangle {
                         height: 1px;
                         background: Theme.rule;

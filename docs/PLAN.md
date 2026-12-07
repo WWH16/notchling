@@ -655,6 +655,8 @@ Suggested UI polish:
   shows whether it is kept, the other opens Settings. Both were hidden behind a click
   on the panel and a right-click. Commit `feat: put pin and settings buttons in the
   panel`.
+- [x] **13.12** With every provider and reading off, the panel says so and where to
+  turn them on. It opened empty. Commit `fix: say why the panel is empty`.
 
 ## Deviations from SPEC.md
 

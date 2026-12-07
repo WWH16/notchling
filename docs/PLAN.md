@@ -678,6 +678,10 @@ Suggested UI polish:
   they are taller than the window. A long option could not be read before it was
   picked, and the last of many could not be reached. Commit `fix: show every option of
   a question in full`.
+- [x] **13.19** The command box on a request card is as tall as the command, up to
+  sixteen lines, and breaks lines between words. It was always six lines tall, so a
+  one-line command sat in an empty box and a longer one scrolled, and it broke words
+  in two. Commit `fix: fit the command box to the command`.
 
 ## Deviations from SPEC.md
 

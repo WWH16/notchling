@@ -2302,11 +2302,16 @@ export component Notch inherits Window {
                 color: Theme.code-text;
                 font-family: Theme.font;
                 font-size: Theme.size-value;
-                overflow: elide;
+                wrap: word-wrap;
             }
 
+            // As tall as the command, from two lines to sixteen; past that, or past the
+            // window, it scrolls.
             code-box := Rectangle {
-                height: 108px * Theme.text-scale;
+                private property <length> lines: 32px * Theme.text-scale;
+                min-height: self.lines + 20px;
+                preferred-height: clamp(command.preferred-height, self.lines, 8 * self.lines) + 20px;
+                max-height: self.preferred-height;
                 background: Theme.code-surface;
                 border-radius: 12px;
                 border-width: 1px;
@@ -2343,7 +2348,7 @@ export component Notch inherits Window {
                         color: Theme.code-text;
                         font-family: Theme.mono;
                         font-size: Theme.size-label;
-                        wrap: char-wrap;
+                        wrap: word-wrap;
                     }
                 }
 

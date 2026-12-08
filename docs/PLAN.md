@@ -735,6 +735,40 @@ Suggested UI polish:
   every event, after each tool call too, at about 10 ms each. Commit `perf: list
   processes only to focus a window`.
 
+## Phase 15: Fixes from the edge audit
+
+An audit of the notch on all four edges: at rest and working, with each mix of CPU, GPU,
+Auto, provider, share, time and session count, the panel, the alerts and the cards, at
+100%, 150% and 225% text, in dark, light and a contrast theme. 250 states, rendered
+offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
+
+- [ ] **15.1** (P1) On a side edge the working time breaks over two lines, "3m" over
+  "07s". Commit `fix: keep the working time on one line on a side edge`.
+- [ ] **15.2** (P1) Upright, three provider chips that read "Ready" or "100%" are wider
+  than the panel, and push every bar and button to its edge. Commit `fix: fit three
+  provider chips in the side panel`.
+- [ ] **15.3** (P1) An alert cuts off its end, which is what it is about: "my-project
+  need...", "resets Wed 10:...". Commit `fix: make an alert as wide as its message`.
+- [ ] **15.4** (P2) A reading that reaches 100% widens the notch, so a busy PC makes it
+  pulse; "1%" stands nearer the next label than its own. Commit `fix: hold the width of
+  readings up to 100%`.
+- [ ] **15.5** (P2) A full working pill leaves its window when pointed at, and what Claude
+  is doing is cut to "Run...". Commit `fix: drop the status where it has no room`.
+- [ ] **15.6** (P2) With no readings a gap opens between Claude's mark and the time.
+  Commit `fix: close the gap in a notch with no readings`.
+- [ ] **15.7** (P2) At a large text size the gaps stay small, so the status runs into the
+  time. Commit `fix: grow the gaps of the idle notch with the text size`.
+- [ ] **15.8** (P2) A limit not started yet reads "Starts with your next ...". Commit
+  `fix: show in full when a limit starts`.
+- [ ] **15.9** (P2) The label of a question is cut to "Fr..." while the project's name
+  keeps its room. Commit `fix: show the label of a question in full`.
+- [ ] **15.10** (P2) On the light panel and in a contrast theme a line cuts the shoulders
+  off the notch. Commit `fix: run the outline around the shoulders`.
+- [ ] **15.11** (P3) When the notch lands back on its edge, its shoulders wait there
+  without it. Commit `fix: grow the shoulders as the notch lands`.
+- [ ] **15.12** (P3) In the panel "VRAM 24.0 GB" runs past its bar. Commit `fix: fit large
+  memory readings in the panel`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

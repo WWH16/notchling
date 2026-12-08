@@ -1205,8 +1205,9 @@ fn limit_lines(
     let view = |limit: &usage::Limit| {
         // A window not opened yet has its whole allowance and no reset to count down to.
         let not_started = !no_data && usage::not_started(Some(limit.used), limit.resets_at);
+        // What is left goes unsaid, so when it starts has the whole line.
         let (used_text, left_text) = if not_started {
-            ("Not started".to_owned(), "100% left".to_owned())
+            ("Not started".to_owned(), String::new())
         } else {
             limit_texts(limit.used, no_data)
         };
@@ -2132,7 +2133,7 @@ mod tests {
         let now = Local::now();
         let lines = limit_lines(&idle.limits, 1, false, &now, usage::Clock::TwelveHour);
         assert_eq!(lines[0].left.used_text, "Not started");
-        assert_eq!(lines[0].left.left_text, "100% left");
+        assert_eq!(lines[0].left.left_text, "");
         assert_eq!(lines[0].left.reset, "Starts with your next message");
 
         // An open window at 0%, and an unknown share, read as before.

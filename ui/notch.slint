@@ -507,10 +507,11 @@ component LimitBar inherits VerticalLayout {
     accessible-role: progress-indicator;
     accessible-label: self.limit.name;
     accessible-value: self.limit.used-text;
-    accessible-description: "\{self.limit.left-text}. \{self.limit.reset}";
+    accessible-description: self.limit.left-text == "" ? self.limit.reset
+        : "\{self.limit.left-text}. \{self.limit.reset}";
 
     HorizontalLayout {
-        spacing: 10px;
+        spacing: 8px;
         Value {
             text: root.limit.name;
             overflow: elide;
@@ -553,7 +554,8 @@ component LimitRow inherits VerticalLayout {
         font-size: Theme.size-large;
     }
     if root.line.title == "": HorizontalLayout {
-        spacing: 24px;
+        // Narrow enough for "Weekly (all models)" beside "100% used" on either side.
+        spacing: 16px;
         LimitBar {
             limit: root.line.left;
             min-width: 0;

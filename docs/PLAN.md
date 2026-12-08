@@ -761,8 +761,9 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
   Commit `fix: close the gap in a notch with no readings`.
 - [x] **15.7** (P2) At a large text size the gaps stay small, so the status runs into the
   time. Commit `fix: grow the gaps of the idle notch with the text size`.
-- [ ] **15.8** (P2) A limit not started yet reads "Starts with your next ...". Commit
-  `fix: show in full when a limit starts`.
+- [x] **15.8** (P2) A limit not started yet reads "Starts with your next ...", and on
+  the wide panel the name beside "100% used" is cut to "Weekly (all mod...". Commit
+  `fix: show the name and start of a limit in full`.
 - [ ] **15.9** (P2) The label of a question is cut to "Fr..." while the project's name
   keeps its room. Commit `fix: show the label of a question in full`.
 - [ ] **15.10** (P2) On the light panel and in a contrast theme a line cuts the shoulders

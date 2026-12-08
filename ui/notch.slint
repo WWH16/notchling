@@ -485,7 +485,7 @@ component Stat inherits VerticalLayout {
     spacing: 6px;
 
     HorizontalLayout {
-        spacing: 6px;
+        spacing: 4px;
         Label {
             text: root.label;
         }
@@ -2457,8 +2457,9 @@ export component Notch inherits Window {
                             background: Theme.rule;
                         }
 
+                        // In line with the columns of limits above.
                         if !root.vertical && (root.show-cpu || root.show-gpu): HorizontalLayout {
-                            spacing: 18px;
+                            spacing: 16px;
                             if root.show-cpu: Stat {
                                 label: "CPU";
                                 value: "\{round(root.cpu * 100)}%";

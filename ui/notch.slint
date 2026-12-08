@@ -1923,14 +1923,18 @@ export component Notch inherits Window {
     private property <float> edge-round: self.edge == NotchEdge.top ? pill.round-top
         : self.edge == NotchEdge.bottom ? pill.round-bottom
         : self.edge == NotchEdge.left ? pill.round-left : pill.round-right;
+    // How far the shoulders have grown: none before the notch is back on its edge, or they
+    // would wait there without it.
+    private property <float> shoulder-grown: (1 - self.edge-round)
+        * clamp(1 - self.drift / self.drift-gap, 0, 1);
     // Out, so Rust can keep the window region off the empty space beside the body.
     // `shoulder` is how far a shoulder reaches out from the edge, `shoulder-reach` how far
     // along it.
     // Never deeper than where the body's far corners begin, which a tucked sliver's do at
     // half its thickness: past that a shoulder would stick out of it as a spike.
     out property <length> shoulder: min(self.shoulder-radius, (self.vertical ? pill.width : pill.height) / 2)
-        * (1 - self.edge-round);
-    out property <length> shoulder-reach: self.shoulder-reach-max * (1 - self.edge-round);
+        * self.shoulder-grown;
+    out property <length> shoulder-reach: self.shoulder-reach-max * self.shoulder-grown;
     out property <length> target-shoulder: self.loose ? 0 : min(self.shoulder-radius, self.thickness / 2);
     out property <length> target-shoulder-reach: self.loose ? 0 : self.shoulder-reach-max;
     // The line around the notch: a ring while the keyboard is on it, else a hairline where

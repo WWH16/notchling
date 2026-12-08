@@ -768,7 +768,7 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
   keeps its room. Commit `fix: show the label of a question in full`.
 - [x] **15.10** (P2) On the light panel and in a contrast theme a line cuts the shoulders
   off the notch. Commit `fix: run the outline around the shoulders`.
-- [ ] **15.11** (P3) When the notch lands back on its edge, its shoulders wait there
+- [x] **15.11** (P3) When the notch lands back on its edge, its shoulders wait there
   without it. Commit `fix: grow the shoulders as the notch lands`.
 - [x] **15.12** (P3) In the panel "VRAM 24.0 GB" runs past its bar. Commit `fix: fit large
   memory readings in the panel`.

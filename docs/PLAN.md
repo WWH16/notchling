@@ -764,7 +764,7 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
 - [x] **15.8** (P2) A limit not started yet reads "Starts with your next ...", and on
   the wide panel the name beside "100% used" is cut to "Weekly (all mod...". Commit
   `fix: show the name and start of a limit in full`.
-- [ ] **15.9** (P2) The label of a question is cut to "Fr..." while the project's name
+- [x] **15.9** (P2) The label of a question is cut to "Fr..." while the project's name
   keeps its room. Commit `fix: show the label of a question in full`.
 - [ ] **15.10** (P2) On the light panel and in a contrast theme a line cuts the shoulders
   off the notch. Commit `fix: run the outline around the shoulders`.

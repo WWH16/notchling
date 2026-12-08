@@ -2796,6 +2796,8 @@ export component Notch inherits Window {
                     color: Theme.claude;
                     font-weight: 600;
                     overflow: elide;
+                    // The project gives way first.
+                    min-width: min(self.preferred-width, 120px * Theme.text-scale);
                 }
                 Rectangle {
                     horizontal-stretch: 1;

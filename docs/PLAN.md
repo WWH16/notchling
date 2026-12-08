@@ -748,8 +748,8 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
   than the panel, and push every bar and button to its edge. They lost a second
   padding, and no line can widen the others. Commit `fix: fit three
   provider chips in the side panel`.
-- [ ] **15.3** (P1) An alert cuts off its end, which is what it is about: "my-project
-  need...", "resets Wed 10:...". Commit `fix: make an alert as wide as its message`.
+- [x] **15.3** (P1) An alert cuts off its end, which is what it is about: "my-project
+  need...", "resets Wed 10:...". It is now as wide as its message. Commit `fix: make an alert as wide as its message`.
 - [ ] **15.4** (P2) A reading that reaches 100% widens the notch, so a busy PC makes it
   pulse; "1%" stands nearer the next label than its own. Commit `fix: hold the width of
   readings up to 100%`.

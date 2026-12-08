@@ -1866,7 +1866,10 @@ export component Notch inherits Window {
         duration: root.animate-agent ? Theme.morph : 0ms;
         easing: spring(0.2);
     }
-    private property <length> alert-width: 290px * Theme.text-scale;
+    // An alert is as wide as its message, up to the window less its shoulders; past that
+    // the message elides.
+    private property <length> alert-width: clamp(alert-view.preferred-width, 200px * Theme.text-scale,
+        460px * Theme.text-scale);
     private property <length> alert-height: 36px * Theme.text-scale;
 
     // The shoulders: concave curves where the notch flows out of its edge. They fold away

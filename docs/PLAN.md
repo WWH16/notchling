@@ -757,7 +757,7 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
 - [x] **15.5** (P2) A full working pill leaves its window when pointed at, and what Claude
   is doing is cut to "Run...". With that little room it now goes; the panel still has
   it. Commit `fix: drop the status where it has no room`.
-- [ ] **15.6** (P2) With no readings a gap opens between Claude's mark and the time.
+- [x] **15.6** (P2) With no readings a gap opens between Claude's mark and the time.
   Commit `fix: close the gap in a notch with no readings`.
 - [ ] **15.7** (P2) At a large text size the gaps stay small, so the status runs into the
   time. Commit `fix: grow the gaps of the idle notch with the text size`.

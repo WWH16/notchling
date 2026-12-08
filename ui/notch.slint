@@ -1780,13 +1780,15 @@ export component Notch inherits Window {
     private property <bool> ring-shown: self.show-usage && self.ears-shown;
     private property <length> ear-inset: 22px;
     private property <length> ear-gap: 10px * Theme.text-scale;
+    // With no readings between the ears, only the trailing one keeps its distance.
+    private property <length> lead-gap: idle-wide.preferred-width > 0 ? self.ear-gap : 0;
     // What Claude is doing stands as far from the readings as they do from each other, so
     // it does not read as part of the last one.
     private property <length> trail-gap: self.vertical ? self.ear-gap : 16px;
     // Upright on a side edge, the ears sit above and below the readings instead.
     private property <bool> trail-shown: self.ears-shown && self.working;
     private property <length> lead-room: !self.lead-shown ? 0
-        : (self.vertical ? lead-ear.preferred-height : lead-ear.preferred-width) + self.ear-gap;
+        : (self.vertical ? lead-ear.preferred-height : lead-ear.preferred-width) + self.lead-gap;
     private property <length> trail-room: !self.trail-shown ? 0
         : (self.vertical ? trail-ear.preferred-height : trail-ear.preferred-width) + self.trail-gap;
     // What Claude is doing elides rather than push the pill past its window, which would
@@ -1810,8 +1812,10 @@ export component Notch inherits Window {
     private property <length> tall-inset: 10px * Theme.text-scale;
     private property <length> tall-pad: 8px * Theme.text-scale;
     private property <length> core-length: self.tucked ? 96px
-        : self.vertical ? max(idle-tall.preferred-height + 2 * self.tall-inset, 60px)
-        : max(idle-wide.preferred-width + 2 * self.ear-inset, 60px);
+        : self.vertical ? max(idle-tall.preferred-height + 2 * self.tall-inset, self.core-min)
+        : max(idle-wide.preferred-width + 2 * self.ear-inset, self.core-min);
+    // A core with nothing in it, between ears, takes no room of its own.
+    private property <length> core-min: self.ears-shown ? 0 : 60px;
     private property <length> thickness: self.tucked ? 6px
         : self.vertical ? max(32px * Theme.text-scale, 2 * self.tall-pad + max(idle-tall.preferred-width,
             self.trail-shown ? trail-ear.preferred-width : 0, self.lead-shown ? lead-ear.preferred-width : 0))
@@ -2221,8 +2225,8 @@ export component Notch inherits Window {
                 // them instead of sliding them over the readings.
                 lead-ear := HorizontalLayout {
                     x: root.vertical ? root.pinned-x(root.core-width) + (root.core-width - self.width) / 2
-                        : idle-wide.x - root.ear-gap - self.width;
-                    y: root.vertical ? idle-tall.y - root.ear-gap - self.height : 0;
+                        : idle-wide.x - root.lead-gap - self.width;
+                    y: root.vertical ? idle-tall.y - root.lead-gap - self.height : 0;
                     width: self.preferred-width;
                     height: root.vertical ? self.preferred-height : parent.height;
                     opacity: root.lead-shown ? 1 : 0;

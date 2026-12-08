@@ -759,7 +759,7 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
   it. Commit `fix: drop the status where it has no room`.
 - [x] **15.6** (P2) With no readings a gap opens between Claude's mark and the time.
   Commit `fix: close the gap in a notch with no readings`.
-- [ ] **15.7** (P2) At a large text size the gaps stay small, so the status runs into the
+- [x] **15.7** (P2) At a large text size the gaps stay small, so the status runs into the
   time. Commit `fix: grow the gaps of the idle notch with the text size`.
 - [ ] **15.8** (P2) A limit not started yet reads "Starts with your next ...". Commit
   `fix: show in full when a limit starts`.

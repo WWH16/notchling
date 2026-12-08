@@ -1778,13 +1778,13 @@ export component Notch inherits Window {
     // notch wears the notchling mark before any system readings, and the hover panel
     // keeps the usage.
     private property <bool> ring-shown: self.show-usage && self.ears-shown;
-    private property <length> ear-inset: 22px;
+    private property <length> ear-inset: 22px * Theme.text-scale;
     private property <length> ear-gap: 10px * Theme.text-scale;
     // With no readings between the ears, only the trailing one keeps its distance.
     private property <length> lead-gap: idle-wide.preferred-width > 0 ? self.ear-gap : 0;
     // What Claude is doing stands as far from the readings as they do from each other, so
     // it does not read as part of the last one.
-    private property <length> trail-gap: self.vertical ? self.ear-gap : 16px;
+    private property <length> trail-gap: self.vertical ? self.ear-gap : 16px * Theme.text-scale;
     // Upright on a side edge, the ears sit above and below the readings instead.
     private property <bool> trail-shown: self.ears-shown && self.working;
     private property <length> lead-room: !self.lead-shown ? 0
@@ -1984,7 +1984,7 @@ export component Notch inherits Window {
         // every other corner is round. Each side's roundness runs from 0 (square) to 1
         // (round), easing between the two as the notch is picked up or floats off, and
         // sticks again.
-        property <length> corner: min(min(self.width, self.height) / 2, 22px);
+        property <length> corner: min(min(self.width, self.height) / 2, 22px * Theme.text-scale);
         property <float> round-top: !root.loose && root.edge == NotchEdge.top ? 0 : 1;
         property <float> round-bottom: !root.loose && root.edge == NotchEdge.bottom ? 0 : 1;
         property <float> round-left: !root.loose && root.edge == NotchEdge.left ? 0 : 1;
@@ -2091,7 +2091,7 @@ export component Notch inherits Window {
                         - (root.drawn-core-width - root.core-width) / 2;
                     width: self.preferred-width;
                     alignment: center;
-                    spacing: 16px;
+                    spacing: 16px * Theme.text-scale;
                     if !root.ears-shown: VerticalLayout {
                         alignment: center;
                         Mark {
@@ -2101,7 +2101,7 @@ export component Notch inherits Window {
                         }
                     }
                     if root.ring-shown: HorizontalLayout {
-                        spacing: 7px;
+                        spacing: 7px * Theme.text-scale;
                         MarkRing {
                             provider: root.usage-provider;
                             fraction: root.usage-fraction;
@@ -2124,7 +2124,7 @@ export component Notch inherits Window {
                         horizontal-stretch: 0;
                     }
                     if root.show-cpu: HorizontalLayout {
-                        spacing: 5px;
+                        spacing: 5px * Theme.text-scale;
                         Label {
                             text: "CPU";
                         }
@@ -2133,7 +2133,7 @@ export component Notch inherits Window {
                         }
                     }
                     if root.show-gpu: HorizontalLayout {
-                        spacing: 5px;
+                        spacing: 5px * Theme.text-scale;
                         Label {
                             text: "GPU";
                         }
@@ -2246,7 +2246,7 @@ export component Notch inherits Window {
                     y: root.vertical ? idle-tall.y + idle-tall.height + root.trail-gap : 0;
                     width: self.preferred-width;
                     height: root.vertical ? self.preferred-height : parent.height;
-                    spacing: 6px;
+                    spacing: 6px * Theme.text-scale;
                     opacity: root.trail-shown ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
                     // Upright there is no room for what Claude is doing; the time stays.

@@ -160,12 +160,12 @@ component Value inherits Text {
 }
 
 // A Value that keeps its width while its digits change, as tabular digits would: it is
-// as wide as its widest sample, with the text against its right edge, or centred where
-// it sits under its label.
+// as wide as its widest sample, with the text next to its label, or centred where it sits
+// under it.
 component Reading inherits Rectangle {
     in property <string> text;
-    in property <TextHorizontalAlignment> align: right;
-    in property <string> widest: "00%";
+    in property <TextHorizontalAlignment> align: left;
+    in property <string> widest: "100%";
     min-width: max(sample.preferred-width, shown.preferred-width);
     min-height: shown.preferred-height;
     sample := Value {

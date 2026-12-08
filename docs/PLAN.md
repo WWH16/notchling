@@ -750,8 +750,9 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
   provider chips in the side panel`.
 - [x] **15.3** (P1) An alert cuts off its end, which is what it is about: "my-project
   need...", "resets Wed 10:...". It is now as wide as its message. Commit `fix: make an alert as wide as its message`.
-- [ ] **15.4** (P2) A reading that reaches 100% widens the notch, so a busy PC makes it
-  pulse; "1%" stands nearer the next label than its own. Commit `fix: hold the width of
+- [x] **15.4** (P2) A reading that reaches 100% widens the notch, so a busy PC makes it
+  pulse; "1%" stands nearer the next label than its own. A reading now keeps room for
+  100% and stands next to its label. Commit `fix: hold the width of
   readings up to 100%`.
 - [ ] **15.5** (P2) A full working pill leaves its window when pointed at, and what Claude
   is doing is cut to "Run...". Commit `fix: drop the status where it has no room`.

@@ -1020,6 +1020,8 @@ component Scroller inherits Rectangle {
     flick := Flickable {
         interactive: false;
         content-height: max(self.height, root.content-length);
+        // A line too wide for the room must not widen every other.
+        content-width: self.width;
         @children
     }
 
@@ -1115,7 +1117,7 @@ component ProviderRingChip inherits Rectangle {
     private property <color> mark: self.ring.provider == Provider.chatgpt ? Theme.chatgpt
         : self.ring.provider == Provider.gemini ? Theme.gemini : Theme.claude;
     height: 24px * Theme.text-scale;
-    width: content.preferred-width + (self.compact ? 10px : 12px);
+    width: content.preferred-width;
     border-radius: self.height / 2;
     border-width: self.ring.selected ? 1px : 0;
     border-color: self.ring.selected ? self.mark.with-alpha(0.6) : transparent;
@@ -1132,8 +1134,9 @@ component ProviderRingChip inherits Rectangle {
 
     content := HorizontalLayout {
         alignment: center;
-        padding-left: root.compact ? 5px : 6px;
-        padding-right: root.compact ? 5px : 6px;
+        // Compact, three chips at their widest, "Ready" or "100%", fit the upright panel.
+        padding-left: root.compact ? 6px : 12px;
+        padding-right: root.compact ? 6px : 12px;
         spacing: root.compact ? 4px : 5px;
         MarkRing {
             size: 16px * Theme.text-scale;

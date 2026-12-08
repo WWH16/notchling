@@ -603,7 +603,7 @@ component ProviderChips inherits HorizontalLayout {
 // fills a box longer along the edge than out from it, so the join reads as poured, not
 // stamped. `cx`, `cy` (0 or 1: left or right, top or bottom) name the box's empty
 // corner, the one away from both the edge and the notch.
-component Shoulder inherits Path {
+component Shoulder inherits Rectangle {
     // The edge is vertical (left or right), so "along" runs down the screen.
     in property <bool> vertical;
     // The body lies toward lower coordinates along the edge (the trailing shoulder).
@@ -617,6 +617,9 @@ component Shoulder inherits Path {
     // the body's side, not inside it, so the join stays tangent and smooth.
     in property <length> overlap: 1px;
     in property <color> surface: Theme.surface;
+    // Above 0, only the line along the curve, which carries on the body's outline.
+    in property <length> stroke;
+    in property <color> ink;
     // How far each control point runs toward the full corner; 0.55 would trace a circle.
     private property <float> pull: 0.6;
     private property <float> r: self.reach / 1px;
@@ -633,42 +636,73 @@ component Shoulder inherits Path {
     }
     width: self.vertical ? self.depth : self.reach + self.overlap;
     height: self.vertical ? self.reach + self.overlap : self.depth;
-    fill: self.surface;
-    animate fill {
-        duration: Theme.morph-out;
-        easing: ease-out;
-    }
-    viewbox-width: self.width / 1px;
-    viewbox-height: self.height / 1px;
 
-    // On the edge, away from the body.
-    MoveTo {
-        x: root.px(0, 0);
-        y: root.py(0, 0);
+    if root.stroke == 0: Path {
+        width: 100%;
+        height: 100%;
+        fill: root.surface;
+        animate fill {
+            duration: Theme.morph-out;
+            easing: ease-out;
+        }
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+
+        // On the edge, away from the body.
+        MoveTo {
+            x: root.px(0, 0);
+            y: root.py(0, 0);
+        }
+        // Along the edge, under the body.
+        LineTo {
+            x: root.px(root.a, 0);
+            y: root.py(root.a, 0);
+        }
+        LineTo {
+            x: root.px(root.a, root.d);
+            y: root.py(root.a, root.d);
+        }
+        // Back out to the body's side, where the curve starts parallel to it.
+        LineTo {
+            x: root.px(root.r, root.d);
+            y: root.py(root.r, root.d);
+        }
+        CubicTo {
+            x: root.px(0, 0);
+            y: root.py(0, 0);
+            control-1-x: root.px(root.r, (1 - root.pull) * root.d);
+            control-1-y: root.py(root.r, (1 - root.pull) * root.d);
+            control-2-x: root.px(root.pull * root.r, 0);
+            control-2-y: root.py(root.pull * root.r, 0);
+        }
+        Close { }
     }
-    // Along the edge, under the body.
-    LineTo {
-        x: root.px(root.a, 0);
-        y: root.py(root.a, 0);
+    if root.stroke > 0: Path {
+        // A line's width larger than the viewbox, as a stroked path is fitted inside its
+        // own line; and half of one toward the body, whose outline lies inside it.
+        private property <length> inward: root.body-first ? -root.stroke : 0px;
+        x: root.vertical ? -root.stroke / 2 : self.inward;
+        y: root.vertical ? self.inward : -root.stroke / 2;
+        width: root.width + root.stroke;
+        height: root.height + root.stroke;
+        stroke: root.ink;
+        stroke-width: root.stroke;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+
+        MoveTo {
+            x: root.px(root.r, root.d);
+            y: root.py(root.r, root.d);
+        }
+        CubicTo {
+            x: root.px(0, 0);
+            y: root.py(0, 0);
+            control-1-x: root.px(root.r, (1 - root.pull) * root.d);
+            control-1-y: root.py(root.r, (1 - root.pull) * root.d);
+            control-2-x: root.px(root.pull * root.r, 0);
+            control-2-y: root.py(root.pull * root.r, 0);
+        }
     }
-    LineTo {
-        x: root.px(root.a, root.d);
-        y: root.py(root.a, root.d);
-    }
-    // Back out to the body's side, where the curve starts parallel to it.
-    LineTo {
-        x: root.px(root.r, root.d);
-        y: root.py(root.r, root.d);
-    }
-    CubicTo {
-        x: root.px(0, 0);
-        y: root.py(0, 0);
-        control-1-x: root.px(root.r, (1 - root.pull) * root.d);
-        control-1-y: root.py(root.r, (1 - root.pull) * root.d);
-        control-2-x: root.px(root.pull * root.r, 0);
-        control-2-y: root.py(root.pull * root.r, 0);
-    }
-    Close { }
 }
 
 // An outline matching the pill's shape and corners. With `open-edge`, the side against
@@ -1899,8 +1933,24 @@ export component Notch inherits Window {
     out property <length> shoulder-reach: self.shoulder-reach-max * (1 - self.edge-round);
     out property <length> target-shoulder: self.loose ? 0 : min(self.shoulder-radius, self.thickness / 2);
     out property <length> target-shoulder-reach: self.loose ? 0 : self.shoulder-reach-max;
+    // The line around the notch: a ring while the keyboard is on it, else a hairline where
+    // the shape would not stand out from what is behind it.
+    private property <bool> outlined: Contrast.on || (Theme.light-panel && !self.request-pulsing);
+    private property <length> line: pill.keyed ? 2px : self.outlined ? 1px : 0;
+    private property <color> line-ink: pill.keyed ? Theme.focus : Theme.outline;
     // Each shoulder tucks this far under the body, so no seam shows between them.
     private property <length> shoulder-overlap: 1px;
+    // Where the leading shoulder (0) or the trailing one (1) stands.
+    pure function shoulder-x(end: int, width: length) -> length {
+        return self.edge == NotchEdge.left ? 0px
+            : self.edge == NotchEdge.right ? self.fixed-width - width
+            : end == 0 ? pill.x - self.shoulder-reach : pill.x + pill.width - self.shoulder-overlap;
+    }
+    pure function shoulder-y(end: int, height: length) -> length {
+        return self.edge == NotchEdge.top ? 0px
+            : self.edge == NotchEdge.bottom ? self.fixed-height - height
+            : end == 0 ? pill.y - self.shoulder-reach : pill.y + pill.height - self.shoulder-overlap;
+    }
 
     title: "notchling";
     no-frame: true;
@@ -1923,34 +1973,15 @@ export component Notch inherits Window {
     height: self.fixed-height;
 
     // Before the body, so the body covers their overlap.
-    if root.shoulder > 0.5px: Shoulder {
+    for end in root.shoulder > 0.5px ? 2 : 0: Shoulder {
         vertical: root.vertical;
-        body-first: false;
+        body-first: end == 1;
         edge-far: root.edge == NotchEdge.bottom || root.edge == NotchEdge.right;
         reach: root.shoulder-reach;
         depth: root.shoulder;
         overlap: root.shoulder-overlap;
-        x: root.edge == NotchEdge.left ? 0
-            : root.edge == NotchEdge.right ? parent.width - self.width
-            : pill.x - root.shoulder-reach;
-        y: root.edge == NotchEdge.top ? 0
-            : root.edge == NotchEdge.bottom ? parent.height - self.height
-            : pill.y - root.shoulder-reach;
-        surface: root.pill-surface;
-    }
-    if root.shoulder > 0.5px: Shoulder {
-        vertical: root.vertical;
-        body-first: true;
-        edge-far: root.edge == NotchEdge.bottom || root.edge == NotchEdge.right;
-        reach: root.shoulder-reach;
-        depth: root.shoulder;
-        overlap: root.shoulder-overlap;
-        x: root.edge == NotchEdge.left ? 0
-            : root.edge == NotchEdge.right ? parent.width - self.width
-            : pill.x + pill.width - root.shoulder-overlap;
-        y: root.edge == NotchEdge.top ? 0
-            : root.edge == NotchEdge.bottom ? parent.height - self.height
-            : pill.y + pill.height - root.shoulder-overlap;
+        x: root.shoulder-x(end, self.width);
+        y: root.shoulder-y(end, self.height);
         surface: root.pill-surface;
     }
 
@@ -3089,29 +3120,27 @@ export component Notch inherits Window {
             animate width { duration: Theme.reduce-motion ? 0ms : 1s; easing: linear; }
         }
 
-        if Contrast.on || (Theme.light-panel && !root.request-pulsing): PillOutline {
+        if root.line > 0: PillOutline {
             pill-width: pill.width;
             pill-height: pill.height;
             radius-top-left: pill.border-top-left-radius;
             radius-top-right: pill.border-top-right-radius;
             radius-bottom-left: pill.border-bottom-left-radius;
             radius-bottom-right: pill.border-bottom-right-radius;
-            stroke: 1px;
-            fill: Theme.outline;
+            stroke: root.line;
+            fill: root.line-ink;
             open-edge: !root.loose;
             edge: root.edge;
         }
-        if pill.keyed: PillOutline {
-            pill-width: pill.width;
-            pill-height: pill.height;
-            radius-top-left: pill.border-top-left-radius;
-            radius-top-right: pill.border-top-right-radius;
-            radius-bottom-left: pill.border-bottom-left-radius;
-            radius-bottom-right: pill.border-bottom-right-radius;
-            stroke: 2px;
-            fill: Theme.focus;
-            open-edge: !root.loose;
-            edge: root.edge;
+        // Where a shoulder joins the body the line runs along the shoulder instead.
+        for end in root.line > 0 ? 2 : 0: Rectangle {
+            width: root.vertical ? root.shoulder : root.line;
+            height: root.vertical ? root.line : root.shoulder;
+            x: root.vertical ? (root.edge == NotchEdge.left ? 0 : parent.width - self.width)
+                : end * (parent.width - self.width);
+            y: root.vertical ? end * (parent.height - self.height)
+                : (root.edge == NotchEdge.top ? 0 : parent.height - self.height);
+            background: pill.background;
         }
         states [
             request-spring when root.has-request && !root.request-pulsing && root.animate-agent: {
@@ -3202,5 +3231,19 @@ export component Notch inherits Window {
                 }
             }
         ]
+    }
+
+    // After the body, whose outline they carry on out to the screen edge.
+    for end in root.shoulder > 0.5px && root.line > 0 ? 2 : 0: Shoulder {
+        vertical: root.vertical;
+        body-first: end == 1;
+        edge-far: root.edge == NotchEdge.bottom || root.edge == NotchEdge.right;
+        reach: root.shoulder-reach;
+        depth: root.shoulder;
+        overlap: root.shoulder-overlap;
+        x: root.shoulder-x(end, self.width);
+        y: root.shoulder-y(end, self.height);
+        stroke: root.line;
+        ink: root.line-ink;
     }
 }

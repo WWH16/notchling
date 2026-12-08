@@ -17,6 +17,7 @@ mod protocol;
 mod requests;
 mod server;
 mod settings;
+mod spinner;
 mod start_menu;
 mod status;
 mod system;
@@ -1542,20 +1543,20 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                     origin.ancestors,
                 );
             }
-            // Between tools Claude is thinking, as its own status line says.
+            // Between tools the panel says what the notch does.
             // ponytail: the latest event of any session wins; keep a status per session
             // if two working at once ever show the wrong one for long.
             Update::Session(Event::PromptSubmitted { origin }) => {
                 let mut awake = lock_awake(&awake);
                 awake.started(origin.session_id, origin.transcript, Instant::now());
-                notch.set_activity_status(THINKING.into());
                 show_activity(&notch, &awake);
+                notch.set_activity_status(notch.get_activity_verb());
             }
             Update::Session(Event::ToolSettled { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
-                notch.set_activity_status(THINKING.into());
                 show_activity(&notch, &awake);
+                notch.set_activity_status(notch.get_activity_verb());
             }
             Update::Session(Event::ToolStarted { origin, activity }) => {
                 let mut awake = lock_awake(&awake);
@@ -1576,16 +1577,17 @@ fn lock_awake(awake: &Mutex<KeepAwake>) -> std::sync::MutexGuard<'_, KeepAwake> 
     awake.lock().expect("keep-awake lock poisoned")
 }
 
-/// What the working notch says while Claude is between tools.
-const THINKING: &str = "Thinking";
-
 /// Shows how long Claude has been working on the idle notch, or nothing while it rests.
+/// Each time Claude starts, the notch picks a new spinner verb.
 fn show_activity(notch: &Notch, awake: &KeepAwake) {
     let (sessions, time, clock) = awake
         .activity(Instant::now())
         .map_or_else(Default::default, |(sessions, longest)| {
             (sessions, working_time(longest), working_clock(longest))
         });
+    if notch.get_activity().is_empty() && !time.is_empty() {
+        notch.set_activity_verb(spinner::random_verb().into());
+    }
     notch.set_activity_widest(widest_digits(&time).into());
     notch.set_activity_clock_widest(widest_digits(&clock).into());
     notch.set_activity_clock(clock.into());

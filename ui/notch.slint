@@ -1257,8 +1257,11 @@ export component Notch inherits Window {
     // The time with the number of sessions spelt out, for the panel.
     private property <string> activity-long: self.activity-sessions > 1
         ? "\{self.activity} · \{self.activity-sessions} sessions" : self.activity;
-    // What Claude is doing right now in a few words, such as "Thinking" or
-    // "Editing main.rs"; shown ahead of the time while Claude works.
+    // A word from Claude Code's spinner, such as "Pondering"; shown ahead of the time
+    // while Claude works.
+    in property <string> activity-verb;
+    // What Claude is doing right now in a few words, such as "Editing main.rs", or the
+    // verb between tools; shown in the panel.
     in property <string> activity-status;
     // The provider's colour, for its logo.
     private property <color> accent: self.usage-provider == Provider.chatgpt ? Theme.chatgpt
@@ -1834,7 +1837,7 @@ export component Notch inherits Window {
             - self.trail-gap - widest-time.preferred-width - sessions-sample.preferred-width
             - self.peek-along - 28px * Theme.text-scale,
         150px * Theme.text-scale);
-    private property <bool> status-shown: self.activity-status != "" && !self.vertical
+    private property <bool> status-shown: self.activity-verb != "" && !self.vertical
         && self.status-room >= 60px * Theme.text-scale;
     private property <length> drawn-lead-room: self.lead-room;
     private property <length> drawn-trail-room: self.trail-room;
@@ -2288,13 +2291,13 @@ export component Notch inherits Window {
                     animate opacity { duration: Theme.fade; }
                     // Upright there is no room for what Claude is doing; the time stays.
                     if root.status-shown: Text {
-                        text: root.activity-status;
+                        text: root.activity-verb;
                         color: Theme.text;
                         font-family: Theme.font;
                         font-size: Theme.size-label;
                         font-weight: 500;
                         vertical-alignment: center;
-                        // Long file names and commands elide instead of stretching the pill.
+                        // A long verb elides instead of stretching the pill.
                         max-width: root.status-room;
                         overflow: elide;
                     }

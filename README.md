@@ -32,8 +32,8 @@ and shows:
   one-time approval, and send a reply back to Gemini after a turn.
 - **AI usage limits.** How much of your Claude, ChatGPT (Codex) or Gemini limit is
   used, when it resets, tokens, burn rate and the provider's status.
-- **Agent activity.** What Claude is doing right now, such as "Thinking" or "Editing
-  main.rs", how long it has been working, and a short alert when it finishes or needs
+- **Agent activity.** A verb from Claude Code's spinner, such as "Pondering", what
+  Claude is doing right now, such as "Editing main.rs", how long it has been working, and a short alert when it finishes or needs
   your input.
 - **Phone alerts.** Send privacy-limited push alerts to the ntfy app on iPhone or
   Android, wherever your phone has internet access.
@@ -87,11 +87,12 @@ the hover panel always has the usage. The ring is green, turns amber at 80% and 
 opens a new 5-hour window, Claude reports the session at 0%; the notch says "Ready"
 and the panel "Not started" instead. While Claude Code is working, a notch on the top
 or bottom edge peels off it and floats just clear of it as an island, and grows ears, like an
-iPhone's island for a live activity: Claude's mark turns, its rays rippling, and what
-Claude is doing and for how long, such as "Editing main.rs 12m", with "×2" when two
-sessions are working, sits at the far end. Between tools it says "Thinking"; during one
-it names the to-do in progress, the command's description, or the file, search or site
-the tool works on, and a soft band of Claude's colour sweeps across it, keeping to its shape. It
+iPhone's island for a live activity: Claude's mark turns, its rays rippling, and one
+of Claude Code's spinner verbs and the working time, such as "Pondering 12m", with "×2"
+when two sessions are working, sit at the far end. Each turn gets a verb at random; Claude
+Code does not say which one its own spinner shows. The panel names the to-do in progress,
+the command's description, or the file, search or site a tool works on. A soft band of
+Claude's colour sweeps across the notch, keeping to its shape. It
 docks again when the panel opens or a request or alert arrives. When the ring shows another provider, Claude's mark gets the
 leading ear instead. Before a request card opens, the mark bursts once. On a side edge
 the notch stays docked and shows only the working time, under the ring.

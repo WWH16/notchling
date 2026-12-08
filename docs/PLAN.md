@@ -773,6 +773,14 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
 - [x] **15.12** (P3) In the panel "VRAM 24.0 GB" runs past its bar. Commit `fix: fit large
   memory readings in the panel`.
 
+## Phase 16: Spinner verbs
+
+- [x] **16.1** The working notch says one of Claude Code's spinner verbs, such as
+  "Pondering", picked anew each time Claude starts. No hook or transcript tells which
+  one Claude Code shows, so the notch picks its own from the same list. What a tool is
+  doing (12.5) stays in the panel, where the verb replaces "Thinking" between tools.
+  Commit `feat: show claude's spinner verbs on the working notch`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

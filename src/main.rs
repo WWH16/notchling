@@ -1580,15 +1580,14 @@ const THINKING: &str = "Thinking";
 
 /// Shows how long Claude has been working on the idle notch, or nothing while it rests.
 fn show_activity(notch: &Notch, awake: &KeepAwake) {
-    let (sessions, time) = awake
+    let (sessions, time, clock) = awake
         .activity(Instant::now())
-        .map_or((0, String::new()), |(sessions, longest)| {
-            (sessions, working_time(longest))
+        .map_or_else(Default::default, |(sessions, longest)| {
+            (sessions, working_time(longest), working_clock(longest))
         });
-    let stacked = stacked_time(&time);
     notch.set_activity_widest(widest_digits(&time).into());
-    notch.set_activity_stacked_widest(widest_digits(&stacked).into());
-    notch.set_activity_stacked(stacked.into());
+    notch.set_activity_clock_widest(widest_digits(&clock).into());
+    notch.set_activity_clock(clock.into());
     notch.set_activity(time.into());
     notch.set_activity_sessions(i32::try_from(sessions).unwrap_or(i32::MAX));
 }
@@ -1604,12 +1603,16 @@ fn working_time(elapsed: Duration) -> String {
     }
 }
 
-/// `time` with its seconds on a line of their own, for the narrow tab on a side edge.
-fn stacked_time(time: &str) -> String {
-    time.rsplit_once(' ').map_or_else(
-        || time.to_owned(),
-        |(rest, seconds)| format!("{rest}\n{seconds}"),
-    )
+/// "0:45", "3:07" or "1:05:12": [`working_time`] short enough for one line of the narrow
+/// tab on a side edge.
+fn working_clock(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    let (hours, minutes, secs) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if hours == 0 {
+        format!("{minutes}:{secs:02}")
+    } else {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    }
 }
 
 /// `time` with every digit made a "4", Inter's widest, so a label sized to it keeps the
@@ -1977,15 +1980,18 @@ mod tests {
     }
 
     #[test]
-    fn stacked_time_puts_the_seconds_below() {
-        for (time, want) in [
-            ("", ""),
-            ("45s", "45s"),
-            ("3m 07s", "3m\n07s"),
-            ("1h 05m 12s", "1h 05m\n12s"),
-        ] {
-            assert_eq!(stacked_time(time), want);
+    fn working_clock_fits_one_short_line() {
+        let cases = [
+            (0, "0:00"),
+            (45, "0:45"),
+            (187, "3:07"),
+            (3599, "59:59"),
+            (3912, "1:05:12"),
+        ];
+        for (secs, want) in cases {
+            assert_eq!(working_clock(Duration::from_secs(secs)), want, "{secs} s");
         }
+        assert_eq!(widest_digits("1:05:12"), "4:44:44");
     }
 
     #[test]

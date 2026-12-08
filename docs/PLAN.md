@@ -742,8 +742,8 @@ Auto, provider, share, time and session count, the panel, the alerts and the car
 100%, 150% and 225% text, in dark, light and a contrast theme. 250 states, rendered
 offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
 
-- [ ] **15.1** (P1) On a side edge the working time breaks over two lines, "3m" over
-  "07s". Commit `fix: keep the working time on one line on a side edge`.
+- [x] **15.1** (P1) On a side edge the working time breaks over two lines, "3m" over
+  "07s". It now runs as a clock, "3:07", on one. Commit `fix: keep the working time on one line on a side edge`.
 - [ ] **15.2** (P1) Upright, three provider chips that read "Ready" or "100%" are wider
   than the panel, and push every bar and button to its edge. Commit `fix: fit three
   provider chips in the side panel`.

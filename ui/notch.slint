@@ -1211,9 +1211,9 @@ export component Notch inherits Window {
     // The activity time with every digit at its widest, which sizes its label so the pill
     // keeps still as the seconds tick.
     in property <string> activity-widest;
-    // Both again with the seconds on a line of their own, for the narrow tab on a side edge.
-    in property <string> activity-stacked;
-    in property <string> activity-stacked-widest;
+    // Both again as a clock, e.g. "3:07", for the narrow tab on a side edge.
+    in property <string> activity-clock;
+    in property <string> activity-clock-widest;
     in property <int> activity-sessions;
     // The time with the number of sessions spelt out, for the panel.
     private property <string> activity-long: self.activity-sessions > 1
@@ -2255,10 +2255,11 @@ export component Notch inherits Window {
                     if !root.vertical && root.activity-sessions > 1: Label {
                         text: "×\{root.activity-sessions}";
                     }
-                    // Stacked, so a long turn does not push the tab into the screen.
+                    // A clock on one line, so a long turn does not push the tab into the
+                    // screen, and the sessions under it.
                     if root.vertical: VerticalLayout {
                         Label {
-                            text: root.activity-stacked;
+                            text: root.activity-clock;
                             min-width: widest-time.preferred-width;
                             horizontal-alignment: center;
                         }
@@ -2269,7 +2270,7 @@ export component Notch inherits Window {
                     }
                 }
                 widest-time := Label {
-                    text: root.vertical ? root.activity-stacked-widest : root.activity-widest;
+                    text: root.vertical ? root.activity-clock-widest : root.activity-widest;
                     visible: false;
                 }
                 sessions-sample := Label {

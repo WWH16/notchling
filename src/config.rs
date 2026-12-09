@@ -85,8 +85,10 @@ pub struct Config {
     /// Whether the notch offers to add its Claude Code hooks when they are missing or
     /// name another exe. Turned off when the user says no.
     offer_hooks: bool,
-    /// Secret ntfy topic for phone push notifications; empty disables them.
-    ntfy_topic: String,
+    /// A key from when alerts could go to a phone through ntfy. It is accepted so older
+    /// files still load, and never written again.
+    #[serde(skip_serializing)]
+    ntfy_topic: Option<String>,
 }
 
 impl Default for Config {
@@ -114,7 +116,7 @@ impl Default for Config {
             position: 0.5,
             position_y: None,
             offer_hooks: true,
-            ntfy_topic: String::new(),
+            ntfy_topic: None,
         }
     }
 }
@@ -289,18 +291,6 @@ impl Config {
 
     pub fn set_offer_hooks(&mut self, offered: bool) {
         self.offer_hooks = offered;
-    }
-
-    /// The ntfy topic, when it is a valid secret topic name.
-    #[must_use]
-    pub fn ntfy_topic(&self) -> Option<&str> {
-        let topic = self.ntfy_topic.as_str();
-        (!topic.is_empty()
-            && topic.len() <= 64
-            && topic
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
-        .then_some(topic)
     }
 
     /// Whether the idle notch tucks into the left and right edges until pointed at.
@@ -576,6 +566,14 @@ mod tests {
         let text = fs::read_to_string(&path).expect("config file exists");
         assert_eq!(text, "hook_timeout = 45\n", "a broken file stays untouched");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_old_ntfy_topic_key_still_loads_and_is_dropped() {
+        let config =
+            Config::parse("ntfy_topic = \"notchling_test_topic\"").expect("older files still load");
+        let text = toml::to_string(&config).expect("config serializes");
+        assert!(!text.contains("ntfy_topic"), "{text}");
     }
 
     #[test]

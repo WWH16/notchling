@@ -35,8 +35,6 @@ and shows:
 - **Agent activity.** A verb from Claude Code's spinner, such as "Pondering", what
   Claude is doing right now, such as "Editing main.rs", how long it has been working, and a short alert when it finishes or needs
   your input.
-- **Phone alerts.** Send privacy-limited push alerts to the ntfy app on iPhone or
-  Android, wherever your phone has internet access.
 - **System load.** CPU and GPU load, plus RAM and VRAM on hover.
 - **Taskbar access.** Keep a familiar Windows taskbar button while notchling runs;
   launch it again to open the detail panel in the existing instance.
@@ -288,7 +286,6 @@ Right-click the notch and choose **Settings…**, or edit
 | `show_cpu` | `true` | Show CPU load on the pill, and RAM in the panel |
 | `show_gpu` | `true` | Show GPU load on the pill, and VRAM in the panel |
 | `agent_motion` | `true` | Animate the notch while Claude works and when a request arrives; the bubble appears and the mark rests still when off |
-| `ntfy_topic` | `""` | Secret ntfy topic for phone alerts; empty disables them |
 | `edge` | `"top"` | The screen edge the notch sticks to: `"top"`, `"bottom"`, `"left"` or `"right"`; set by dragging |
 | `position` | `0.5` | Where along that edge it sits, from 0 to 1 (left to right, or top to bottom on a side edge); set by dragging |
 | `offer_hooks` | `true` | Ask at start to add the Claude Code hooks when they are missing; turned off when you answer No |
@@ -297,24 +294,6 @@ Right-click the notch and choose **Settings…**, or edit
 Settings also shows **Connection health** for each provider: the usage source's last
 result and freshness, plus the provider's public status-page result. Providers you
 have not selected are not polled for public status.
-
-### Phone alerts
-
-Install the [ntfy app on iPhone or Android](https://docs.ntfy.sh/subscribe/phone/),
-subscribe to an unguessable topic, then add that topic to
-`%APPDATA%\notchling\config.toml`:
-
-```toml
-ntfy_topic = "notchling_<a-long-random-secret>"
-```
-
-Use an unguessable topic name no longer than 64 letters, numbers, underscores or dashes,
-and keep it private; on the public ntfy server, anyone who knows the topic can read it
-and publish to it. Restart Notchling after editing the file. Permission, question,
-completion, needs-input and usage-threshold alerts are sent as standard phone
-notifications. They contain no tool commands,
-project names or session IDs. iPhone displays these as regular notifications; they do
-not create a persistent Dynamic Island Live Activity.
 
 A longer permission wait reaches Claude Code only after running `--install-hooks`
 again, since the hook entry carries its own timeout. A config file with a typo is
@@ -332,8 +311,6 @@ notchling sends no telemetry. It connects to:
   refresh Claude Code's login when it has expired (only while Claude is tracked);
 - the public status pages `status.claude.com`, `status.openai.com` and
   `status.cloud.google.com`, for the provider shown, every 5 minutes.
-- `ntfy.sh`, only when `ntfy_topic` is set and a phone alert occurs. Only generic alert
-  text is sent.
 
 It also runs `agy -p /usage` every 5 minutes when the Antigravity CLI is installed and
 Gemini is tracked. The

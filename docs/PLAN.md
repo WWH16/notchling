@@ -616,6 +616,9 @@ Suggested UI polish:
   system readings; the hover panel keeps the usage. An unknown share leaves the pill's
   reading out instead of a "-"; the panel's provider chips still say "-". Checked live
   on the left and top edges. Commit `fix: rest the notch on its own mark`.
+- [x] **12.9** Drop phone alerts (12.1): notchling no longer pushes anything to ntfy's
+  phone apps, so it has no mobile side. An old `ntfy_topic` key still loads and is
+  dropped on the next save. Commit `refactor: drop phone alerts`.
 
 ## Phase 13: Fixes from the UI audit
 

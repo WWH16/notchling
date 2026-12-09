@@ -792,7 +792,7 @@ The top and bottom edges, the request cards and the alerts stay as they are.
   not at a fixed 80% and 95%: red from the highest alert, amber from the lower one when
   both are on. An alert set to 0 adds no step. Commit `feat: colour limits at the user's
   alert levels`.
-- [ ] **17.2** On a side edge the tab is 70 px wide, pure black with a hairline round
+- [x] **17.2** On a side edge the tab is 70 px wide, pure black with a hairline round
   it. Each tracked provider has a 44 px ring there: a round-capped arc in the colour of
   its share on a track of that colour, round the provider's mark in white, with the
   share under it. Auto, CPU and GPU follow under a hairline. While Claude works, its

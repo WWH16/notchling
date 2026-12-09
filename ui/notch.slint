@@ -357,6 +357,7 @@ component WorkingLogo inherits Rectangle {
     in property <bool> animate-rays: true;
     in property <float> burst;
     in property <length> mark-size: 14px * Theme.text-scale;
+    in property <color> fill: Theme.claude;
     private property <angle> turn: mod(Theme.beat, 9s) / 9s * 360deg;
     private property <angle> wave: mod(Theme.beat, 1400ms) / 1400ms * 360deg;
     private property <[angle]> base-angles: [
@@ -371,7 +372,7 @@ component WorkingLogo inherits Rectangle {
         y: (parent.height - self.height) / 2;
         height: self.size;
         provider: Provider.claude;
-        fill: Theme.claude;
+        fill: root.fill;
         size: root.mark-size;
     }
 
@@ -388,7 +389,7 @@ component WorkingLogo inherits Rectangle {
             width: self.hub;
             height: self.hub;
             border-radius: self.width / 2;
-            background: Theme.claude;
+            background: root.fill;
         }
 
         for base-angle[i] in root.base-angles: ClaudeRay {
@@ -397,6 +398,7 @@ component WorkingLogo inherits Rectangle {
                 * (1 - root.burst) + root.burst;
             angle: base-angle + root.turn;
             reach: 30 + 16.5 * self.level;
+            ray-fill: root.fill;
         }
     }
 }
@@ -456,6 +458,135 @@ component MarkRing inherits Rectangle {
         mark-size: root.size * root.mark-share;
         animate-rays: root.animate-rays;
         burst: root.burst;
+    }
+}
+
+// A provider's ring on a side edge, after an iPhone's Activity rings: a round-capped arc
+// in the colour of the share used, on a track of that colour, round the provider's mark.
+// While Claude works its rays turn and a white arc runs round inside the ring. Drawn in a
+// 56-unit box, as codenotch draws its rings.
+component SideRing inherits Rectangle {
+    in property <Provider> provider;
+    // Below 0 when unknown, which leaves a grey track.
+    in property <float> fraction;
+    in property <bool> working;
+    in property <bool> animate-rays: true;
+    in property <float> burst;
+    in property <length> size: 44px * Theme.text-scale;
+    private property <color> level: self.fraction < 0 ? Theme.muted : Theme.level(self.fraction);
+    private property <length> mark-size: self.size * 24 / 56;
+    private property <bool> claude-working: self.working && self.provider == Provider.claude;
+    // Eases to each new reading instead of jumping.
+    private property <float> drawn: clamp(self.fraction, 0, 1);
+    animate drawn {
+        duration: Theme.reading;
+        easing: ease-out;
+    }
+    // A full turn would start and end at the same point and draw nothing.
+    private property <angle> sweep-angle: min(self.drawn, 0.999) * 360deg;
+    // The working arc: a turn every 1.1 s, 28% of the circle long.
+    private property <angle> spin: mod(Theme.beat, 1100ms) / 1100ms * 360deg;
+    private property <angle> spin-end: self.spin + 0.28 * 360deg;
+    width: self.size;
+    height: self.size;
+
+    // The hole the mark sits in, just inside the track.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size * 44 / 56;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.chip;
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size * 55 / 56;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: root.size * 5 / 56;
+        border-color: root.level.with-alpha(0.24);
+    }
+    if root.drawn > 0.005: Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 56;
+        viewbox-height: 56;
+        stroke: root.level;
+        stroke-width: root.size * 5 / 56;
+        stroke-line-cap: round;
+
+        MoveTo {
+            x: 28;
+            y: 3;
+        }
+        ArcTo {
+            x: 28 + 25 * sin(root.sweep-angle);
+            y: 28 - 25 * cos(root.sweep-angle);
+            radius-x: 25;
+            radius-y: 25;
+            large-arc: root.drawn > 0.5;
+            sweep: true;
+        }
+    }
+    if !root.claude-working: Logo {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        height: self.size;
+        size: root.mark-size;
+        provider: root.provider;
+        fill: Theme.text;
+    }
+    if root.claude-working: WorkingLogo {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        height: root.mark-size;
+        mark-size: root.mark-size;
+        fill: Theme.text;
+        animate-rays: root.animate-rays;
+        burst: root.burst;
+    }
+    if root.claude-working: Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 56;
+        viewbox-height: 56;
+        stroke: Theme.text.with-alpha(0.92);
+        stroke-width: root.size * 2.5 / 56;
+        stroke-line-cap: round;
+
+        MoveTo {
+            x: 28 + 19 * sin(root.spin);
+            y: 28 - 19 * cos(root.spin);
+        }
+        ArcTo {
+            x: 28 + 19 * sin(root.spin-end);
+            y: 28 - 19 * cos(root.spin-end);
+            radius-x: 19;
+            radius-y: 19;
+            sweep: true;
+        }
+    }
+}
+
+// A system reading on a side edge: its name over its value, centred.
+component SideReading inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+
+    Label {
+        text: root.label;
+        font-weight: 500;
+        horizontal-alignment: center;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-family: Theme.font;
+        font-size: Theme.size-large;
+        font-weight: 600;
+        horizontal-alignment: center;
     }
 }
 
@@ -1707,8 +1838,9 @@ export component Notch inherits Window {
     // An open panel keeps its palette through a request's pulse, since it is still shown.
     private property <bool> panel-open: self.expanded && (!self.has-request || self.request-pulsing)
         && !self.alert-active;
+    // Pure black on a side edge, as an iPhone's island is.
     private property <color> pill-surface: Contrast.on ? Contrast.page
-        : self.panel-open && Theme.light ? #f5f5f7 : #0b0b0d;
+        : self.panel-open && Theme.light ? #f5f5f7 : self.vertical ? #000000 : #0b0b0d;
     // Switches `Theme.panel-open` `quick` into the open/close transition, right when both
     // `idle-row` and `detail` are at 0 opacity, so neither flashes the other's palette.
     changed panel-open => {
@@ -1811,14 +1943,15 @@ export component Notch inherits Window {
     // activity: Claude's turning mark on the leading end, and what it is doing and for how
     // long on the trailing one, each uncovered as the pill grows. The mark also shows for
     // the beat before a request card. When the ring already holds Claude's mark, that
-    // mark turns instead and there is no leading ear.
+    // mark turns instead and there is no leading ear. On a side edge there are no ears:
+    // Claude's ring turns there, and the time shows under its share.
     private property <bool> ears-shown: (self.working || self.request-pulsing) && !self.tucked;
     private property <bool> mark-in-ring: self.show-usage && self.usage-provider == Provider.claude
         && !(self.request-pulsing && self.request-agent == Provider.gemini);
-    private property <bool> lead-shown: self.ears-shown && !self.mark-in-ring;
+    private property <bool> lead-shown: self.ears-shown && !self.mark-in-ring && !self.vertical;
     // The provider's ring rides the idle notch only while an agent works; at rest the
     // notch wears the notchling mark before any system readings, and the hover panel
-    // keeps the usage.
+    // keeps the usage. A side edge shows every tracked provider's ring at all times.
     private property <bool> ring-shown: self.show-usage && self.ears-shown;
     private property <length> ear-inset: 22px * Theme.text-scale;
     private property <length> ear-gap: 10px * Theme.text-scale;
@@ -1826,13 +1959,12 @@ export component Notch inherits Window {
     private property <length> lead-gap: idle-wide.preferred-width > 0 ? self.ear-gap : 0;
     // What Claude is doing stands as far from the readings as they do from each other, so
     // it does not read as part of the last one.
-    private property <length> trail-gap: self.vertical ? self.ear-gap : 16px * Theme.text-scale;
-    // Upright on a side edge, the ears sit above and below the readings instead.
-    private property <bool> trail-shown: self.ears-shown && self.working;
-    private property <length> lead-room: !self.lead-shown ? 0
-        : (self.vertical ? lead-ear.preferred-height : lead-ear.preferred-width) + self.lead-gap;
-    private property <length> trail-room: !self.trail-shown ? 0
-        : (self.vertical ? trail-ear.preferred-height : trail-ear.preferred-width) + self.trail-gap;
+    private property <length> trail-gap: 16px * Theme.text-scale;
+    private property <bool> trail-shown: self.ears-shown && self.working && !self.vertical;
+    private property <length> lead-room: !self.lead-shown ? 0 : lead-ear.preferred-width + self.lead-gap;
+    private property <length> trail-room: !self.trail-shown ? 0 : trail-ear.preferred-width + self.trail-gap;
+    // Under Claude's share on a side edge: how many sessions work, after the time.
+    private property <string> sessions-suffix: self.activity-sessions > 1 ? " ×\{self.activity-sessions}" : "";
     // What Claude is doing elides rather than push the pill past its window, which would
     // cut off both ends: it gets what the readings, the time and the pill's spring leave,
     // and goes where that is too little for a word or two.
@@ -1850,8 +1982,9 @@ export component Notch inherits Window {
     }
     // The idle pill fits what it shows, so turning readings off shrinks it: its core, the
     // readings with room around them, and its ears. The core runs `core-length` along the
-    // edge and `thickness` out from it; upright, it is as thick as its widest line.
-    private property <length> tall-inset: 10px * Theme.text-scale;
+    // edge and `thickness` out from it; upright, it is 70 px thick, as codenotch's tab,
+    // unless a line needs more.
+    private property <length> tall-inset: 18px * Theme.text-scale;
     private property <length> tall-pad: 8px * Theme.text-scale;
     private property <length> core-length: self.tucked ? 96px
         : self.vertical ? max(idle-tall.preferred-height + 2 * self.tall-inset, self.core-min)
@@ -1859,13 +1992,12 @@ export component Notch inherits Window {
     // A core with nothing in it, between ears, takes no room of its own.
     private property <length> core-min: self.ears-shown ? 0 : 60px;
     private property <length> thickness: self.tucked ? 6px
-        : self.vertical ? max(32px * Theme.text-scale, 2 * self.tall-pad + max(idle-tall.preferred-width,
-            self.trail-shown ? trail-ear.preferred-width : 0, self.lead-shown ? lead-ear.preferred-width : 0))
+        : self.vertical ? max(70px * Theme.text-scale, 2 * self.tall-pad + idle-tall.preferred-width)
         : 32px * Theme.text-scale;
     private property <length> core-width: self.vertical ? self.thickness : self.core-length;
     private property <length> core-height: self.vertical ? self.core-length : self.thickness;
-    private property <length> idle-width: self.core-width + (self.vertical ? 0 : self.lead-room + self.trail-room);
-    private property <length> idle-height: self.core-height + (self.vertical ? self.lead-room + self.trail-room : 0);
+    private property <length> idle-width: self.core-width + self.lead-room + self.trail-room;
+    private property <length> idle-height: self.core-height;
     // Wide enough for "ChatGPT", "Outage" and "estimated" on one line, and upright for
     // "Weekly (all models)" beside its share; as tall as the provider's limits need,
     // within the window less its shoulders.
@@ -1945,9 +2077,11 @@ export component Notch inherits Window {
     out property <length> target-shoulder-reach: self.loose ? 0 : self.shoulder-reach-max;
     // The line around the notch: a ring while the keyboard is on it, else a hairline where
     // the shape would not stand out from what is behind it.
-    private property <bool> outlined: Contrast.on || (Theme.light-panel && !self.request-pulsing);
+    // On a side edge a faint one always runs round it, as on codenotch.
+    private property <bool> outlined: Contrast.on || self.vertical || (Theme.light-panel && !self.request-pulsing);
     private property <length> line: pill.keyed ? 2px : self.outlined ? 1px : 0;
-    private property <color> line-ink: pill.keyed ? Theme.focus : Theme.outline;
+    private property <color> line-ink: pill.keyed ? Theme.focus
+        : self.vertical && !Contrast.on && !Theme.light-panel ? #ffffff24 : Theme.outline;
     // Each shoulder tucks this far under the body, so no seam shows between them.
     private property <length> shoulder-overlap: 1px;
     // Where the leading shoulder (0) or the trailing one (1) stands.
@@ -2027,7 +2161,7 @@ export component Notch inherits Window {
         // every other corner is round. Each side's roundness runs from 0 (square) to 1
         // (round), easing between the two as the notch is picked up or floats off, and
         // sticks again.
-        property <length> corner: min(min(self.width, self.height) / 2, 22px * Theme.text-scale);
+        property <length> corner: min(min(self.width, self.height) / 2, (root.vertical ? 26px : 22px) * Theme.text-scale);
         property <float> round-top: !root.loose && root.edge == NotchEdge.top ? 0 : 1;
         property <float> round-bottom: !root.loose && root.edge == NotchEdge.bottom ? 0 : 1;
         property <float> round-left: !root.loose && root.edge == NotchEdge.left ? 0 : 1;
@@ -2185,17 +2319,18 @@ export component Notch inherits Window {
                         }
                     }
                 }
-                // Upright on a side edge, the same readings stack, each centred across
-                // the tab and kept in place against the edge as the tab grows.
+                // Upright on a side edge, as on codenotch: a ring for each tracked provider
+                // with its share under it, then auto-allow and the system readings under a
+                // hairline. Each is centred across the tab, and all kept in place against
+                // the edge as the tab grows.
                 idle-tall := VerticalLayout {
                     visible: root.vertical;
                     x: root.pinned-x(root.core-width) + (root.core-width - self.width) / 2;
-                    y: root.drawn-lead-room + (parent.height - root.drawn-lead-room - root.drawn-trail-room - self.height) / 2
-                        - (root.drawn-core-height - root.core-height) / 2;
+                    y: (parent.height - self.height) / 2 - (root.drawn-core-height - root.core-height) / 2;
                     width: self.preferred-width;
                     height: self.preferred-height;
-                    spacing: 8px * Theme.text-scale;
-                    if !root.ears-shown: HorizontalLayout {
+                    spacing: 12px * Theme.text-scale;
+                    if !root.show-usage: HorizontalLayout {
                         alignment: center;
                         Mark {
                             width: 28px * Theme.text-scale;
@@ -2203,75 +2338,85 @@ export component Notch inherits Window {
                             page: root.pill-surface;
                         }
                     }
-                    if root.ring-shown: VerticalLayout {
-                        spacing: 3px;
-                        HorizontalLayout {
-                            alignment: center;
-                            MarkRing {
-                                provider: root.usage-provider;
-                                fraction: root.usage-fraction;
-                                level: Theme.level(root.usage-fraction);
-                                mark: root.accent;
-                                pulse: root.ring-pulse;
-                                pulse-color: root.ring-pulse-color;
-                                working: root.ears-shown && root.mark-in-ring;
-                                animate-rays: root.animate-agent;
-                                burst: root.burst;
+                    if root.show-usage: VerticalLayout {
+                        spacing: 14px * Theme.text-scale;
+                        for ring in root.provider-rings: VerticalLayout {
+                            spacing: 6px * Theme.text-scale;
+                            HorizontalLayout {
+                                alignment: center;
+                                SideRing {
+                                    provider: ring.provider;
+                                    fraction: ring.fraction;
+                                    working: root.ears-shown;
+                                    animate-rays: root.animate-agent;
+                                    burst: root.burst;
+                                }
                             }
-                        }
-                        if root.usage-short != "": HorizontalLayout {
-                            alignment: center;
-                            Reading {
-                                text: root.usage-short;
-                                align: center;
+                            Text {
+                                text: ring.short;
+                                color: Theme.text;
+                                font-family: Theme.font;
+                                font-size: 16px * Theme.text-scale;
+                                font-weight: 600;
+                                horizontal-alignment: center;
                             }
-                        }
-                    }
-                    if root.auto-accept: Label {
-                        text: "Auto";
-                        color: Theme.warn;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                    }
-                    if root.show-cpu: VerticalLayout {
-                        HorizontalLayout {
-                            alignment: center;
-                            Label {
-                                text: "CPU";
-                            }
-                        }
-                        HorizontalLayout {
-                            alignment: center;
-                            Reading {
-                                text: "\{round(root.cpu * 100)}%";
-                                align: center;
+                            // As wide as its widest time, so the seconds do not shift it.
+                            if root.working && ring.provider == Provider.claude: HorizontalLayout {
+                                alignment: center;
+                                Label {
+                                    text: root.activity-clock + root.sessions-suffix;
+                                    min-width: side-time-sample.preferred-width;
+                                    font-weight: 500;
+                                }
                             }
                         }
                     }
-                    if root.show-gpu: VerticalLayout {
-                        HorizontalLayout {
-                            alignment: center;
-                            Label {
-                                text: "GPU";
+                    if root.show-usage && (root.auto-accept || root.show-cpu || root.show-gpu): HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 32px * Theme.text-scale;
+                            height: 1px;
+                            background: Theme.rule;
+                        }
+                    }
+                    if root.auto-accept: HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: auto-text.preferred-width + 20px * Theme.text-scale;
+                            height: 20px * Theme.text-scale;
+                            border-radius: self.height / 2;
+                            background: Theme.warn.with-alpha(0.18);
+                            auto-text := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "Auto";
+                                color: Theme.warn;
+                                font-family: Theme.font;
+                                font-size: Theme.size-label;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
                             }
                         }
-                        HorizontalLayout {
-                            alignment: center;
-                            Reading {
-                                text: "\{round(root.gpu * 100)}%";
-                                align: center;
-                            }
+                    }
+                    if root.show-cpu || root.show-gpu: VerticalLayout {
+                        spacing: 8px * Theme.text-scale;
+                        if root.show-cpu: SideReading {
+                            label: "CPU";
+                            value: "\{round(root.cpu * 100)}%";
+                        }
+                        if root.show-gpu: SideReading {
+                            label: "GPU";
+                            value: "\{round(root.gpu * 100)}%";
                         }
                     }
                 }
                 // The ears sit just outside the readings, so the growing pill uncovers
                 // them instead of sliding them over the readings.
                 lead-ear := HorizontalLayout {
-                    x: root.vertical ? root.pinned-x(root.core-width) + (root.core-width - self.width) / 2
-                        : idle-wide.x - root.lead-gap - self.width;
-                    y: root.vertical ? idle-tall.y - root.lead-gap - self.height : 0;
+                    x: idle-wide.x - root.lead-gap - self.width;
                     width: self.preferred-width;
-                    height: root.vertical ? self.preferred-height : parent.height;
+                    height: parent.height;
                     opacity: root.lead-shown ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
                     if root.request-pulsing && root.request-agent == Provider.gemini: Logo {
@@ -2284,15 +2429,12 @@ export component Notch inherits Window {
                     }
                 }
                 trail-ear := HorizontalLayout {
-                    x: root.vertical ? root.pinned-x(root.core-width) + (root.core-width - self.width) / 2
-                        : idle-wide.x + idle-wide.width + root.trail-gap;
-                    y: root.vertical ? idle-tall.y + idle-tall.height + root.trail-gap : 0;
+                    x: idle-wide.x + idle-wide.width + root.trail-gap;
                     width: self.preferred-width;
-                    height: root.vertical ? self.preferred-height : parent.height;
+                    height: parent.height;
                     spacing: 6px * Theme.text-scale;
                     opacity: root.trail-shown ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
-                    // Upright there is no room for what Claude is doing; the time stays.
                     if root.status-shown: Text {
                         text: root.activity-verb;
                         color: Theme.text;
@@ -2304,29 +2446,21 @@ export component Notch inherits Window {
                         max-width: root.status-room;
                         overflow: elide;
                     }
-                    if !root.vertical: Label {
+                    Label {
                         text: root.activity;
                         min-width: widest-time.preferred-width;
                     }
-                    if !root.vertical && root.activity-sessions > 1: Label {
+                    if root.activity-sessions > 1: Label {
                         text: "×\{root.activity-sessions}";
-                    }
-                    // A clock on one line, so a long turn does not push the tab into the
-                    // screen, and the sessions under it.
-                    if root.vertical: VerticalLayout {
-                        Label {
-                            text: root.activity-clock;
-                            min-width: widest-time.preferred-width;
-                            horizontal-alignment: center;
-                        }
-                        if root.activity-sessions > 1: Label {
-                            text: "×\{root.activity-sessions}";
-                            horizontal-alignment: center;
-                        }
                     }
                 }
                 widest-time := Label {
-                    text: root.vertical ? root.activity-clock-widest : root.activity-widest;
+                    text: root.activity-widest;
+                    visible: false;
+                }
+                side-time-sample := Label {
+                    text: root.activity-clock-widest + root.sessions-suffix;
+                    font-weight: 500;
                     visible: false;
                 }
                 sessions-sample := Label {

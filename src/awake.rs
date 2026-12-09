@@ -1,5 +1,5 @@
-//! Keeps the PC from sleeping while any Claude Code session is working, and says how
-//! long they have been at it.
+//! Keeps the PC from sleeping while any Claude Code session is working, says how long
+//! they have been at it, and whether any waits on the user.
 //!
 //! The display may still turn off; only system sleep is blocked. Windows ties the
 //! request to the calling thread, so every method must run on the UI thread.
@@ -35,6 +35,10 @@ pub struct KeepAwake {
     working: HashMap<String, Work>,
     /// When each session last stopped, kept for [`STRAGGLER_WINDOW`].
     stopped: HashMap<String, Instant>,
+    /// Sessions that asked for the user, and when.
+    // ponytail: no hook says a session was closed, so one closed while it waits is
+    // forgotten only after SAFETY_RELEASE; watch its process if that bites.
+    waiting: HashMap<String, Instant>,
     holding: bool,
 }
 
@@ -42,6 +46,7 @@ impl KeepAwake {
     /// A session started working, e.g. the user sent a prompt.
     pub fn started(&mut self, session_id: String, transcript: Option<PathBuf>, now: Instant) {
         self.stopped.remove(&session_id);
+        self.waiting.remove(&session_id);
         let work = Work {
             since: now,
             heard: now,
@@ -62,6 +67,7 @@ impl KeepAwake {
         if straggler {
             return;
         }
+        self.waiting.remove(session_id);
         match self.working.get_mut(session_id) {
             Some(work) => {
                 work.heard = now;
@@ -81,11 +87,25 @@ impl KeepAwake {
         self.apply();
     }
 
-    /// A session stopped working at `now`: it finished or is waiting for the user.
+    /// A session stopped working at `now`: it finished its turn, or was interrupted.
     pub fn stopped(&mut self, session_id: &str, now: Instant) {
         self.working.remove(session_id);
+        self.waiting.remove(session_id);
         self.stopped.insert(session_id.to_owned(), now);
         self.apply();
+    }
+
+    /// A session stopped at `now` to wait on the user: for an answer, or, idle, for the
+    /// next prompt. It waits until it goes on or ends its turn.
+    pub fn needs_input(&mut self, session_id: &str, now: Instant) {
+        self.stopped(session_id, now);
+        self.waiting.insert(session_id.to_owned(), now);
+    }
+
+    /// Whether any session waits on the user.
+    #[must_use]
+    pub fn any_waiting(&self) -> bool {
+        !self.waiting.is_empty()
     }
 
     /// Stops the sessions whose turn the user interrupted, which no hook reports.
@@ -128,6 +148,8 @@ impl KeepAwake {
     pub fn expire(&mut self, now: Instant) {
         self.working
             .retain(|_, work| now.saturating_duration_since(work.heard) < SAFETY_RELEASE);
+        self.waiting
+            .retain(|_, at| now.saturating_duration_since(*at) < SAFETY_RELEASE);
         self.stopped
             .retain(|_, at| now.saturating_duration_since(*at) < STRAGGLER_WINDOW);
         self.apply();
@@ -242,6 +264,38 @@ mod tests {
         });
         assert_eq!(awake.activity(later), None);
         assert!(!awake.holding);
+    }
+
+    #[test]
+    fn a_session_waits_on_the_user_until_it_goes_on_or_ends() {
+        let start = Instant::now();
+        let mut awake = KeepAwake::default();
+        awake.started("a".to_owned(), None, start);
+        awake.needs_input("a", start);
+        assert!(awake.any_waiting());
+        assert!(!awake.holding, "a session that waits does not work");
+        awake.active("a", None, start + Duration::from_secs(1));
+        assert!(awake.any_waiting(), "a straggler from the turn that asked");
+        awake.active("a", None, start + STRAGGLER_WINDOW);
+        assert!(!awake.any_waiting(), "the user answered and it went on");
+
+        awake.needs_input("a", start);
+        awake.started("a".to_owned(), None, start);
+        assert!(!awake.any_waiting(), "a new prompt");
+        awake.needs_input("a", start);
+        awake.stopped("a", start);
+        assert!(!awake.any_waiting(), "it ended its turn");
+    }
+
+    #[test]
+    fn a_silent_wait_is_forgotten_after_the_safety_window() {
+        let start = Instant::now();
+        let mut awake = KeepAwake::default();
+        awake.needs_input("a", start);
+        awake.expire(start + SAFETY_RELEASE - Duration::from_secs(1));
+        assert!(awake.any_waiting(), "still inside the window");
+        awake.expire(start + SAFETY_RELEASE);
+        assert!(!awake.any_waiting());
     }
 
     #[test]

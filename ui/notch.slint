@@ -463,19 +463,22 @@ component MarkRing inherits Rectangle {
 
 // A provider's ring on a side edge, after an iPhone's Activity rings: a round-capped arc
 // in the colour of the share used, on a track of that colour, round the provider's mark.
-// While Claude works its rays turn and a white arc runs round inside the ring. Drawn in a
-// 56-unit box, as codenotch draws its rings.
+// While Claude works its rays turn and a white arc runs round inside the ring; while a
+// session waits on the user an amber ring breathes there. Drawn in a 56-unit box, as
+// codenotch draws its rings.
 component SideRing inherits Rectangle {
     in property <Provider> provider;
     // Below 0 when unknown, which leaves a grey track.
     in property <float> fraction;
     in property <bool> working;
+    in property <bool> waiting;
     in property <bool> animate-rays: true;
     in property <float> burst;
     in property <length> size: 44px * Theme.text-scale;
     private property <color> level: self.fraction < 0 ? Theme.muted : Theme.level(self.fraction);
     private property <length> mark-size: self.size * 24 / 56;
     private property <bool> claude-working: self.working && self.provider == Provider.claude;
+    private property <bool> claude-waiting: self.waiting && self.provider == Provider.claude;
     // Eases to each new reading instead of jumping.
     private property <float> drawn: clamp(self.fraction, 0, 1);
     animate drawn {
@@ -546,6 +549,35 @@ component SideRing inherits Rectangle {
         fill: Theme.text;
         animate-rays: root.animate-rays;
         burst: root.burst;
+    }
+    // Fades to 30% and back every 1.6 s; with motion off it holds still, at full. A
+    // stroked path, since a round border this thin draws broken.
+    if root.claude-waiting: Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 56;
+        viewbox-height: 56;
+        stroke: Theme.warn.with-alpha(0.65 + 0.35 * cos(mod(Theme.beat, 1600ms) / 1600ms * 360deg));
+        stroke-width: root.size * 2.5 / 56;
+
+        MoveTo {
+            x: 28;
+            y: 9;
+        }
+        ArcTo {
+            x: 28;
+            y: 47;
+            radius-x: 19;
+            radius-y: 19;
+            sweep: true;
+        }
+        ArcTo {
+            x: 28;
+            y: 9;
+            radius-x: 19;
+            radius-y: 19;
+            sweep: true;
+        }
     }
     if root.claude-working: Path {
         width: root.size;
@@ -1397,6 +1429,10 @@ export component Notch inherits Window {
     // What Claude is doing right now in a few words, such as "Editing main.rs", or the
     // verb between tools; shown in the panel.
     in property <string> activity-status;
+    // A session waits on the user: for an answer, or for the next prompt. On a side edge
+    // an amber ring breathes inside Claude's ring.
+    in property <bool> waiting;
+    private property <bool> breathing: self.waiting && self.vertical && self.show-usage && !self.tucked;
     // The provider's colour, for its logo.
     private property <color> accent: self.usage-provider == Provider.chatgpt ? Theme.chatgpt
         : self.usage-provider == Provider.gemini ? Theme.gemini : Theme.claude;
@@ -1779,7 +1815,7 @@ export component Notch inherits Window {
         ? clamp(mod(Theme.beat, 2600ms) / 1800ms, 0, 1) : 0;
     Timer {
         interval: 33ms;
-        running: root.ears-shown && root.animate-agent && !root.alert-active
+        running: (root.ears-shown || root.breathing) && root.animate-agent && !root.alert-active
             && (!root.has-request || root.request-pulsing);
         triggered => {
             Theme.beat += self.interval;
@@ -2348,6 +2384,7 @@ export component Notch inherits Window {
                                     provider: ring.provider;
                                     fraction: ring.fraction;
                                     working: root.ears-shown;
+                                    waiting: root.waiting;
                                     animate-rays: root.animate-agent;
                                     burst: root.burst;
                                 }

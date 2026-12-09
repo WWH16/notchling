@@ -798,7 +798,7 @@ The top and bottom edges, the request cards and the alerts stay as they are.
   share under it. Auto, CPU and GPU follow under a hairline. While Claude works, its
   rays turn, a white arc runs round inside its ring and the time shows under its share,
   in place of the ears. Commit `feat: stack a ring per provider on a side edge`.
-- [ ] **17.3** While a session waits on the user, an amber ring breathes inside
+- [x] **17.3** While a session waits on the user, an amber ring breathes inside
   Claude's ring, until the session goes on or ends, or after two silent hours. Commit
   `feat: breathe an amber ring while a session waits on you`.
 - [ ] **17.4** Pointing at a ring opens that provider's card beside the tab, its tail

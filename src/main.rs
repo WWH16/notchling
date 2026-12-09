@@ -1543,7 +1543,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
             }
             Update::Session(Event::NeedsInput { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
-                awake.stopped(&origin.session_id, Instant::now());
+                awake.needs_input(&origin.session_id, Instant::now());
                 show_activity(&notch, &awake);
                 let text = session_alert_text(AlertKind::NeedsInput, &origin.project);
                 show_alert(
@@ -1589,8 +1589,9 @@ fn lock_awake(awake: &Mutex<KeepAwake>) -> std::sync::MutexGuard<'_, KeepAwake> 
     awake.lock().expect("keep-awake lock poisoned")
 }
 
-/// Shows how long Claude has been working on the idle notch, or nothing while it rests.
-/// Each time Claude starts, the notch picks a new spinner verb.
+/// Shows how long Claude has been working on the idle notch, or nothing while it rests,
+/// and whether a session waits on the user. Each time Claude starts, the notch picks a
+/// new spinner verb.
 fn show_activity(notch: &Notch, awake: &KeepAwake) {
     let (sessions, time, clock) = awake
         .activity(Instant::now())
@@ -1605,6 +1606,7 @@ fn show_activity(notch: &Notch, awake: &KeepAwake) {
     notch.set_activity_clock(clock.into());
     notch.set_activity(time.into());
     notch.set_activity_sessions(i32::try_from(sessions).unwrap_or(i32::MAX));
+    notch.set_waiting(awake.any_waiting());
 }
 
 /// "45s", "3m 07s" or "1h 05m 12s": how long a session has worked, to the second.

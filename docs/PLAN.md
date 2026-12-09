@@ -801,7 +801,7 @@ The top and bottom edges, the request cards and the alerts stay as they are.
 - [x] **17.3** While a session waits on the user, an amber ring breathes inside
   Claude's ring, until the session goes on or ends, or after two silent hours. Commit
   `feat: breathe an amber ring while a session waits on you`.
-- [ ] **17.4** Pointing at a ring opens that provider's card beside the tab, its tail
+- [x] **17.4** Pointing at a ring opens that provider's card beside the tab, its tail
   at the ring; pointing at CPU or GPU opens a card with CPU, GPU, RAM and VRAM. The cards
   replace the 250 px side panel and keep what it showed but the provider chips: pin and
   Settings, the status and estimate chips, when it was read, auto-allow on Claude's and
@@ -840,3 +840,7 @@ The top and bottom edges, the request cards and the alerts stay as they are.
   when a hook gives no answer, so the Gemini hook denies a tool call it cannot settle.
 - Right-click menu is a native Win32 popup: a Slint popup would be clipped by the
   window region.
+- Side edges (Phase 17) follow codenotch instead of the spec's upright panel: a ring per
+  provider in a 70 px tab, and a card beside it for the ring under the pointer. Pointing
+  at a ring selects that provider, as a click on its chip did. The card stays dark in
+  Light mode, the colour of the tab it hangs from.

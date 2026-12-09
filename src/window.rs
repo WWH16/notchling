@@ -851,19 +851,20 @@ impl NotchWindow {
     /// Limits drawing and mouse input to `outline`; clicks outside it reach the windows
     /// below.
     pub fn clip_to(&self, outline: Outline) {
-        let Outline { body, shoulders } = outline;
-        // SAFETY: `hwnd` is live. CombineRgn copies `strip`, which we then delete. On
+        let Outline {
+            body,
+            shoulders,
+            card,
+        } = outline;
+        // SAFETY: `hwnd` is live. CombineRgn copies each `part`, which we then delete. On
         // success the system owns `region`; on failure we still own it and delete it.
         unsafe {
             let region = CreateRectRgn(body.left, body.top, body.right, body.bottom);
-            let strip = CreateRectRgn(
-                shoulders.left,
-                shoulders.top,
-                shoulders.right,
-                shoulders.bottom,
-            );
-            CombineRgn(Some(region), Some(region), Some(strip), RGN_OR);
-            let _ = DeleteObject(strip.into());
+            for rect in [Some(shoulders), card].into_iter().flatten() {
+                let part = CreateRectRgn(rect.left, rect.top, rect.right, rect.bottom);
+                CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+                let _ = DeleteObject(part.into());
+            }
             if SetWindowRgn(self.hwnd, Some(region), true) == 0 {
                 let _ = DeleteObject(region.into());
             }
@@ -1054,22 +1055,34 @@ pub fn shape_rect(
         Edge::Top => 0.0,
         Edge::Bottom => window.height - shape.height,
     };
+    outward(slint::LogicalPosition::new(left, top), shape, scale)
+}
+
+/// The rectangle, in physical pixels, that holds a logical one at `origin` in the window.
+///
+/// Rounds outward so anti-aliased edges are never cut off.
+#[must_use]
+pub fn outward(origin: slint::LogicalPosition, size: slint::LogicalSize, scale: f32) -> RECT {
     // Pixel coordinates are far inside i32 range; truncation after floor/ceil is intended.
     RECT {
-        left: (left * scale).floor() as i32,
-        top: (top * scale).floor() as i32,
-        right: ((left + shape.width) * scale).ceil() as i32,
-        bottom: ((top + shape.height) * scale).ceil() as i32,
+        left: (origin.x * scale).floor() as i32,
+        top: (origin.y * scale).floor() as i32,
+        right: ((origin.x + size.width) * scale).ceil() as i32,
+        bottom: ((origin.y + size.height) * scale).ceil() as i32,
     }
 }
 
-/// The notch's outline in physical pixels: its body, and the strip along its screen edge
-/// that holds the shoulders. The space beside the body, past the shoulders, is left out,
-/// so clicks there reach the windows below.
+/// The notch's outline in physical pixels: its body, the strip along its screen edge
+/// that holds the shoulders, and the card beside a side-edge notch while one shows. The
+/// space beside the body, past the shoulders, is left out, so clicks there reach the
+/// windows below.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Outline {
     pub body: RECT,
     pub shoulders: RECT,
+    /// The card with its tail and the gap between it and the notch, so the pointer can
+    /// cross from one to the other without leaving the notch.
+    pub card: Option<RECT>,
 }
 
 impl Outline {
@@ -1126,7 +1139,11 @@ impl Outline {
                 },
             ),
         };
-        Self { body, shoulders }
+        Self {
+            body,
+            shoulders,
+            card: None,
+        }
     }
 
     /// An outline holding both `self` and `other`.
@@ -1135,6 +1152,10 @@ impl Outline {
         Self {
             body: union(self.body, other.body),
             shoulders: union(self.shoulders, other.shoulders),
+            card: match (self.card, other.card) {
+                (Some(card), Some(other)) => Some(union(card, other)),
+                (card, other) => card.or(other),
+            },
         }
     }
 }
@@ -1148,7 +1169,9 @@ mod tests {
         let window = slint::LogicalSize::new(520.0, 280.0);
         let shape = slint::LogicalSize::new(190.0, 30.0);
         let parts = |edge| {
-            let Outline { body, shoulders } = Outline::new(window, shape, 14.0, 14.0, 1.0, edge);
+            let Outline {
+                body, shoulders, ..
+            } = Outline::new(window, shape, 14.0, 14.0, 1.0, edge);
             let sides = |rect: RECT| (rect.left, rect.top, rect.right, rect.bottom);
             (sides(body), sides(shoulders))
         };
@@ -1158,7 +1181,9 @@ mod tests {
             ((179, 250, 341, 280), (165, 266, 355, 280))
         );
         let tall = slint::LogicalSize::new(30.0, 190.0);
-        let Outline { body, shoulders } = Outline::new(window, tall, 14.0, 14.0, 1.0, Edge::Right);
+        let Outline {
+            body, shoulders, ..
+        } = Outline::new(window, tall, 14.0, 14.0, 1.0, Edge::Right);
         assert_eq!((body.top, body.bottom), (59, 221));
         assert_eq!((shoulders.left, shoulders.right), (506, 520));
     }
@@ -1167,12 +1192,51 @@ mod tests {
     fn long_shoulders_narrow_the_body_and_keep_their_depth() {
         let window = slint::LogicalSize::new(520.0, 280.0);
         let shape = slint::LogicalSize::new(242.0, 32.0);
-        let Outline { body, shoulders } = Outline::new(window, shape, 26.0, 14.0, 1.0, Edge::Top);
+        let Outline {
+            body, shoulders, ..
+        } = Outline::new(window, shape, 26.0, 14.0, 1.0, Edge::Top);
         assert_eq!((body.left, body.right, body.bottom), (165, 355, 32));
         assert_eq!(
             (shoulders.left, shoulders.right, shoulders.bottom),
             (139, 381, 14)
         );
+    }
+
+    #[test]
+    fn outward_rounds_a_logical_rectangle_outward() {
+        let rect = outward(
+            slint::LogicalPosition::new(10.5, 20.25),
+            slint::LogicalSize::new(100.0, 50.5),
+            1.5,
+        );
+        assert_eq!(
+            (rect.left, rect.top, rect.right, rect.bottom),
+            (15, 30, 166, 107)
+        );
+    }
+
+    #[test]
+    fn union_keeps_a_card_from_either_outline() {
+        let window = slint::LogicalSize::new(520.0, 600.0);
+        let tab = slint::LogicalSize::new(70.0, 400.0);
+        let bare = Outline::new(window, tab, 26.0, 14.0, 1.0, Edge::Left);
+        let card = |top| RECT {
+            left: 70,
+            top,
+            right: 380,
+            bottom: top + 200,
+        };
+        let with = |top| Outline {
+            card: Some(card(top)),
+            ..bare
+        };
+        assert_eq!(bare.union(with(100)).card, Some(card(100)));
+        assert_eq!(with(100).union(bare).card, Some(card(100)));
+        assert_eq!(
+            with(100).union(with(150)).card,
+            Some(union(card(100), card(150)))
+        );
+        assert_eq!(bare.union(bare).card, None);
     }
 
     #[test]

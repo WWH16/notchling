@@ -413,31 +413,46 @@ fn hide_during_fullscreen(
 fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
     let weak = notch.as_weak();
     // Both the size the shape heads to and the size it has now, against its edge: when
-    // the notch sticks to another edge, the morph starts from the old size.
+    // the notch sticks to another edge, the morph starts from the old size. The card
+    // beside a side-edge notch keeps its room until it has faded out.
     let target = Rc::new(move || {
         let notch = weak.upgrade()?;
+        let scale = notch.window().scale_factor();
         let outline = |width, height, reach, depth| {
             Outline::new(
                 window_size(&notch),
                 slint::LogicalSize::new(width, height),
                 reach,
                 depth,
-                notch.window().scale_factor(),
+                scale,
                 Edge::from(notch.get_edge()),
             )
         };
-        let heading = outline(
-            notch.get_shape_width(),
-            notch.get_shape_height(),
-            notch.get_target_shoulder_reach(),
-            notch.get_target_shoulder(),
-        );
-        let drawn = outline(
-            notch.get_drawn_width(),
-            notch.get_drawn_height(),
-            notch.get_shoulder_reach(),
-            notch.get_shoulder(),
-        );
+        let card = || {
+            window::outward(
+                slint::LogicalPosition::new(notch.get_popover_x(), notch.get_popover_y()),
+                slint::LogicalSize::new(notch.get_popover_width(), notch.get_popover_height()),
+                scale,
+            )
+        };
+        let heading = Outline {
+            card: notch.get_popover_shown().then(card),
+            ..outline(
+                notch.get_shape_width(),
+                notch.get_shape_height(),
+                notch.get_target_shoulder_reach(),
+                notch.get_target_shoulder(),
+            )
+        };
+        let drawn = Outline {
+            card: notch.get_popover_drawn().then(card),
+            ..outline(
+                notch.get_drawn_width(),
+                notch.get_drawn_height(),
+                notch.get_shoulder_reach(),
+                notch.get_shoulder(),
+            )
+        };
         Some((heading, heading.union(drawn)))
     });
     let applied = Rc::new(Cell::new(None));

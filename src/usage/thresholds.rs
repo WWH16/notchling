@@ -12,6 +12,16 @@ pub struct Crossing {
     pub last: bool,
 }
 
+/// The shares, as percents, from which a limit's ring and bar turn amber and red. They are
+/// the alert thresholds, so the colour says which alert a share has passed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ColourSteps {
+    /// The lowest threshold, when a higher one follows: its alert is the quiet one.
+    pub amber: Option<u32>,
+    /// The highest threshold, whose alert is the loud one.
+    pub red: Option<u32>,
+}
+
 /// Remembers which thresholds already alerted in each provider's current window.
 // ponytail: kept in memory only, so a restart alerts again for the current window;
 // store it in the config if that turns out to annoy.
@@ -46,6 +56,20 @@ impl Thresholds {
             .collect();
         self.percents.sort_unstable();
         self.percents.dedup();
+    }
+
+    /// Where a limit's colour steps up, matching the alerts: red from the threshold whose
+    /// alert is the loud one, amber from a lower one.
+    #[must_use]
+    pub fn colour_steps(&self) -> ColourSteps {
+        ColourSteps {
+            amber: self
+                .percents
+                .first()
+                .copied()
+                .filter(|_| self.percents.len() > 1),
+            red: self.percents.last().copied(),
+        }
     }
 
     /// The highest threshold `usage` has reached, if it has not alerted yet in this
@@ -142,6 +166,25 @@ mod tests {
         thresholds.set_percents(&[85, 99]);
         let crossed = thresholds.crossed(Provider::Claude, &at_85);
         assert_eq!(crossed.map(|crossing| crossing.percent), Some(85));
+    }
+
+    #[test]
+    fn colours_step_where_the_alerts_fire() {
+        let steps = |percents: &[u32]| Thresholds::new(percents).colour_steps();
+        let both = ColourSteps {
+            amber: Some(80),
+            red: Some(95),
+        };
+        assert_eq!(steps(&[80, 95]), both);
+        assert_eq!(steps(&[95, 80]), both, "in any order");
+        // One alert is the loud one, so it turns red and nothing turns amber.
+        let one = ColourSteps {
+            amber: None,
+            red: Some(80),
+        };
+        assert_eq!(steps(&[80, 0]), one, "0 turns an alert off");
+        assert_eq!(steps(&[80, 80]), one);
+        assert_eq!(steps(&[0, 0]), ColourSteps::default());
     }
 
     #[test]

@@ -781,6 +781,34 @@ offscreen. P1 breaks the layout, P2 reads badly, P3 is polish.
   doing (12.5) stays in the panel, where the verb replaces "Thinking" between tools.
   Commit `feat: show claude's spinner verbs on the working notch`.
 
+## Phase 17: Codenotch's side notch, with an iOS finish
+
+On a side edge the notch takes codenotch's layout: a ring for each tracked provider in a
+70 px tab, and a card beside it for the ring the pointer is on. Its finish is iOS's:
+Apple's system green, amber and red on tracks of their own colour, pure black, Inter.
+The top and bottom edges, the request cards and the alerts stay as they are.
+
+- [x] **17.1** Rings and bars turn amber and red where the user's usage alerts fire,
+  not at a fixed 80% and 95%: red from the highest alert, amber from the lower one when
+  both are on. An alert set to 0 adds no step. Commit `feat: colour limits at the user's
+  alert levels`.
+- [ ] **17.2** On a side edge the tab is 70 px wide, pure black with a hairline round
+  it. Each tracked provider has a 44 px ring there: a round-capped arc in the colour of
+  its share on a track of that colour, round the provider's mark in white, with the
+  share under it. Auto, CPU and GPU follow under a hairline. While Claude works, its
+  rays turn, a white arc runs round inside its ring and the time shows under its share,
+  in place of the ears. Commit `feat: stack a ring per provider on a side edge`.
+- [ ] **17.3** While a session waits on the user, an amber ring breathes inside
+  Claude's ring, until the session goes on or ends, or after two silent hours. Commit
+  `feat: breathe an amber ring while a session waits on you`.
+- [ ] **17.4** Pointing at a ring opens that provider's card beside the tab, its tail
+  at the ring; pointing at CPU or GPU opens a card with CPU, GPU, RAM and VRAM. The cards
+  replace the 250 px side panel and keep what it showed but the provider chips: pin and
+  Settings, the status and estimate chips, when it was read, auto-allow on Claude's and
+  Gemini's, what Claude is doing on Claude's, and every limit. A click keeps a card open,
+  and the window region takes it in. Commit `feat: open a card beside the ring under the
+  pointer`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

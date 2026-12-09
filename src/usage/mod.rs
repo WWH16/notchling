@@ -12,7 +12,7 @@ mod thresholds;
 pub use claude::Claude;
 pub use codex::Codex;
 pub use gemini::Gemini;
-pub use thresholds::{Crossing, Thresholds};
+pub use thresholds::{ColourSteps, Crossing, Thresholds};
 
 use std::collections::BTreeMap;
 use std::fmt;

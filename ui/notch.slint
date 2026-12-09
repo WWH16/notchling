@@ -50,10 +50,13 @@ export global Theme {
     out property <color> good: Contrast.on ? Contrast.highlight : self.light-panel ? #248a3d : #30d158;
     out property <color> warn: Contrast.on ? Contrast.highlight : self.light-panel ? #c93400 : #ff9f0a;
     out property <color> bad: Contrast.on ? Contrast.highlight : self.light-panel ? #d70015 : #ff453a;
-    // A limit's colour: green while there is room, amber from 80% used, red from 95%,
-    // where the usage alerts fire by default.
+    // A limit's colour: green while there is room, then amber and red from the shares
+    // where the user's usage alerts fire. Rust sets them, and puts a step that is off past
+    // any share.
+    in property <float> amber-from: 0.8;
+    in property <float> red-from: 0.95;
     public pure function level(fraction: float) -> color {
-        return fraction >= 0.95 ? self.bad : fraction >= 0.8 ? self.warn : self.good;
+        return fraction >= self.red-from ? self.bad : fraction >= self.amber-from ? self.warn : self.good;
     }
     // Inter's digits are proportional; readings that tick use Reading, which holds its
     // width, so the pill does not jitter.

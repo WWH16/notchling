@@ -56,7 +56,7 @@ use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
 use status::Health;
 use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind};
-use usage::{Claude, Codex, Crossing, Gemini, Provider, Reading, Thresholds, Usage};
+use usage::{Claude, Codex, ColourSteps, Crossing, Gemini, Provider, Reading, Thresholds, Usage};
 use usage_history::UsageHistory;
 use window::{Edge, MenuChoice, MessageKind, NotchWindow, Outline, Placement, Shortcut};
 use windows::Win32::Foundation::POINT;
@@ -204,6 +204,7 @@ fn main() -> anyhow::Result<()> {
         .apply(notch.window(), window_size(&notch))?;
     show_placement(&notch, &placement.borrow());
     show_preferences(&notch, &config);
+    show_colour_steps(&notch, lock_usages(&usages).thresholds.colour_steps());
     if let Some(provider) = shown {
         show_usage(&notch, provider, None, None);
     }
@@ -743,6 +744,7 @@ fn apply_settings(
         };
         native.set_panel_shortcut(config.panel_shortcut());
         show_preferences(&notch, config);
+        show_colour_steps(&notch, lock_usages(&usages).thresholds.colour_steps());
         let next = config.shown_provider();
         if next != shown {
             select_provider(&notch, &usages, &status_switch, next);
@@ -792,6 +794,16 @@ fn follow_system_settings(notch: &Notch, settings: &Rc<RefCell<Option<ui::Settin
         }
     });
     timer
+}
+
+/// Turns the rings and bars amber and red where the usage alerts fire.
+fn show_colour_steps(notch: &Notch, steps: ColourSteps) {
+    // A step that is off sits past any share, so no limit reaches it. Percents are at
+    // most 100, so the conversion is exact.
+    let from = |percent: Option<u32>| percent.map_or(2.0, |percent| percent as f32 / 100.0);
+    let theme = notch.global::<ui::Theme>();
+    theme.set_amber_from(from(steps.amber));
+    theme.set_red_from(from(steps.red));
 }
 
 /// Applies the settings the notch reads directly: tucking, agent motion, which readings

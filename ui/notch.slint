@@ -2137,7 +2137,7 @@ export component Notch inherits Window {
     // How far down the window what the card is for stands; the tail points there.
     private property <length> popover-anchor: self.fixed-height / 2;
     private property <bool> popover-system: !self.show-usage
-        || (self.popover-target == -1 && (self.show-cpu || self.show-gpu));
+        || (self.popover-target == -1 && (self.show-cpu || self.show-gpu || self.servers.length > 0));
     private property <length> popover-gap: 10.5px * Theme.text-scale;
     private property <length> popover-tail: 28.2px * Theme.text-scale;
     private property <length> popover-card-width: 262px * Theme.text-scale;
@@ -2680,7 +2680,7 @@ export component Notch inherits Window {
                             }
                         }
                     }
-                    if root.show-usage && (root.auto-accept || root.show-cpu || root.show-gpu): HorizontalLayout {
+                    if root.show-usage && (root.auto-accept || root.show-cpu || root.show-gpu || root.servers.length > 0): HorizontalLayout {
                         alignment: center;
                         Rectangle {
                             width: 32px * Theme.text-scale;
@@ -2708,7 +2708,9 @@ export component Notch inherits Window {
                             }
                         }
                     }
-                    if root.show-cpu || root.show-gpu: VerticalLayout {
+                    // With the system readings off, how many dev servers run stands in for
+                    // them, so their card can still be reached.
+                    if root.show-cpu || root.show-gpu || root.servers.length > 0: VerticalLayout {
                         private property <bool> pointed: root.pointing-at(self.absolute-position.y, self.height);
                         private property <bool> held: root.popover-shown && root.popover-target == -1;
                         private property <length> anchor: self.absolute-position.y + self.height / 2;
@@ -2735,6 +2737,10 @@ export component Notch inherits Window {
                         if root.show-gpu: SideReading {
                             label: "GPU";
                             value: "\{round(root.gpu * 100)}%";
+                        }
+                        if !root.show-cpu && !root.show-gpu: SideReading {
+                            label: "Dev";
+                            value: root.servers.length;
                         }
                     }
                 }
@@ -3685,7 +3691,7 @@ export component Notch inherits Window {
                             }
                             Value {
                                 text: !root.popover-system ? root.provider-name
-                                    : root.show-cpu || root.show-gpu ? "This PC" : "notchling";
+                                    : root.show-cpu || root.show-gpu || root.servers.length > 0 ? "This PC" : "notchling";
                                 font-size: Theme.size-large;
                             }
                             if !root.popover-system && root.usage-flagged: ProviderChips {

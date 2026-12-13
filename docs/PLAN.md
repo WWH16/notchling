@@ -848,7 +848,7 @@ dropped: those helpers clutter it, and one click could close Discord.
 - [x] **18.4** A runtime installed with an app, such as Adobe's own `node.exe`, counts
   only when it runs in a folder outside the folders apps install to, as a server
   started in a project does. Commit `fix: leave apps' own runtimes off the server list`.
-- [ ] **18.5** On a side edge with CPU and GPU off, the tab shows how many dev servers
+- [x] **18.5** On a side edge with CPU and GPU off, the tab shows how many dev servers
   run, under a hairline, and pointing at it opens the This PC card with them; before,
   that card and the servers could not be reached. Commit `fix: reach dev servers on a
   side edge without system readings`.

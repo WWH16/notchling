@@ -871,33 +871,70 @@ fn start_stats(notch: &Notch) -> Timer {
 }
 
 /// Lists the user's dev servers on the notch, read in the background, since reading
-/// their command lines takes a few milliseconds.
+/// their command lines takes a few milliseconds, and stops or opens one on a click.
 fn start_servers(notch: &Notch) {
+    let listed: Arc<Mutex<Vec<Server>>> = Arc::default();
+    notch.on_server_opened(|port| {
+        if let Ok(port) = u16::try_from(port) {
+            servers::open(port);
+        }
+    });
+    {
+        let listed = Arc::clone(&listed);
+        let weak = notch.as_weak();
+        notch.on_server_stopped(move |pid| {
+            let mut listed = lock_servers(&listed);
+            let Some(index) = u32::try_from(pid)
+                .ok()
+                .and_then(|pid| listed.iter().position(|server| server.pid == pid))
+            else {
+                return;
+            };
+            // A server that would not end stays listed, as it still runs.
+            if servers::stop(&listed[index])
+                && let Some(notch) = weak.upgrade()
+            {
+                listed.remove(index);
+                show_servers(&notch, &listed);
+            }
+        });
+    }
     let weak = notch.as_weak();
     thread::spawn(move || {
         let servers = Servers::new();
-        let mut shown = Vec::new();
         loop {
             let found = servers.scan();
-            if found != shown {
-                let views: Vec<ui::ServerView> = found.iter().map(server_view).collect();
-                let set = weak.upgrade_in_event_loop(move |notch| {
-                    notch.set_servers(ModelRc::new(VecModel::from(views)));
-                });
+            let mut listed = lock_servers(&listed);
+            if *listed != found {
+                let shown = found.clone();
+                let set = weak.upgrade_in_event_loop(move |notch| show_servers(&notch, &shown));
                 // Fails only once the event loop has quit, when nothing needs drawing.
                 if set.is_err() {
                     return;
                 }
-                shown = found;
+                *listed = found;
             }
+            drop(listed);
             thread::sleep(SERVERS_INTERVAL);
         }
     });
 }
 
+fn lock_servers(listed: &Mutex<Vec<Server>>) -> std::sync::MutexGuard<'_, Vec<Server>> {
+    listed.lock().expect("servers lock poisoned")
+}
+
+fn show_servers(notch: &Notch, servers: &[Server]) {
+    let views: Vec<ui::ServerView> = servers.iter().map(server_view).collect();
+    notch.set_servers(ModelRc::new(VecModel::from(views)));
+}
+
 fn server_view(server: &Server) -> ui::ServerView {
     let ports: Vec<String> = server.ports.iter().map(u16::to_string).collect();
     ui::ServerView {
+        // Windows' process ids fit; one that did not would stop nothing.
+        pid: i32::try_from(server.pid).unwrap_or(-1),
+        port: server.ports.first().map_or(0, |&port| i32::from(port)),
         ports: ports.join(", ").into(),
         name: server.name.as_str().into(),
         project: server.project.as_str().into(),

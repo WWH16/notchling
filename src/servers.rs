@@ -1,18 +1,26 @@
 //! Dev servers: the user's own processes that listen on a TCP port, such as a Vite or
 //! uvicorn server left running after its terminal closed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
 use std::mem;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::slice;
 
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, Uid, UpdateKind};
-use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, Uid, UpdateKind};
+use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, NO_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID, MIB_TCPROW_OWNER_PID,
     MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
 };
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    TerminateProcess,
+};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, PCWSTR, w};
 
 /// Programs that run a developer's code, matched on their name without trailing digits,
 /// so "python3.12" counts as "python".
@@ -49,6 +57,11 @@ pub struct Server {
     pub name: String,
     /// Its working folder's name, such as "notchling"; empty when unknown.
     pub project: String,
+    /// The program and start time, which tell this process from a later one that takes
+    /// its id.
+    exe: PathBuf,
+    /// Seconds since 1970, as `sysinfo` counts them.
+    started: u64,
 }
 
 /// Finds the signed-in user's dev servers.
@@ -107,17 +120,7 @@ impl Servers {
                 if !mine || !is_dev(exe, &self.installed, self.temp.as_deref()) {
                     return None;
                 }
-                let args: Vec<String> = process
-                    .cmd()
-                    .iter()
-                    .map(|arg| arg.to_string_lossy().into_owned())
-                    .collect();
-                Some(Server {
-                    pid,
-                    ports: ports.into_iter().collect(),
-                    name: label(exe, &args),
-                    project: project(process.cwd()),
-                })
+                Some(describe(pid, process, ports.into_iter().collect()))
             })
             .collect();
         servers.sort_by_key(|server| server.ports.first().copied());
@@ -128,6 +131,137 @@ impl Servers {
 impl Default for Servers {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// The server process `pid` is, listening on `ports`.
+fn describe(pid: u32, process: &Process, ports: Vec<u16>) -> Server {
+    let exe = process.exe().map(Path::to_path_buf).unwrap_or_default();
+    let args: Vec<String> = process
+        .cmd()
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    Server {
+        pid,
+        ports,
+        name: label(&exe, &args),
+        project: project(process.cwd()),
+        exe,
+        started: process.start_time(),
+    }
+}
+
+/// Ends `server` and every process it started, unless its id now names another
+/// process: one with another program or start time than the scan saw. Returns whether
+/// the server was ended.
+#[must_use]
+pub fn stop(server: &Server) -> bool {
+    if server.started == 0 {
+        return false;
+    }
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        false,
+        ProcessRefreshKind::nothing(),
+    );
+    let pid = Pid::from_u32(server.pid);
+    let exe = ProcessRefreshKind::nothing().with_exe(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), false, exe);
+    let Some(process) = system.process(pid) else {
+        return false;
+    };
+    if process.exe() != Some(server.exe.as_path()) || process.start_time() != server.started {
+        return false;
+    }
+    let table = process_table(&system);
+    let children = descendants(server.pid, &table);
+    // The server first, so it starts no new workers while they end.
+    if !end(server.pid, server.started) {
+        return false;
+    }
+    for child in children {
+        if let Some(&(_, started)) = table.get(&child) {
+            end(child, started);
+        }
+    }
+    true
+}
+
+/// Every process's parent id and start time, by process id.
+fn process_table(system: &System) -> HashMap<u32, (u32, u64)> {
+    system
+        .processes()
+        .iter()
+        .map(|(pid, process)| {
+            let parent = process.parent().map_or(0, Pid::as_u32);
+            (pid.as_u32(), (parent, process.start_time()))
+        })
+        .collect()
+}
+
+/// The processes `root` started, and the ones they started, from a table of each
+/// process's parent id and start time. A process that started before its parent is not
+/// its child: its real parent ended, and `root` took the id later.
+fn descendants(root: u32, table: &HashMap<u32, (u32, u64)>) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut parents = vec![root];
+    while let Some(parent) = parents.pop() {
+        let Some(&(_, parent_started)) = table.get(&parent) else {
+            continue;
+        };
+        for (&pid, &(of, started)) in table {
+            if of == parent && started >= parent_started && pid != root && !found.contains(&pid) {
+                found.push(pid);
+                parents.push(pid);
+            }
+        }
+    }
+    found
+}
+
+/// Ends process `pid` if it still started at `started`, in seconds since 1970. Checks and
+/// ends through one handle, so a process that takes the id in between is never ended.
+fn end(pid: u32, started: u64) -> bool {
+    // SAFETY: the handle is owned by `OwnedHandle` and closed on drop; the times outlive
+    // the call that fills them.
+    unsafe {
+        let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+        let Ok(handle) = OpenProcess(access, false, pid) else {
+            return false;
+        };
+        let handle = OwnedHandle::from_raw_handle(handle.0);
+        let handle = HANDLE(handle.as_raw_handle());
+        let mut created = FILETIME::default();
+        let (mut exited, mut kernel, mut user) = Default::default();
+        if GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user).is_err() {
+            return false;
+        }
+        unix_seconds(created) == started && TerminateProcess(handle, 1).is_ok()
+    }
+}
+
+/// A Windows file time in whole seconds since 1970, as `sysinfo` counts start times.
+fn unix_seconds(time: FILETIME) -> u64 {
+    let ticks = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    // Ticks are 100 ns since 1601, 11,644,473,600 s before 1970.
+    (ticks / 10_000_000).saturating_sub(11_644_473_600)
+}
+
+/// Opens `http://localhost:<port>/` in the default browser.
+pub fn open(port: u16) {
+    let url = HSTRING::from(format!("http://localhost:{port}/"));
+    // SAFETY: every string is NUL-terminated and outlives the call.
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &url,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
     }
 }
 
@@ -273,7 +407,11 @@ fn project(cwd: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
-    use std::process;
+    use std::process::{self, Command};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use std::collections::HashMap;
 
     use super::*;
 
@@ -373,5 +511,84 @@ mod tests {
         let found = servers.iter().find(|server| server.pid == process::id());
         let found = found.unwrap_or_else(|| panic!("this test is not listed: {servers:?}"));
         assert!(found.ports.contains(&port), "{found:?} lacks {port}");
+    }
+
+    /// What a scan would list for process `pid`, listening nowhere.
+    fn listed(pid: u32) -> Server {
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
+            false,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+        );
+        let process = system
+            .process(Pid::from_u32(pid))
+            .expect("the process runs");
+        describe(pid, process, Vec::new())
+    }
+
+    #[test]
+    fn descendants_take_in_grandchildren_but_not_older_strangers() {
+        // Process id to its parent's id and its start time.
+        let table = HashMap::from([
+            (10, (1, 100)),
+            (11, (10, 101)),
+            (12, (11, 102)),
+            // Started before 10: its parent was an older process that had id 10.
+            (13, (10, 50)),
+            (14, (1, 103)),
+        ]);
+        let mut found = descendants(10, &table);
+        found.sort_unstable();
+        assert_eq!(found, vec![11, 12]);
+    }
+
+    #[test]
+    fn stop_spares_a_process_that_took_a_listed_id() {
+        let mut server = listed(process::id());
+        server.started -= 1;
+        assert!(!stop(&server), "a reused id must not be ended");
+    }
+
+    #[test]
+    fn stop_ends_a_server_and_what_it_started() {
+        let mut shell = Command::new("cmd")
+            .args(["/c", "ping -n 30 127.0.0.1 > nul"])
+            .spawn()
+            .expect("cmd starts");
+        let started = Instant::now();
+        let child = loop {
+            let mut system = System::new();
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::All,
+                false,
+                ProcessRefreshKind::nothing(),
+            );
+            if let Some(&child) = descendants(shell.id(), &process_table(&system)).first() {
+                break child;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "ping never started"
+            );
+            thread::sleep(Duration::from_millis(50));
+        };
+        let server = listed(shell.id());
+        let child = listed(child);
+
+        let timer = Instant::now();
+        assert!(stop(&server));
+        eprintln!("stop took {:?}", timer.elapsed());
+        assert!(!shell.wait().expect("cmd ends").success());
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[Pid::from_u32(child.pid)]),
+            false,
+            ProcessRefreshKind::nothing(),
+        );
+        let alive = system
+            .process(Pid::from_u32(child.pid))
+            .is_some_and(|process| process.start_time() == child.started);
+        assert!(!alive, "ping outlived the shell that started it");
     }
 }

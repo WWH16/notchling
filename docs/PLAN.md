@@ -835,7 +835,7 @@ dropped: those helpers clutter it, and one click could close Discord.
   lists them under the system readings, below a hairline; on a side edge, the This PC
   card does. With none running there is no section. Commit `feat: list dev servers in
   the panel`.
-- [ ] **18.2** Each row has a stop button. It ends the process and every process it
+- [x] **18.2** Each row has a stop button. It ends the process and every process it
   started, once the pid is checked to still name the same process (exe name and start
   time), so a reused pid is never ended. A click on the row opens
   `http://localhost:<port>` in the default browser. Commit `feat: stop a dev server from

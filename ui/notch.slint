@@ -149,6 +149,9 @@ export struct ProviderRing {
 
 // A dev server listening on this PC; Rust formats the texts.
 export struct ServerView {
+    pid: int,
+    // The first port, which a click opens in the browser.
+    port: int,
     // "5173", or "3000, 9229" for a server on several ports.
     ports: string,
     // What it runs, such as "vite".
@@ -1456,24 +1459,45 @@ component ProviderRingChip inherits Rectangle {
     }
 }
 
-// The dev servers listening on this PC, one line each: its ports, what it runs and its
-// project.
-component ServerList inherits VerticalLayout {
-    in property <[ServerView]> servers;
-    spacing: 8px * Theme.text-scale;
-
-    Label {
-        text: "Dev servers";
+// One dev server: its ports, what it runs and its project. A click opens it in the
+// browser; its button stops it.
+component ServerRow inherits Rectangle {
+    in property <ServerView> server;
+    callback opened();
+    callback stopped();
+    min-height: max(24px * Theme.text-scale, line.preferred-height);
+    accessible-role: button;
+    accessible-label: "Open \{self.server.name} on port \{self.server.ports} \{self.server.project}";
+    accessible-action-default => {
+        root.opened();
     }
-    for server in root.servers: HorizontalLayout {
+
+    // Reaches into the panel's padding, so the text lines up with the readings above.
+    Rectangle {
+        x: -6px;
+        width: parent.width + 6px;
+        border-radius: 8px;
+        background: touch.pressed ? Theme.press : touch.has-hover ? Theme.track : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    KeyTarget {
+        radius: 8px;
+        acted => {
+            root.opened();
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.opened();
+        }
+    }
+    line := HorizontalLayout {
         spacing: 8px;
-        accessible-role: text;
-        accessible-label: "Port \{server.ports}, \{server.name} \{server.project}";
         Value {
-            text: server.ports;
+            text: root.server.ports;
         }
         Text {
-            text: server.name;
+            text: root.server.name;
             color: Theme.text;
             font-family: Theme.font;
             font-size: Theme.size-value;
@@ -1481,10 +1505,39 @@ component ServerList inherits VerticalLayout {
             overflow: elide;
         }
         Label {
-            text: server.project;
+            text: root.server.project;
             horizontal-alignment: right;
             horizontal-stretch: 1;
             overflow: elide;
+        }
+        IconButton {
+            // A cross.
+            icon: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5";
+            label: "Stop \{root.server.name} on port \{root.server.ports}";
+            clicked => {
+                root.stopped();
+            }
+        }
+    }
+}
+
+// The dev servers listening on this PC, under a heading.
+component ServerList inherits VerticalLayout {
+    in property <[ServerView]> servers;
+    callback opened(int);
+    callback stopped(int);
+    spacing: 4px * Theme.text-scale;
+
+    Label {
+        text: "Dev servers";
+    }
+    for server in root.servers: ServerRow {
+        server: server;
+        opened => {
+            root.opened(server.port);
+        }
+        stopped => {
+            root.stopped(server.pid);
         }
     }
 }
@@ -1500,8 +1553,11 @@ export component Notch inherits Window {
     // Which system readings show: CPU with RAM, and GPU with VRAM.
     in property <bool> show-cpu: true;
     in property <bool> show-gpu: true;
-    // The user's dev servers listening on this PC, under the system readings.
+    // The user's dev servers listening on this PC, under the system readings: a click on
+    // one opens its first port in the browser, by port; its button stops it, by pid.
     in property <[ServerView]> servers;
+    callback server-opened(int);
+    callback server-stopped(int);
 
     // AI usage of the selected provider; texts are formatted by Rust. Shares are
     // fractions in 0..1, or below 0 when unknown.
@@ -2863,6 +2919,12 @@ export component Notch inherits Window {
                         }
                         if root.servers.length > 0: ServerList {
                             servers: root.servers;
+                            opened(port) => {
+                                root.server-opened(port);
+                            }
+                            stopped(pid) => {
+                                root.server-stopped(pid);
+                            }
                         }
                     }
                 }
@@ -3688,6 +3750,12 @@ export component Notch inherits Window {
                     }
                     if root.popover-system && root.servers.length > 0: ServerList {
                         servers: root.servers;
+                        opened(port) => {
+                            root.server-opened(port);
+                        }
+                        stopped(pid) => {
+                            root.server-stopped(pid);
+                        }
                     }
                     if root.popover-system && !root.show-cpu && !root.show-gpu && root.servers.length == 0: Label {
                         text: "Nothing to show. Turn on a provider or the system readings in Settings.";

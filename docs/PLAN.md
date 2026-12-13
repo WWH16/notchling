@@ -812,6 +812,35 @@ The top and bottom edges, the request cards and the alerts stay as they are.
   and the window region takes it in. Commit `feat: open a card beside the ring under the
   pointer`.
 
+## Phase 18: Dev servers
+
+A dev server started from a terminal or a Claude Code session keeps running after the
+terminal closes, holding its port with nothing on screen to show it. The panel lists
+every dev server listening on this PC, so a forgotten one can be found and stopped from
+the notch.
+
+A dev server is a process of the signed-in user that listens on a TCP port, on any
+address, and is a dev runtime (node, bun, deno, python, pythonw, java, javaw, dotnet,
+ruby, php, perl) or runs from outside Windows, Program Files and AppData. The temp
+folder counts as outside, for `go run` builds; `cargo run` builds sit in the project.
+Services, databases run as services, and the helpers of installed apps (Adobe, Discord,
+Spotify, the Claude app) stay off the list. Listing every listener of the user was
+dropped: those helpers clutter it, and one click could close Discord.
+
+- [x] **18.1** List dev servers. `src/servers.rs` reads the listening ports with
+  `GetExtendedTcpTable`, IPv4 and IPv6, every 3 s, and keeps the processes that pass the
+  rule above, read with `sysinfo`. One row per process: its ports, what it runs (the
+  script or module a runtime started, such as "vite" or "uvicorn", else the exe's name)
+  and its project (its working folder's name). On the top and bottom edges the panel
+  lists them under the system readings, below a hairline; on a side edge, the This PC
+  card does. With none running there is no section. Commit `feat: list dev servers in
+  the panel`.
+- [ ] **18.2** Each row has a stop button. It ends the process and every process it
+  started, once the pid is checked to still name the same process (exe name and start
+  time), so a reused pid is never ended. A click on the row opens
+  `http://localhost:<port>` in the default browser. Commit `feat: stop a dev server from
+  the panel`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.
@@ -847,3 +876,5 @@ The top and bottom edges, the request cards and the alerts stay as they are.
   provider in a 70 px tab, and a card beside it for the ring under the pointer. Pointing
   at a ring selects that provider, as a click on its chip did. The card stays dark in
   Light mode, the colour of the tab it hangs from.
+- Dev servers (Phase 18) are not in the spec: the panel lists the user's dev servers
+  listening on this PC and stops them.

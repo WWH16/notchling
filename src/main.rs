@@ -15,6 +15,7 @@ mod process;
 mod protocol;
 mod requests;
 mod server;
+mod servers;
 mod settings;
 mod spinner;
 mod start_menu;
@@ -40,6 +41,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -51,6 +53,7 @@ use pipe::Listener;
 use protocol::{Agent, Decision, Event, Question};
 use requests::{Answering, Ask, Pending, RequestId, Requests};
 use server::Update;
+use servers::{Server, Servers};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
 use status::Health;
 use system::SystemLoad;
@@ -68,6 +71,10 @@ const NATIVE_WINDOW_ATTEMPTS: u32 = 60;
 
 /// How often the CPU, GPU and RAM readings refresh, matching Task Manager's default.
 const STATS_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How often the list of dev servers refreshes: soon enough that a server shows up
+/// while its terminal is still in mind.
+const SERVERS_INTERVAL: Duration = Duration::from_secs(3);
 
 /// How long a shrinking shape keeps its old window region: just past the longest morph
 /// animation, 240 ms, since the region left behind takes clicks while nothing shows there.
@@ -326,6 +333,7 @@ fn main() -> anyhow::Result<()> {
     );
 
     let _stats = start_stats(&notch);
+    start_servers(&notch);
     let _system_settings = follow_system_settings(&notch, &settings);
     start_usage(&notch, &usages, &alert, &history, &history_enabled);
     let _usage_freshness =
@@ -860,6 +868,40 @@ fn start_stats(notch: &Notch) -> Timer {
         }
     });
     timer
+}
+
+/// Lists the user's dev servers on the notch, read in the background, since reading
+/// their command lines takes a few milliseconds.
+fn start_servers(notch: &Notch) {
+    let weak = notch.as_weak();
+    thread::spawn(move || {
+        let servers = Servers::new();
+        let mut shown = Vec::new();
+        loop {
+            let found = servers.scan();
+            if found != shown {
+                let views: Vec<ui::ServerView> = found.iter().map(server_view).collect();
+                let set = weak.upgrade_in_event_loop(move |notch| {
+                    notch.set_servers(ModelRc::new(VecModel::from(views)));
+                });
+                // Fails only once the event loop has quit, when nothing needs drawing.
+                if set.is_err() {
+                    return;
+                }
+                shown = found;
+            }
+            thread::sleep(SERVERS_INTERVAL);
+        }
+    });
+}
+
+fn server_view(server: &Server) -> ui::ServerView {
+    let ports: Vec<String> = server.ports.iter().map(u16::to_string).collect();
+    ui::ServerView {
+        ports: ports.join(", ").into(),
+        name: server.name.as_str().into(),
+        project: server.project.as_str().into(),
+    }
 }
 
 /// The latest good usage reading of each provider, which one the notch shows, which

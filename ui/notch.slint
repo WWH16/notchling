@@ -147,6 +147,16 @@ export struct ProviderRing {
     selected: bool,
 }
 
+// A dev server listening on this PC; Rust formats the texts.
+export struct ServerView {
+    // "5173", or "3000, 9229" for a server on several ports.
+    ports: string,
+    // What it runs, such as "vite".
+    name: string,
+    // Its working folder's name; empty when unknown.
+    project: string,
+}
+
 component Label inherits Text {
     color: Theme.muted;
     font-family: Theme.font;
@@ -1446,6 +1456,39 @@ component ProviderRingChip inherits Rectangle {
     }
 }
 
+// The dev servers listening on this PC, one line each: its ports, what it runs and its
+// project.
+component ServerList inherits VerticalLayout {
+    in property <[ServerView]> servers;
+    spacing: 8px * Theme.text-scale;
+
+    Label {
+        text: "Dev servers";
+    }
+    for server in root.servers: HorizontalLayout {
+        spacing: 8px;
+        accessible-role: text;
+        accessible-label: "Port \{server.ports}, \{server.name} \{server.project}";
+        Value {
+            text: server.ports;
+        }
+        Text {
+            text: server.name;
+            color: Theme.text;
+            font-family: Theme.font;
+            font-size: Theme.size-value;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Label {
+            text: server.project;
+            horizontal-alignment: right;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+}
+
 export component Notch inherits Window {
     // Loads as fractions in 0..1; text values are formatted by Rust.
     in property <float> cpu;
@@ -1457,6 +1500,8 @@ export component Notch inherits Window {
     // Which system readings show: CPU with RAM, and GPU with VRAM.
     in property <bool> show-cpu: true;
     in property <bool> show-gpu: true;
+    // The user's dev servers listening on this PC, under the system readings.
+    in property <[ServerView]> servers;
 
     // AI usage of the selected provider; texts are formatted by Rust. Shares are
     // fractions in 0..1, or below 0 when unknown.
@@ -2777,7 +2822,7 @@ export component Notch inherits Window {
                             }
                         }
 
-                        if !root.show-usage && !root.show-cpu && !root.show-gpu: Label {
+                        if !root.show-usage && !root.show-cpu && !root.show-gpu && root.servers.length == 0: Label {
                             text: "Nothing to show. Turn on a provider or the system readings in Settings.";
                             wrap: word-wrap;
                         }
@@ -2810,6 +2855,14 @@ export component Notch inherits Window {
                                 value: root.vram-text;
                                 fraction: root.vram;
                             }
+                        }
+
+                        if root.servers.length > 0 && (root.show-usage || root.show-cpu || root.show-gpu): Rectangle {
+                            height: 1px;
+                            background: Theme.rule;
+                        }
+                        if root.servers.length > 0: ServerList {
+                            servers: root.servers;
                         }
                     }
                 }
@@ -3629,7 +3682,14 @@ export component Notch inherits Window {
                         value: root.vram-text;
                         fraction: root.vram;
                     }
-                    if root.popover-system && !root.show-cpu && !root.show-gpu: Label {
+                    if root.popover-system && (root.show-cpu || root.show-gpu) && root.servers.length > 0: Rectangle {
+                        height: 1px;
+                        background: Theme.rule;
+                    }
+                    if root.popover-system && root.servers.length > 0: ServerList {
+                        servers: root.servers;
+                    }
+                    if root.popover-system && !root.show-cpu && !root.show-gpu && root.servers.length == 0: Label {
                         text: "Nothing to show. Turn on a provider or the system readings in Settings.";
                         wrap: word-wrap;
                     }

@@ -845,7 +845,7 @@ dropped: those helpers clutter it, and one click could close Discord.
   the same second is never ended as the server's child. Parent ids come from a process
   snapshot instead of opening every process, and notchling never ends itself. Commit
   `fix: tell processes apart to the tick when stopping a server`.
-- [ ] **18.4** A runtime installed with an app, such as Adobe's own `node.exe`, counts
+- [x] **18.4** A runtime installed with an app, such as Adobe's own `node.exe`, counts
   only when it runs in a folder outside the folders apps install to, as a server
   started in a project does. Commit `fix: leave apps' own runtimes off the server list`.
 - [ ] **18.5** On a side edge with CPU and GPU off, the tab shows how many dev servers

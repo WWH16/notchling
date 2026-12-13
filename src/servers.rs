@@ -117,7 +117,8 @@ impl Servers {
                 let process = system.process(Pid::from_u32(pid))?;
                 let exe = process.exe()?;
                 let mine = self.user.is_some() && process.user_id() == self.user.as_ref();
-                if !mine || !is_dev(exe, &self.installed, self.temp.as_deref()) {
+                let dev = is_dev(exe, process.cwd(), &self.installed, self.temp.as_deref());
+                if !mine || !dev {
                     return None;
                 }
                 // A process this one cannot query could not be stopped either.
@@ -335,18 +336,18 @@ fn port(raw: u32) -> u16 {
     u16::from_be(raw as u16)
 }
 
-/// Whether `exe` is a dev server's program: a dev runtime anywhere, or any program run
-/// from outside the folders apps install to. `temp` counts as outside, though it sits in
-/// AppData, since `go run` builds there. Paths compare in any case, as Windows does.
-fn is_dev(exe: &Path, installed: &[PathBuf], temp: Option<&Path>) -> bool {
-    if is_runtime(exe) {
-        return true;
-    }
-    let exe = lowercase(exe);
-    if temp.is_some_and(|temp| exe.starts_with(lowercase(temp))) {
-        return true;
-    }
-    !installed.iter().any(|dir| exe.starts_with(lowercase(dir)))
+/// Whether `exe`, run in `cwd`, is a dev server's program: any program run from outside
+/// the folders apps install to, or a dev runtime run in a folder outside them, as a
+/// project is. A runtime an app runs for itself, such as Adobe's own node.exe, works in
+/// the app's folder. `temp` counts as outside, though it sits in AppData, since `go run`
+/// builds there. Paths compare in any case, as Windows does.
+fn is_dev(exe: &Path, cwd: Option<&Path>, installed: &[PathBuf], temp: Option<&Path>) -> bool {
+    let outside = |path: &Path| {
+        let path = lowercase(path);
+        temp.is_some_and(|temp| path.starts_with(lowercase(temp)))
+            || !installed.iter().any(|dir| path.starts_with(lowercase(dir)))
+    };
+    outside(exe) || (is_runtime(exe) && cwd.is_some_and(outside))
 }
 
 fn is_runtime(exe: &Path) -> bool {
@@ -416,9 +417,15 @@ mod tests {
         .to_vec()
     }
 
-    fn dev(exe: &str) -> bool {
+    /// Whether `exe`, run in `cwd`, counts as a dev server's program.
+    fn dev_in(exe: &str, cwd: Option<&str>) -> bool {
         let temp = Path::new(r"C:\Users\me\AppData\Local\Temp");
-        is_dev(Path::new(exe), &installed(), Some(temp))
+        is_dev(Path::new(exe), cwd.map(Path::new), &installed(), Some(temp))
+    }
+
+    /// Whether `exe`, run in a project folder, counts as a dev server's program.
+    fn dev(exe: &str) -> bool {
+        dev_in(exe, Some(r"S:\code\app"))
     }
 
     fn args(line: &str) -> Vec<String> {
@@ -426,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn runtimes_count_wherever_they_are_installed() {
+    fn runtimes_count_in_a_project_wherever_they_are_installed() {
         assert!(dev(r"C:\Program Files\nodejs\node.exe"));
         assert!(dev(
             r"C:\Users\me\AppData\Local\Programs\Python\Python312\python.exe"
@@ -435,6 +442,27 @@ mod tests {
             r"C:\Program Files\WindowsApps\Python.3.12\python3.12.exe"
         ));
         assert!(dev(r"C:\Users\me\.bun\bin\bun.exe"));
+        assert!(dev_in(
+            r"C:\Program Files\nodejs\node.exe",
+            Some(r"C:\Users\me")
+        ));
+    }
+
+    #[test]
+    fn runtimes_apps_run_for_themselves_do_not_count() {
+        let adobe = r"C:\Program Files\Common Files\Adobe\Creative Cloud Libraries\libs\node.exe";
+        assert!(!dev_in(
+            adobe,
+            Some(r"C:\Program Files\Common Files\Adobe\CCXProcess")
+        ));
+        assert!(!dev_in(
+            r"C:\Program Files\nodejs\node.exe",
+            Some(r"C:\Windows\System32")
+        ));
+        assert!(
+            !dev_in(r"C:\Program Files\nodejs\node.exe", None),
+            "unknown folder"
+        );
     }
 
     #[test]
@@ -453,8 +481,9 @@ mod tests {
     #[test]
     fn builds_in_a_project_or_temp_count() {
         assert!(dev(r"S:\code\api\target\debug\api.exe"));
-        assert!(dev(
-            r"C:\Users\me\AppData\Local\Temp\go-build123\b001\exe\main.exe"
+        assert!(dev_in(
+            r"C:\Users\me\AppData\Local\Temp\go-build123\b001\exe\main.exe",
+            None
         ));
     }
 

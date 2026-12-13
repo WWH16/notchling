@@ -22,6 +22,8 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::process::parent_map;
+
 /// Programs that run a developer's code, matched on their name without trailing digits,
 /// so "python3.12" counts as "python".
 const RUNTIMES: [&str; 11] = [
@@ -57,10 +59,8 @@ pub struct Server {
     pub name: String,
     /// Its working folder's name, such as "notchling"; empty when unknown.
     pub project: String,
-    /// The program and start time, which tell this process from a later one that takes
-    /// its id.
-    exe: PathBuf,
-    /// Seconds since 1970, as `sysinfo` counts them.
+    /// When the process was created, in 100 ns ticks, which tells it from a later
+    /// process that takes its id.
     started: u64,
 }
 
@@ -120,7 +120,9 @@ impl Servers {
                 if !mine || !is_dev(exe, &self.installed, self.temp.as_deref()) {
                     return None;
                 }
-                Some(describe(pid, process, ports.into_iter().collect()))
+                // A process this one cannot query could not be stopped either.
+                let started = created(pid)?;
+                Some(describe(pid, process, ports.into_iter().collect(), started))
             })
             .collect();
         servers.sort_by_key(|server| server.ports.first().copied());
@@ -134,9 +136,9 @@ impl Default for Servers {
     }
 }
 
-/// The server process `pid` is, listening on `ports`.
-fn describe(pid: u32, process: &Process, ports: Vec<u16>) -> Server {
-    let exe = process.exe().map(Path::to_path_buf).unwrap_or_default();
+/// The server process `pid` is, listening on `ports`, created at `started`.
+fn describe(pid: u32, process: &Process, ports: Vec<u16>, started: u64) -> Server {
+    let exe = process.exe().unwrap_or(Path::new(""));
     let args: Vec<String> = process
         .cmd()
         .iter()
@@ -145,108 +147,96 @@ fn describe(pid: u32, process: &Process, ports: Vec<u16>) -> Server {
     Server {
         pid,
         ports,
-        name: label(&exe, &args),
+        name: label(exe, &args),
         project: project(process.cwd()),
-        exe,
-        started: process.start_time(),
+        started,
     }
 }
 
-/// Ends `server` and every process it started, unless its id now names another
-/// process: one with another program or start time than the scan saw. Returns whether
-/// the server was ended.
+/// Ends `server` and every process it started, unless its id now names a process created
+/// at another time than the scan saw. Returns whether the server was ended.
 #[must_use]
 pub fn stop(server: &Server) -> bool {
-    if server.started == 0 {
-        return false;
-    }
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        false,
-        ProcessRefreshKind::nothing(),
-    );
-    let pid = Pid::from_u32(server.pid);
-    let exe = ProcessRefreshKind::nothing().with_exe(UpdateKind::Always);
-    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), false, exe);
-    let Some(process) = system.process(pid) else {
-        return false;
-    };
-    if process.exe() != Some(server.exe.as_path()) || process.start_time() != server.started {
-        return false;
-    }
-    let table = process_table(&system);
-    let children = descendants(server.pid, &table);
-    // The server first, so it starts no new workers while they end.
+    let parents = parent_map().unwrap_or_default();
+    let children = descendants(server.pid, server.started, &parents, created);
+    // The server first, so it starts no new workers while they end. Were its id taken
+    // since, the children found are that process's, and stay.
     if !end(server.pid, server.started) {
         return false;
     }
-    for child in children {
-        if let Some(&(_, started)) = table.get(&child) {
-            end(child, started);
-        }
+    for (pid, started) in children {
+        end(pid, started);
     }
     true
 }
 
-/// Every process's parent id and start time, by process id.
-fn process_table(system: &System) -> HashMap<u32, (u32, u64)> {
-    system
-        .processes()
-        .iter()
-        .map(|(pid, process)| {
-            let parent = process.parent().map_or(0, Pid::as_u32);
-            (pid.as_u32(), (parent, process.start_time()))
-        })
-        .collect()
-}
-
-/// The processes `root` started, and the ones they started, from a table of each
-/// process's parent id and start time. A process that started before its parent is not
-/// its child: its real parent ended, and `root` took the id later.
-fn descendants(root: u32, table: &HashMap<u32, (u32, u64)>) -> Vec<u32> {
-    let mut found = Vec::new();
-    let mut parents = vec![root];
-    while let Some(parent) = parents.pop() {
-        let Some(&(_, parent_started)) = table.get(&parent) else {
-            continue;
-        };
-        for (&pid, &(of, started)) in table {
-            if of == parent && started >= parent_started && pid != root && !found.contains(&pid) {
-                found.push(pid);
-                parents.push(pid);
+/// The processes `root` started, and the ones they started, with their creation times,
+/// from every process's parent id. A process created before its parent is not its
+/// child: its real parent ended, and the id was taken later. `created` reads a process's
+/// creation time; one it cannot read is left out, and so is this process.
+fn descendants(
+    root: u32,
+    root_created: u64,
+    parents: &HashMap<u32, u32>,
+    created: impl Fn(u32) -> Option<u64>,
+) -> Vec<(u32, u64)> {
+    let mut found: Vec<(u32, u64)> = Vec::new();
+    let mut pending = vec![(root, root_created)];
+    while let Some((parent, parent_created)) = pending.pop() {
+        for (&pid, &of) in parents {
+            let known = pid == root
+                || pid == std::process::id()
+                || found.iter().any(|&(seen, _)| seen == pid);
+            if of != parent || known {
+                continue;
+            }
+            if let Some(started) = created(pid).filter(|&started| started >= parent_created) {
+                found.push((pid, started));
+                pending.push((pid, started));
             }
         }
     }
     found
 }
 
-/// Ends process `pid` if it still started at `started`, in seconds since 1970. Checks and
-/// ends through one handle, so a process that takes the id in between is never ended.
+/// When process `pid` was created, in 100 ns ticks since 1601; `None` when it has ended
+/// or cannot be queried.
+fn created(pid: u32) -> Option<u64> {
+    // SAFETY: the handle is owned by `OwnedHandle` and closed on drop.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let owned = OwnedHandle::from_raw_handle(handle.0);
+        creation_ticks(HANDLE(owned.as_raw_handle()))
+    }
+}
+
+/// Ends process `pid` if it was still created at `started`. Checks and ends through one
+/// handle, so a process that takes the id in between is never ended.
 fn end(pid: u32, started: u64) -> bool {
-    // SAFETY: the handle is owned by `OwnedHandle` and closed on drop; the times outlive
-    // the call that fills them.
+    // SAFETY: the handle is owned by `OwnedHandle` and closed on drop, after the last
+    // call that uses it.
     unsafe {
         let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
         let Ok(handle) = OpenProcess(access, false, pid) else {
             return false;
         };
-        let handle = OwnedHandle::from_raw_handle(handle.0);
-        let handle = HANDLE(handle.as_raw_handle());
-        let mut created = FILETIME::default();
-        let (mut exited, mut kernel, mut user) = Default::default();
-        if GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user).is_err() {
-            return false;
-        }
-        unix_seconds(created) == started && TerminateProcess(handle, 1).is_ok()
+        let owned = OwnedHandle::from_raw_handle(handle.0);
+        let handle = HANDLE(owned.as_raw_handle());
+        creation_ticks(handle) == Some(started) && TerminateProcess(handle, 1).is_ok()
     }
 }
 
-/// A Windows file time in whole seconds since 1970, as `sysinfo` counts start times.
-fn unix_seconds(time: FILETIME) -> u64 {
-    let ticks = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
-    // Ticks are 100 ns since 1601, 11,644,473,600 s before 1970.
-    (ticks / 10_000_000).saturating_sub(11_644_473_600)
+/// A process's creation time in 100 ns ticks since 1601.
+///
+/// # Safety
+///
+/// `handle` must be an open process handle with query access.
+unsafe fn creation_ticks(handle: HANDLE) -> Option<u64> {
+    let mut created = FILETIME::default();
+    let (mut exited, mut kernel, mut user) = Default::default();
+    // SAFETY: the caller promises a live handle; the times outlive the call.
+    unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) }.ok()?;
+    Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
 
 /// Opens `http://localhost:<port>/` in the default browser.
@@ -519,28 +509,36 @@ mod tests {
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
             false,
-            ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+            ProcessRefreshKind::nothing(),
         );
         let process = system
             .process(Pid::from_u32(pid))
             .expect("the process runs");
-        describe(pid, process, Vec::new())
+        let started = created(pid).expect("its creation time reads");
+        describe(pid, process, Vec::new(), started)
     }
 
     #[test]
     fn descendants_take_in_grandchildren_but_not_older_strangers() {
-        // Process id to its parent's id and its start time.
-        let table = HashMap::from([
-            (10, (1, 100)),
-            (11, (10, 101)),
-            (12, (11, 102)),
-            // Started before 10: its parent was an older process that had id 10.
-            (13, (10, 50)),
-            (14, (1, 103)),
+        let parents = HashMap::from([(10, 1), (11, 10), (12, 11), (13, 10), (14, 1), (15, 10)]);
+        // Creation times in 100 ns ticks. 13 is 30 ms older than 10, in the same second,
+        // so its parent was an older process that had id 10. 15's cannot be read.
+        let created = HashMap::from([
+            (10, 1_000_000),
+            (11, 1_000_001),
+            (12, 1_000_002),
+            (13, 700_000),
         ]);
-        let mut found = descendants(10, &table);
+        let mut found = descendants(10, 1_000_000, &parents, |pid| created.get(&pid).copied());
         found.sort_unstable();
-        assert_eq!(found, vec![11, 12]);
+        assert_eq!(found, vec![(11, 1_000_001), (12, 1_000_002)]);
+    }
+
+    #[test]
+    fn descendants_leave_out_this_process() {
+        let parents = HashMap::from([(process::id(), 10)]);
+        let found = descendants(10, 0, &parents, |_| Some(1));
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
@@ -556,39 +554,29 @@ mod tests {
             .args(["/c", "ping -n 30 127.0.0.1 > nul"])
             .spawn()
             .expect("cmd starts");
-        let started = Instant::now();
-        let child = loop {
-            let mut system = System::new();
-            system.refresh_processes_specifics(
-                ProcessesToUpdate::All,
-                false,
-                ProcessRefreshKind::nothing(),
-            );
-            if let Some(&child) = descendants(shell.id(), &process_table(&system)).first() {
+        let shell_created = created(shell.id()).expect("cmd's creation time reads");
+        let waited = Instant::now();
+        let (child, child_created) = loop {
+            let parents = parent_map().expect("the process table reads");
+            if let Some(&child) = descendants(shell.id(), shell_created, &parents, created).first()
+            {
                 break child;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(5),
+                waited.elapsed() < Duration::from_secs(5),
                 "ping never started"
             );
             thread::sleep(Duration::from_millis(50));
         };
-        let server = listed(shell.id());
-        let child = listed(child);
 
         let timer = Instant::now();
-        assert!(stop(&server));
+        assert!(stop(&listed(shell.id())));
         eprintln!("stop took {:?}", timer.elapsed());
         assert!(!shell.wait().expect("cmd ends").success());
-        let mut system = System::new();
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[Pid::from_u32(child.pid)]),
-            false,
-            ProcessRefreshKind::nothing(),
+        assert_ne!(
+            created(child),
+            Some(child_created),
+            "ping outlived the shell that started it"
         );
-        let alive = system
-            .process(Pid::from_u32(child.pid))
-            .is_some_and(|process| process.start_time() == child.started);
-        assert!(!alive, "ping outlived the shell that started it");
     }
 }

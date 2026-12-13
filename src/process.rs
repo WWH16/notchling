@@ -87,8 +87,9 @@ fn app_windows() -> Vec<(HWND, u32)> {
     found
 }
 
-/// Every running process's parent id, keyed by process id.
-fn parent_map() -> windows::core::Result<HashMap<u32, u32>> {
+/// Every running process's parent id, keyed by process id. An id can outlive its
+/// process: a parent that ended may have left its id to a newer process.
+pub fn parent_map() -> windows::core::Result<HashMap<u32, u32>> {
     // SAFETY: the snapshot handle is owned by `OwnedHandle` and closed on drop; the
     // entry struct is correctly sized for each call.
     unsafe {

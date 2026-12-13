@@ -840,6 +840,18 @@ dropped: those helpers clutter it, and one click could close Discord.
   time), so a reused pid is never ended. A click on the row opens
   `http://localhost:<port>` in the default browser. Commit `feat: stop a dev server from
   the panel`.
+- [x] **18.3** Stop tells a process from a later one by its creation time to 100 ns,
+  not to the second, so a leftover process whose dead parent's id a server took within
+  the same second is never ended as the server's child. Parent ids come from a process
+  snapshot instead of opening every process, and notchling never ends itself. Commit
+  `fix: tell processes apart to the tick when stopping a server`.
+- [ ] **18.4** A runtime installed with an app, such as Adobe's own `node.exe`, counts
+  only when it runs in a folder outside the folders apps install to, as a server
+  started in a project does. Commit `fix: leave apps' own runtimes off the server list`.
+- [ ] **18.5** On a side edge with CPU and GPU off, the tab shows how many dev servers
+  run, under a hairline, and pointing at it opens the This PC card with them; before,
+  that card and the servers could not be reached. Commit `fix: reach dev servers on a
+  side edge without system readings`.
 
 ## Deviations from SPEC.md
 

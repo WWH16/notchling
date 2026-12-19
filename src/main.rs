@@ -2368,7 +2368,7 @@ fn show_question(notch: &Notch, questions: &[Question], progress: &Answering) {
     };
     notch.set_question_step(step.into());
     notch.set_question_multi(question.multi_select);
-    notch.set_question_options(ModelRc::new(VecModel::from(options)));
+    notch.set_question_options(updated_rows(notch.get_question_options(), options));
 }
 
 /// Picks option `option` of the question on request `id`'s card, or with no option,

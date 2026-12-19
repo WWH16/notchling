@@ -606,7 +606,7 @@ fn show_placement(notch: &Notch, placement: &Placement) {
 
 /// Lets the user drag the notch anywhere, onto any display. While dragged it floats
 /// with the cursor; let go, it glides onto the screen edge nearest the cursor, and that
-/// spot is remembered.
+/// spot is remembered. A double-click sends it back to the middle of the top edge.
 fn drag_and_stick(notch: &Notch, placement: &Rc<RefCell<Placement>>, clip: &Rc<dyn Fn()>) {
     // Where the cursor and the window were when the button went down. The drag follows
     // the cursor on screen, so the pill resizing under it does not matter.
@@ -642,6 +642,16 @@ fn drag_and_stick(notch: &Notch, placement: &Rc<RefCell<Placement>>, clip: &Rc<d
     });
 
     let weak = notch.as_weak();
+    let placed = Rc::clone(placement);
+    let clipped = Rc::clone(clip);
+    let returning = Rc::clone(&glide);
+    notch.on_placement_reset(move || {
+        if let Some(notch) = weak.upgrade() {
+            glide_to(&notch, &placed, &clipped, &returning, Placement::reset);
+        }
+    });
+
+    let weak = notch.as_weak();
     let placement = Rc::clone(placement);
     let clip = Rc::clone(clip);
     notch.on_drag_ended(move || {
@@ -653,40 +663,54 @@ fn drag_and_stick(notch: &Notch, placement: &Rc<RefCell<Placement>>, clip: &Rc<d
             return;
         }
         notch.set_floating(false);
-        let window = notch.window();
-        let size = window_size(&notch);
-        let mut placement = placement.borrow_mut();
-        let from_edge = placement.edge;
-        // Fails only when Windows reports no display; the notch then stays where it was let go.
-        let Ok(target) = placement.stick_near(size, cursor) else {
-            return;
-        };
-        // The pill moves within the window when the edge changes, so shift the window to
-        // keep the pill where it was let go; from there it glides and morphs onto the edge.
-        let drawn = slint::LogicalSize::new(notch.get_drawn_width(), notch.get_drawn_height());
-        let scale = window.scale_factor();
-        let was = window::center(window::shape_rect(size, drawn, scale, from_edge));
-        let will_be = window::center(window::shape_rect(size, drawn, scale, placement.edge));
-        let position = window.position();
-        let from = slint::PhysicalPosition::new(
-            position.x + was.x - will_be.x,
-            position.y + was.y - will_be.y,
-        );
-        // Moved once the new layout is painted, so the pill never flashes at the old spot.
-        move_after_paint(&notch, from);
-        show_placement(&notch, &placement);
-        clip();
-        glide_window(&notch, &glide, from, target);
-        // A move to a display with another scale resizes the window a moment later.
-        let settled = Rc::clone(&clip);
-        Timer::single_shot(GLIDE_MAX + MONITOR_MOVE_SETTLE, move || settled());
-        let spot = placement.clone();
-        // On failure the spot only lasts until the notch restarts.
-        let _ = Config::update(|config| {
-            config.set_monitor(spot.device);
-            config.set_edge(spot.edge);
-            config.set_position(spot.position);
+        glide_to(&notch, &placement, &clip, &glide, |placement, size| {
+            placement.stick_near(size, cursor)
         });
+    });
+}
+
+/// Glides the notch from where it is to the spot `place` picks for a window of the size it
+/// is given, and remembers that spot.
+fn glide_to(
+    notch: &Notch,
+    placement: &RefCell<Placement>,
+    clip: &Rc<dyn Fn()>,
+    glide: &Rc<Timer>,
+    place: impl FnOnce(&mut Placement, slint::LogicalSize) -> anyhow::Result<slint::PhysicalPosition>,
+) {
+    let window = notch.window();
+    let size = window_size(notch);
+    let mut placement = placement.borrow_mut();
+    let from_edge = placement.edge;
+    // Fails only when Windows reports no display; the notch then stays where it is.
+    let Ok(target) = place(&mut placement, size) else {
+        return;
+    };
+    // The pill moves within the window when the edge changes, so shift the window to keep
+    // the pill where it is; from there it glides and morphs onto the edge.
+    let drawn = slint::LogicalSize::new(notch.get_drawn_width(), notch.get_drawn_height());
+    let scale = window.scale_factor();
+    let was = window::center(window::shape_rect(size, drawn, scale, from_edge));
+    let will_be = window::center(window::shape_rect(size, drawn, scale, placement.edge));
+    let position = window.position();
+    let from = slint::PhysicalPosition::new(
+        position.x + was.x - will_be.x,
+        position.y + was.y - will_be.y,
+    );
+    // Moved once the new layout is painted, so the pill never flashes at the old spot.
+    move_after_paint(notch, from);
+    show_placement(notch, &placement);
+    clip();
+    glide_window(notch, glide, from, target);
+    // A move to a display with another scale resizes the window a moment later.
+    let settled = Rc::clone(clip);
+    Timer::single_shot(GLIDE_MAX + MONITOR_MOVE_SETTLE, move || settled());
+    let spot = placement.clone();
+    // On failure the spot only lasts until the notch restarts.
+    let _ = Config::update(|config| {
+        config.set_monitor(spot.device);
+        config.set_edge(spot.edge);
+        config.set_position(spot.position);
     });
 }
 

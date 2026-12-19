@@ -120,7 +120,8 @@ screen edge as it fades in.
 - **Drag** it with the left button anywhere, on any display. Let go and it glides
   onto the screen edge nearest the cursor (top, bottom, left or right), flat side
   against it, and expands away from that edge. On the left or right edge it stands
-  upright along it, its readings stacked. It stays put next time. Turn on tucking in the
+  upright along it, its readings stacked. It stays put next time. **Double-click** it to
+  send it back to the middle of the top edge. Turn on tucking in the
   settings and, on a side edge, it waits as a thin sliver until you point at it.
 - **Right-click** it to pick the provider shown (Claude, ChatGPT or Gemini, as many as
   you track), open the settings, or quit. While Claude Code has no hooks for this

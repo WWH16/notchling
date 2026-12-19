@@ -573,6 +573,17 @@ impl Placement {
         self.origin(size)
     }
 
+    /// Puts the notch back where a new one starts, in the middle of the top edge, on the
+    /// display it is on. Returns where the window belongs, as [`Placement::stick_near`] does.
+    ///
+    /// # Errors
+    ///
+    /// Fails when Windows reports no display, or not its DPI.
+    pub fn reset(&mut self, size: slint::LogicalSize) -> anyhow::Result<slint::PhysicalPosition> {
+        (self.edge, self.position) = (Edge::Top, 0.5);
+        self.origin(size)
+    }
+
     fn monitor(&self) -> anyhow::Result<Monitor> {
         let mut monitors = monitors();
         let index = monitors

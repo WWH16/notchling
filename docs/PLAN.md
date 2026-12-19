@@ -245,7 +245,10 @@ sessions (needs the user, since it changes the global settings).
 - [x] **8.8** "Start at sign-in" toggle in Settings. Done in 11.17.
 - [x] **8.9** Investigate "Always allow" through the hook API: supported, see 10.1 and
   FINDINGS. Building it is 10.3.
-- [ ] **8.10** Double-click to reset placement. The providers half shipped as 10.18.
+- [x] **8.10** Double-click to reset placement: the panel closes and the notch glides to the
+  middle of the top edge, on the display it is on. A single click does not wait for a
+  second one, since pointing at the notch opens the panel anyway. The providers half
+  shipped as 10.18. Commit `feat: double-click the notch to reset its place`.
 - [x] **8.11** Redesign the notch, austere: a tinted near-black body that flows out of
   its edge in concave shoulders (14 px, folding away while dragged, included in the
   window region); the provider's logo inside the ring of its limit as the mark; usage

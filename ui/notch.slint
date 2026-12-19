@@ -2045,6 +2045,8 @@ export component Notch inherits Window {
     callback drag-started();
     callback dragged();
     callback drag-ended();
+    // A double-click sends the notch back to the middle of the top edge.
+    callback placement-reset();
 
     // Opens once the pointer has rested on it for a moment, so one only passing over the
     // screen edge does not, and closes after a short absence, so slipping off the edge
@@ -2184,11 +2186,14 @@ export component Notch inherits Window {
 
     // Hovering opens the panel first, so a click pins it, and a click on a pinned panel
     // closes it.
+    function close-panel() {
+        self.expanded = false;
+        self.pinned = false;
+        self.dismissed = self.hovered;
+    }
     function toggle-panel() {
         if self.pinned {
-            self.expanded = false;
-            self.pinned = false;
-            self.dismissed = self.hovered;
+            self.close-panel();
         } else {
             self.expanded = true;
             self.pinned = true;
@@ -2546,6 +2551,13 @@ export component Notch inherits Window {
             moved => {
                 root.dragged();
             }
+            // Comes just before the release below. Both clicks have to land here: the second
+            // half of a double-click on a card's button does too, once the card is gone.
+            double-clicked => {
+                self.twice = self.clicked-at >= 0ms && animation-tick() - self.clicked-at < 1s;
+            }
+            private property <bool> twice;
+            private property <duration> clicked-at: -1ms;
             pointer-event(event) => {
                 if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
                     root.menu-requested(false);
@@ -2557,8 +2569,15 @@ export component Notch inherits Window {
                     // Rust sets `floating` once the pointer moves far enough to drag, so
                     // a release without it is a click.
                     if !root.floating && !root.has-request && !root.alert-active {
-                        root.toggle-panel();
+                        if self.twice {
+                            root.close-panel();
+                            root.placement-reset();
+                        } else {
+                            root.toggle-panel();
+                        }
+                        self.clicked-at = self.twice ? -1ms : animation-tick();
                     }
+                    self.twice = false;
                     root.drag-ended();
                 }
             }

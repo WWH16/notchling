@@ -122,7 +122,8 @@ screen edge as it fades in.
 - **Right-click** it to pick the provider shown (Claude, ChatGPT or Gemini, as many as
   you track), open the settings, or quit. While notchling runs, its button also appears
   on the Windows taskbar, where you can pin it for quick access.
-- **Click** a "Needs your input" alert to bring that Claude Code window to the front.
+- **Open** on a "Needs your input" alert, or a click anywhere on it, brings that Claude
+  Code window to the front. **Details** on a usage alert opens the panel on its provider.
 
 The keyboard works too. With the panel shortcut turned on in the settings, Ctrl+Alt+P
 moves it to the notch and opens the panel; Ctrl+Alt+P or Escape gives it back. There, Tab

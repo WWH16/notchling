@@ -1450,6 +1450,13 @@ export component Notch inherits Window {
     // Every tracked provider's ring, shown side by side in the panel when more than one
     // provider is tracked.
     in property <[ProviderRing]> provider-rings;
+    // The share `provider` has used, or -1 when it is not tracked; there are only three.
+    pure function used-by(provider: Provider) -> float {
+        return self.provider-rings.length > 0 && self.provider-rings[0].provider == provider ? self.provider-rings[0].fraction
+            : self.provider-rings.length > 1 && self.provider-rings[1].provider == provider ? self.provider-rings[1].fraction
+            : self.provider-rings.length > 2 && self.provider-rings[2].provider == provider ? self.provider-rings[2].fraction
+            : -1;
+    }
     callback provider-picked(Provider);
     // How long the longest-working Claude session has been at it, e.g. "3m 07s", and how
     // many sessions are working; empty and 0 while Claude rests.
@@ -1723,7 +1730,7 @@ export component Notch inherits Window {
         if event.text == Key.Space || event.text == Key.Return {
             if !event.repeat && !self.has-request {
                 if self.alert-active {
-                    self.alert-clicked();
+                    self.open-alert();
                 } else {
                     self.toggle-panel();
                 }
@@ -1771,17 +1778,31 @@ export component Notch inherits Window {
         self.pinned = true;
     }
 
-    // A short attention message; Rust sets and clears it. Its mark is the provider it
-    // is about: Claude for a session, the provider for a usage alert.
+    // A short attention message; Rust sets and clears it. Its ring is that of the provider
+    // it is about: the session's agent, or whose limit runs out.
     in property <bool> alert-active;
     in property <AlertKind> alert-kind;
     in property <Provider> alert-provider;
+    // All of it as one sentence, for screen readers.
     in property <string> alert-text;
+    // What happened, such as "Needs your input" or "Claude at 82%", and under it the
+    // project or when the limit resets; empty when unknown.
+    in property <string> alert-title;
+    in property <string> alert-detail;
     callback alert-clicked();
+    private property <string> alert-button: self.usage-alert ? "Details" : "Open";
+    // What the alert's button does, as does a click anywhere on it: a limit's opens the
+    // panel on its provider, and Rust brings a session's window to the front.
+    function open-alert() {
+        if self.usage-alert {
+            self.provider-picked(self.alert-provider);
+            self.popover-target = -2;
+            self.pin-panel();
+        }
+        self.alert-clicked();
+    }
     private property <bool> usage-alert: self.alert-kind == AlertKind.usage-high
         || self.alert-kind == AlertKind.usage-critical;
-    private property <color> alert-mark: self.alert-kind == AlertKind.usage-critical ? Theme.bad
-        : self.alert-kind == AlertKind.usage-high ? Theme.warn : Theme.brand(self.alert-provider);
     // Two pulses on the usage ring when a usage alert fires and when it settles.
     private property <bool> ring-pulsing;
     private property <duration> ring-pulse-duration: 1200ms;
@@ -2194,11 +2215,12 @@ export component Notch inherits Window {
         duration: root.animate-agent ? Theme.morph : 0ms;
         easing: spring(0.2);
     }
-    // An alert is as wide as its message, up to the window less its shoulders; past that
-    // the message elides.
-    private property <length> alert-width: clamp(alert-view.preferred-width, 200px * Theme.text-scale,
-        460px * Theme.text-scale);
-    private property <length> alert-height: 36px * Theme.text-scale;
+    // An alert is as wide as its message, up to the window less its shoulders, or less on
+    // a side edge, where it reaches into the screen; past that the message elides.
+    private property <length> alert-pad: (self.vertical ? 14px : 16px) * Theme.text-scale;
+    private property <length> alert-width: clamp(alert-row.preferred-width + 2 * self.alert-pad,
+        160px * Theme.text-scale, (self.vertical ? 300px : 460px) * Theme.text-scale);
+    private property <length> alert-height: alert-view.preferred-height;
 
     // The shoulders: concave curves where the notch flows out of its edge. They fold away
     // with the edge corners while the notch is dragged, and the region allows for the
@@ -3328,46 +3350,75 @@ export component Notch inherits Window {
             }
         }
 
-        alert-view := HorizontalLayout {
+        // A click anywhere on an alert does what its button does. Above the hover area, and
+        // under the button, which shows when it is pointed at.
+        TouchArea {
+            enabled: root.alert-active && !root.has-request;
+            clicked => {
+                root.open-alert();
+            }
+        }
+
+        // The provider's ring, what happened over where, and a button that opens it: beside
+        // them, or under them on a side edge, so the alert reaches less far into the screen.
+        alert-view := VerticalLayout {
             opacity: 0;
             visible: self.opacity > 0;
             x: root.pinned-x(self.width) + root.rise-x(self.opacity);
             y: root.pinned-y(self.height) + root.rise-y(self.opacity);
             width: root.alert-width;
             height: root.alert-height;
-            alignment: center;
-            spacing: 9px;
-            padding-left: 18px;
-            padding-right: 18px;
-            accessible-role: button;
+            spacing: 10px * Theme.text-scale;
+            padding-left: root.alert-pad;
+            padding-right: root.alert-pad;
+            padding-top: (root.vertical ? 12px : 10px) * Theme.text-scale;
+            padding-bottom: self.padding-top;
+            accessible-role: groupbox;
             accessible-label: root.alert-text;
-            accessible-action-default => {
-                root.alert-clicked();
-            }
 
-            if root.usage-alert: MarkRing {
-                provider: root.alert-provider;
-                fraction: root.alert-kind == AlertKind.usage-critical ? 0.95 : 0.8;
-                level: root.alert-mark;
-                mark: root.alert-mark;
-                pulse: root.ring-pulse;
-                pulse-color: root.alert-mark;
+            alert-row := HorizontalLayout {
+                spacing: 11px * Theme.text-scale;
+                MarkRing {
+                    size: 32px * Theme.text-scale;
+                    provider: root.alert-provider;
+                    fraction: root.used-by(root.alert-provider);
+                    level: Theme.level(self.fraction);
+                    mark: Theme.brand(root.alert-provider);
+                    pulse: root.ring-pulse;
+                    pulse-color: root.ring-pulse-color;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Value {
+                        text: root.alert-title;
+                        overflow: elide;
+                    }
+                    if root.alert-detail != "": Label {
+                        text: root.alert-detail;
+                        overflow: elide;
+                    }
+                }
+                if !root.vertical: VerticalLayout {
+                    alignment: center;
+                    padding-left: 8px * Theme.text-scale;
+                    PillButton {
+                        label: root.alert-button;
+                        primary: true;
+                        clicked => {
+                            root.open-alert();
+                        }
+                    }
+                }
             }
-            if !root.usage-alert: Logo {
-                provider: root.alert-provider;
-                fill: root.alert-mark;
-            }
-            Value {
-                text: root.alert-text;
-                overflow: elide;
-            }
-        }
-
-        // Above the hover area, so a click on an alert focuses its session.
-        TouchArea {
-            enabled: root.alert-active && !root.has-request;
-            clicked => {
-                root.alert-clicked();
+            if root.vertical: PillButton {
+                width: root.alert-width - 2 * root.alert-pad;
+                label: root.alert-button;
+                primary: true;
+                clicked => {
+                    root.open-alert();
+                }
             }
         }
 

@@ -1023,9 +1023,8 @@ fn start_usage(
             match reading.usage {
                 Ok(usage) => {
                     if let Some(crossing) = usages.thresholds.crossed(reading.provider, &usage) {
-                        let text = usage_alert_text(reading.provider, &usage);
-                        let kind = alert_kind(crossing);
-                        show_alert(&notch, &alert, kind, reading.provider, text, Vec::new());
+                        let notice = Notice::usage(alert_kind(crossing), reading.provider, &usage);
+                        show_alert(&notch, &alert, notice);
                     }
                     usages.latest.insert(reading.provider, usage);
                     usages.last_success.insert(reading.provider, Instant::now());
@@ -1230,15 +1229,6 @@ fn select_provider(
     );
     // On failure the choice only lasts until the notch restarts.
     let _ = Config::update(|config| config.set_provider(provider));
-}
-
-/// "Claude at 82%, resets 2:20 PM".
-fn usage_alert_text(provider: Provider, usage: &Usage) -> String {
-    let used = usage.used.unwrap_or(0.0) * 100.0;
-    match reset_text(usage.resets_at) {
-        Some(reset) => format!("{} at {used:.0}%, {reset}", provider.name()),
-        None => format!("{} at {used:.0}%", provider.name()),
-    }
 }
 
 /// "resets 2:20 PM", in the PC's time zone.
@@ -1605,15 +1595,13 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                         let _ = toast::show(&text);
                     }
                     for project in requests.settle_questions() {
-                        let text = session_alert_text(AlertKind::NeedsInput, &project);
-                        show_alert(
-                            &notch,
-                            &alert,
+                        let notice = Notice::session(
                             AlertKind::NeedsInput,
                             Provider::Claude,
-                            text,
+                            project,
                             Vec::new(),
                         );
+                        show_alert(&notch, &alert, notice);
                     }
                 }
                 show_requests(&notch, &mut requests);
@@ -1629,30 +1617,26 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                     let mut requests = requests.lock().expect("requests lock poisoned");
                     requests.settle_session(&origin.session_id);
                     show_requests(&notch, &mut requests);
-                    let text = session_alert_text(AlertKind::Done, &origin.project);
-                    show_alert(
-                        &notch,
-                        &alert,
+                    let notice = Notice::session(
                         AlertKind::Done,
                         origin.agent.into(),
-                        text,
+                        origin.project,
                         origin.ancestors,
                     );
+                    show_alert(&notch, &alert, notice);
                 }
             }
             Update::Session(Event::NeedsInput { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
                 awake.needs_input(&origin.session_id, Instant::now());
                 show_activity(&notch, &awake);
-                let text = session_alert_text(AlertKind::NeedsInput, &origin.project);
-                show_alert(
-                    &notch,
-                    &alert,
+                let notice = Notice::session(
                     AlertKind::NeedsInput,
                     origin.agent.into(),
-                    text,
+                    origin.project,
                     origin.ancestors,
                 );
+                show_alert(&notch, &alert, notice);
             }
             // Between tools the panel says what the notch does.
             // ponytail: the latest event of any session wins; keep a status per session
@@ -1749,47 +1733,88 @@ struct Alert {
     hidden: bool,
 }
 
-/// "Done in notchling" or "notchling needs your input", or without the project when it is
-/// unknown. Usage alerts have their own text.
-fn session_alert_text(kind: AlertKind, project: &str) -> String {
-    match (kind, project.is_empty()) {
-        (AlertKind::NeedsInput, true) => "Needs your input".to_owned(),
-        (AlertKind::NeedsInput, false) => format!("{project} needs your input"),
-        (_, true) => "Done".to_owned(),
-        (_, false) => format!("Done in {project}"),
+/// What an alert says, and what a click on it opens.
+#[derive(Debug)]
+struct Notice {
+    kind: AlertKind,
+    provider: Provider,
+    /// All of it as one sentence, for a toast and for screen readers.
+    text: String,
+    /// What happened, such as "Needs your input" or "Claude at 82%".
+    title: String,
+    /// The project, or "resets 2:20 PM"; empty when unknown.
+    detail: String,
+    /// The processes above a Claude Code hook. A click focuses the first window among them.
+    ancestors: Vec<u32>,
+}
+
+impl Notice {
+    /// A session of `provider` that finished or waits on the user. Its text reads "Done in
+    /// notchling" or "notchling needs your input".
+    fn session(kind: AlertKind, provider: Provider, project: String, ancestors: Vec<u32>) -> Self {
+        let title = match kind {
+            AlertKind::NeedsInput => "Needs your input",
+            _ => "Done",
+        };
+        let text = match (kind, project.is_empty()) {
+            (_, true) => title.to_owned(),
+            (AlertKind::NeedsInput, false) => format!("{project} needs your input"),
+            (_, false) => format!("Done in {project}"),
+        };
+        Self {
+            kind,
+            provider,
+            text,
+            title: title.to_owned(),
+            detail: project,
+            ancestors,
+        }
+    }
+
+    /// A limit of `provider` that runs out. Its text reads "Claude at 82%, resets 2:20 PM".
+    fn usage(kind: AlertKind, provider: Provider, usage: &Usage) -> Self {
+        let used = usage.used.unwrap_or(0.0) * 100.0;
+        let title = format!("{} at {used:.0}%", provider.name());
+        let detail = reset_text(usage.resets_at).unwrap_or_default();
+        Self {
+            kind,
+            provider,
+            text: if detail.is_empty() {
+                title.clone()
+            } else {
+                format!("{title}, {detail}")
+            },
+            title,
+            detail,
+            ancestors: Vec::new(),
+        }
     }
 }
 
-/// Shows an attention message about `provider` until it times out or is clicked. A click
-/// focuses the first window among `ancestors`, the processes above a Claude Code hook.
-/// While the notch hides behind a fullscreen app, the message becomes a Windows toast.
-fn show_alert(
-    notch: &Notch,
-    alert: &Arc<Mutex<Alert>>,
-    kind: AlertKind,
-    provider: Provider,
-    text: String,
-    ancestors: Vec<u32>,
-) {
+/// Shows an attention message until it times out or is clicked. While the notch hides
+/// behind a fullscreen app, the message becomes a Windows toast.
+fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     let serial = {
         let mut current = alert.lock().expect("alert lock poisoned");
         if current.hidden {
             // A toast that fails to show is lost; the notch has nowhere to put it either.
-            let _ = toast::show(&text);
+            let _ = toast::show(&notice.text);
             return;
         }
         current.serial += 1;
-        current.ancestors = ancestors;
+        current.ancestors = notice.ancestors;
         current.serial
     };
-    let duration = match kind {
+    let duration = match notice.kind {
         AlertKind::Done => DONE_ALERT,
         AlertKind::NeedsInput => NEEDS_INPUT_ALERT,
         AlertKind::UsageHigh | AlertKind::UsageCritical => USAGE_ALERT,
     };
-    notch.set_alert_kind(kind);
-    notch.set_alert_provider(provider.into());
-    notch.set_alert_text(text.into());
+    notch.set_alert_kind(notice.kind);
+    notch.set_alert_provider(notice.provider.into());
+    notch.set_alert_text(notice.text.into());
+    notch.set_alert_title(notice.title.into());
+    notch.set_alert_detail(notice.detail.into());
     notch.set_alert_active(true);
 
     let weak = notch.as_weak();
@@ -2265,19 +2290,46 @@ mod tests {
     }
 
     #[test]
-    fn session_alerts_read_as_sentences() {
+    fn session_alerts_split_into_a_title_and_a_project() {
         let cases = [
-            (AlertKind::Done, "notchling", "Done in notchling"),
-            (AlertKind::Done, "", "Done"),
+            (AlertKind::Done, "notchling", "Done", "Done in notchling"),
+            (AlertKind::Done, "", "Done", "Done"),
             (
                 AlertKind::NeedsInput,
                 "notchling",
+                "Needs your input",
                 "notchling needs your input",
             ),
-            (AlertKind::NeedsInput, "", "Needs your input"),
+            (
+                AlertKind::NeedsInput,
+                "",
+                "Needs your input",
+                "Needs your input",
+            ),
         ];
-        for (kind, project, want) in cases {
-            assert_eq!(session_alert_text(kind, project), want, "{project:?}");
+        for (kind, project, title, text) in cases {
+            let notice = Notice::session(kind, Provider::Claude, project.to_owned(), vec![7]);
+            assert_eq!(notice.title, title, "{project:?}");
+            assert_eq!(notice.detail, project);
+            assert_eq!(notice.text, text, "{project:?}");
+            assert_eq!(notice.ancestors, [7]);
         }
+    }
+
+    #[test]
+    fn usage_alerts_drop_an_unknown_reset() {
+        let mut usage = Usage {
+            used: Some(0.82),
+            ..Usage::default()
+        };
+        let notice = Notice::usage(AlertKind::UsageHigh, Provider::ChatGpt, &usage);
+        assert_eq!(notice.title, "ChatGPT at 82%");
+        assert_eq!(notice.detail, "");
+        assert_eq!(notice.text, "ChatGPT at 82%");
+
+        usage.resets_at = Some(Utc::now() + chrono::TimeDelta::hours(1));
+        let notice = Notice::usage(AlertKind::UsageHigh, Provider::ChatGpt, &usage);
+        assert!(notice.detail.starts_with("resets "), "{}", notice.detail);
+        assert_eq!(notice.text, format!("{}, {}", notice.title, notice.detail));
     }
 }

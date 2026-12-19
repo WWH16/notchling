@@ -869,6 +869,13 @@ Chosen from ten live motions drawn side by side on the top and side notch.
   for it, the session count sits under the time, and past an hour the time drops its
   seconds ("1h05"). Checked offscreen on the top, left and right edges, with motion on
   and off. Commit `feat: twinkle claude's mark and slim the side tab`.
+- [x] **19.2** An alert is a small card, alike on every edge: the provider's ring (32 px)
+  with its real share, what happened over the project or the reset time, and a button.
+  "Open" brings the session's window to the front; "Details" opens the panel on the
+  provider whose limit runs out, where a click did nothing before. On a side edge the
+  button sits under the text, so the alert reaches some 170 px into the screen, not up to
+  323. Toasts keep their sentences. Checked offscreen on all four edges. Commit `feat:
+  give alerts a ring and a button`.
 
 ## Deviations from SPEC.md
 

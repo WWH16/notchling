@@ -125,7 +125,10 @@ screen edge as it fades in.
   settings and, on a side edge, it waits as a thin sliver until you point at it.
 - **Right-click** it to pick the provider shown (Claude, ChatGPT or Gemini, as many as
   you track), open the settings, or quit. While Claude Code has no hooks for this
-  notchling, "Add Claude Code hooks" is there too. While notchling runs, its button also appears
+  notchling, "Add Claude Code hooks" is there too. "Pause alerts for 1 hour" keeps the
+  notch quiet: no alerts, sounds, notifications or finished-turn cards, only the requests
+  and questions Claude waits on. A crossed-out bell shows on the notch meanwhile, and the
+  item becomes "Resume alerts" with the minutes left. While notchling runs, its button also appears
   on the Windows taskbar, where you can pin it for quick access.
 - **Open** on a "Needs your input" alert, or a click anywhere on it, brings that Claude
   Code window to the front. **Details** on a usage alert opens the panel on its provider.

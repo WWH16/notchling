@@ -925,6 +925,18 @@ Chosen from ten live motions drawn side by side on the top and side notch.
   by pointing at the edge for four seconds among others. Commit `feat: float the side tab
   off its edge while claude works`.
 
+## Phase 20: Six features, picked from thirty designs
+
+Each one had five designs, drawn on all four edges.
+
+- [x] **20.1** Pause alerts: "Pause alerts for 1 hour" in the right-click menu, which
+  becomes "Resume alerts (42m left)", and a crossed-out bell on the notch meanwhile, after
+  the share or under the ring on a side edge. Nothing chimes, alerts or turns into a
+  Windows notification, and a finished turn lets Claude stop without its reply card.
+  Permission requests and questions still show, since Claude waits on them, and so does
+  "Allowed" after an answer. A restart ends the pause. Checked offscreen on all four
+  edges. Commit `feat: pause alerts for an hour`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

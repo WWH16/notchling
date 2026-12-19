@@ -1295,6 +1295,19 @@ component CardHead inherits HorizontalLayout {
     }
 }
 
+// A crossed-out bell: alerts are paused.
+component PausedBell inherits Path {
+    width: 16px * Theme.text-scale;
+    height: self.width;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    stroke: Theme.muted;
+    stroke-width: 1.5px * Theme.text-scale;
+    commands: "M4 11 V7 A4 4 0 0 1 12 7 V11 L13 12.5 H3 Z M6.8 14.5 H9.2 M2 2 L14 14";
+    accessible-role: image;
+    accessible-label: "Alerts are paused";
+}
+
 // The pin that keeps the panel open, and the way to Settings.
 component PanelButtons inherits HorizontalLayout {
     in-out property <bool> pinned;
@@ -1638,6 +1651,9 @@ export component Notch inherits Window {
     // Whether tool requests are allowed without a card; the resting notch and the panel
     // say so while it is on.
     in property <bool> auto-accept;
+    // Whether the user paused alerts for a while; the resting notch wears a crossed-out
+    // bell until they are back.
+    in property <bool> paused;
     // What the card asks. For a question, Rust shows the one the answers have reached,
     // with its options; for a reply, Claude's last message of the turn.
     in property <RequestKind> request-kind;
@@ -2522,7 +2538,8 @@ export component Notch inherits Window {
             + (root.show-cpu ? ", CPU \{round(root.cpu * 100)}%" : "")
             + (root.show-gpu ? ", GPU \{round(root.gpu * 100)}%" : "")
             + (root.working ? ", Claude \{root.activity-status} \{root.activity}" : "")
-            + (root.auto-accept ? ", tool requests are allowed automatically" : "");
+            + (root.auto-accept ? ", tool requests are allowed automatically" : "")
+            + (root.paused ? ", alerts are paused" : "");
 
         // First, so the readings draw over it: a band of soft strips, each trimmed to the
         // pill's outline where it stands, so the sweep keeps to a capsule, a notch or a
@@ -2653,6 +2670,10 @@ export component Notch inherits Window {
                         fill: self.ink.with-alpha(0.16);
                         horizontal-stretch: 0;
                     }
+                    if root.paused: VerticalLayout {
+                        alignment: center;
+                        PausedBell { }
+                    }
                     if root.show-cpu: HorizontalLayout {
                         spacing: 5px * Theme.text-scale;
                         Label {
@@ -2753,6 +2774,10 @@ export component Notch inherits Window {
                                 }
                             }
                         }
+                    }
+                    if root.paused: HorizontalLayout {
+                        alignment: center;
+                        PausedBell { }
                     }
                     if root.show-usage && (root.auto-accept || root.show-cpu || root.show-gpu || root.servers.length > 0): HorizontalLayout {
                         alignment: center;

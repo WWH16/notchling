@@ -185,10 +185,22 @@ impl Requests {
         questions
     }
 
+    /// Lets every agent that only waits for a reply stop, but the one whose card is
+    /// `shown`: the user may be typing there. Returns how many there were.
+    pub fn settle_replies(&mut self, shown: Option<RequestId>) -> usize {
+        self.release_pending(|pending| {
+            matches!(pending.request.ask, Ask::Reply { .. }) && Some(pending.id) != shown
+        })
+    }
+
     fn release(&mut self, settled: impl Fn(&Request) -> bool) -> usize {
+        self.release_pending(|pending| settled(&pending.request))
+    }
+
+    fn release_pending(&mut self, settled: impl Fn(&Pending) -> bool) -> usize {
         let before = self.queue.len();
         self.queue.retain(|pending| {
-            if !settled(&pending.request) {
+            if !settled(pending) {
                 return true;
             }
             // The hook may have given up a moment ago; then nobody needs the answer.
@@ -455,6 +467,19 @@ mod tests {
             requests.front().map(|p| p.request.session_id.as_str()),
             Some("s2")
         );
+    }
+
+    #[test]
+    fn replies_are_let_go_except_the_one_on_screen() {
+        let mut requests = Requests::default();
+        let (sender, _receiver) = mpsc::channel();
+        let shown = requests.push(reply("s1"), Instant::now(), sender.clone());
+        requests.push(reply("s2"), Instant::now(), sender);
+        let (_id, _r) = push(&mut requests, "Bash");
+        assert_eq!(requests.settle_replies(Some(shown)), 1);
+        assert_eq!(requests.settle_replies(None), 1);
+        assert_eq!(requests.behind_front(), 0);
+        assert!(requests.front().is_some(), "the permission request stays");
     }
 
     #[test]

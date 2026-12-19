@@ -112,6 +112,9 @@ const NEEDS_INPUT_ALERT: Duration = Duration::from_secs(15);
 /// How long a usage alert stays on the notch.
 const USAGE_ALERT: Duration = Duration::from_secs(10);
 
+/// How long the menu's "Pause alerts" keeps them quiet.
+const ALERT_PAUSE: Duration = Duration::from_secs(60 * 60);
+
 /// How long "Allowed" or "Denied" stays after a click: long enough to read one word.
 const ANSWER_ALERT: Duration = Duration::from_millis(1500);
 
@@ -247,6 +250,7 @@ fn main() -> anyhow::Result<()> {
     let fullscreen_check = Rc::new(Timer::default());
     let fullscreen_timer = Rc::clone(&fullscreen_check);
     let fullscreen_alert = Arc::clone(&alert);
+    let paused_alert = Arc::clone(&alert);
     on_native_window(
         notch.as_weak(),
         NATIVE_WINDOW_ATTEMPTS,
@@ -329,6 +333,7 @@ fn main() -> anyhow::Result<()> {
                     tracked: &tracked,
                     // A settings file that cannot be read counts too: the pick says why.
                     hooks_missing: !install::hooks_point_here().unwrap_or(false),
+                    pause_left: lock_alert(&paused_alert).pause_left(Instant::now()),
                 };
                 let picked = window::show_menu(at, &items);
                 if by_key && matches!(picked, None | Some(MenuChoice::Show(_))) {
@@ -344,6 +349,15 @@ fn main() -> anyhow::Result<()> {
                     }
                     Some(MenuChoice::AddHooks) => {
                         report_settings_change("Claude Code", "added to", install::install_hooks());
+                    }
+                    Some(MenuChoice::PauseAlerts) => {
+                        lock_alert(&paused_alert).paused_until = Some(Instant::now() + ALERT_PAUSE);
+                        notch.set_paused(true);
+                        notch.set_alert_active(false);
+                    }
+                    Some(MenuChoice::ResumeAlerts) => {
+                        lock_alert(&paused_alert).paused_until = None;
+                        notch.set_paused(false);
                     }
                     Some(MenuChoice::Settings) => open_settings(&notch),
                     None => {}
@@ -418,7 +432,7 @@ fn hide_during_fullscreen(
     let check = move || {
         let hide = window::fullscreen_app_in_front();
         if hide != hidden.replace(hide) {
-            alert.lock().expect("alert lock poisoned").hidden = hide;
+            lock_alert(&alert).hidden = hide;
             if hide {
                 native.hide();
             } else {
@@ -1586,7 +1600,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
     let clicked = Arc::clone(alert);
     let weak = notch.as_weak();
     notch.on_alert_clicked(move || {
-        let ancestors = mem::take(&mut clicked.lock().expect("alert lock poisoned").ancestors);
+        let ancestors = mem::take(&mut lock_alert(&clicked).ancestors);
         if let Some(notch) = weak.upgrade() {
             notch.set_alert_active(false);
         }
@@ -1596,6 +1610,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
     let awake_check = Timer::default();
     let expiring = Arc::clone(&awake);
     let waiting = Arc::clone(&requests);
+    let resuming = Arc::clone(alert);
     let weak = notch.as_weak();
     awake_check.start(TimerMode::Repeated, AWAKE_CHECK, move || {
         let mut awake = lock_awake(&expiring);
@@ -1606,6 +1621,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
         awake.expire(now);
         if let Some(notch) = weak.upgrade() {
             show_activity(&notch, &awake);
+            notch.set_paused(lock_alert(&resuming).pause_left(now).is_some());
             if let Some(front) = waiting.lock().expect("requests lock poisoned").front() {
                 show_time_left(&notch, front);
             }
@@ -1633,11 +1649,19 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                 // agent's own UI and settle them. Permission requests get a toast.
                 // ponytail: only when the card arrives; one already showing when the
                 // notch hides waits out the hook. Hand it back on hide if that bites.
-                let hidden = alert.lock().expect("alert lock poisoned").hidden;
+                let hidden = lock_alert(&alert).hidden;
+                // A finished turn is news, not a request, so a pause lets Claude stop
+                // without a card.
+                if notch.get_paused() {
+                    let shown = RequestId::from_ui(notch.get_request_id());
+                    requests.settle_replies(notch.get_has_request().then_some(shown));
+                }
                 if hidden {
                     // Nobody sees a permission card there, so a toast says which
                     // agent is asking, once per request.
-                    if let Some(text) = unseen_permission_text(&notch, &requests) {
+                    if !notch.get_paused()
+                        && let Some(text) = unseen_permission_text(&notch, &requests)
+                    {
                         // A toast that fails to show is lost; the card still waits.
                         let _ = toast::show(&text);
                     }
@@ -1659,7 +1683,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                 show_activity(&notch, &awake);
                 // The reply card says it is done; behind a fullscreen app nobody can
                 // reply, so the agent stops at once and a toast says so instead.
-                let hidden = alert.lock().expect("alert lock poisoned").hidden;
+                let hidden = lock_alert(&alert).hidden;
                 if hidden {
                     let mut requests = requests.lock().expect("requests lock poisoned");
                     requests.settle_session(&origin.session_id);
@@ -1785,6 +1809,23 @@ struct Alert {
     ancestors: Vec<u32>,
     /// The notch hides behind a fullscreen app, so alerts go to toasts instead.
     hidden: bool,
+    /// The user paused alerts until then.
+    // ponytail: kept in memory only, so a restart ends the pause; store it in the config
+    // if an hour ever has to outlive one.
+    paused_until: Option<Instant>,
+}
+
+impl Alert {
+    /// How long alerts stay paused, or `None` when they are not.
+    fn pause_left(&self, now: Instant) -> Option<Duration> {
+        self.paused_until?
+            .checked_duration_since(now)
+            .filter(|left| !left.is_zero())
+    }
+}
+
+fn lock_alert(alert: &Mutex<Alert>) -> std::sync::MutexGuard<'_, Alert> {
+    alert.lock().expect("alert lock poisoned")
 }
 
 /// What an alert says, and what a click on it opens.
@@ -1873,16 +1914,21 @@ impl Notice {
 
 /// Shows an attention message until it times out or is clicked. While the notch hides
 /// behind a fullscreen app, the message becomes a Windows toast. A session whose window is
-/// already in front gets neither: the user is looking at what it would say.
+/// already in front gets neither: the user is looking at what it would say. Nor does
+/// anything while alerts are paused, but for the answer the user just gave.
 fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     if process::window_in_front(&notice.ancestors) {
         return;
     }
+    let is_answer = matches!(notice.kind, AlertKind::Allowed | AlertKind::Denied);
     let serial = {
-        let mut current = alert.lock().expect("alert lock poisoned");
+        let mut current = lock_alert(alert);
+        if !is_answer && current.pause_left(Instant::now()).is_some() {
+            return;
+        }
         if current.hidden {
             // What the user just did is no news to them, even where they cannot see it.
-            if !matches!(notice.kind, AlertKind::Allowed | AlertKind::Denied) {
+            if !is_answer {
                 // A toast that fails to show is lost; the notch has nowhere to put it either.
                 let _ = toast::show(&notice.text);
             }
@@ -1908,7 +1954,7 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     let weak = notch.as_weak();
     let alert = Arc::clone(alert);
     Timer::single_shot(duration, move || {
-        let still_current = alert.lock().expect("alert lock poisoned").serial == serial;
+        let still_current = lock_alert(&alert).serial == serial;
         if let (true, Some(notch)) = (still_current, weak.upgrade()) {
             notch.set_alert_active(false);
         }
@@ -1991,6 +2037,7 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
     notch.set_has_request(true);
     // The chime is for a session the user is not already looking at.
     if new_request
+        && !notch.get_paused()
         && Config::load().request_sound()
         && !process::window_in_front(&front.request.ancestors)
     {

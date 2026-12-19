@@ -6,6 +6,7 @@ use std::ffi::c_void;
 use std::mem;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -129,6 +130,10 @@ const MENU_SETTINGS: usize = 2;
 /// Menu command id for [`MenuChoice::AddHooks`].
 const MENU_ADD_HOOKS: usize = 3;
 
+/// Menu command id for [`MenuChoice::PauseAlerts`] and, while they are paused,
+/// [`MenuChoice::ResumeAlerts`].
+const MENU_PAUSE: usize = 4;
+
 /// Menu command id of the first provider; the others follow in [`Provider::ALL`] order.
 const MENU_FIRST_PROVIDER: usize = 10;
 
@@ -183,6 +188,9 @@ pub enum MenuChoice {
     Show(Provider),
     /// Add the Claude Code hooks that send requests and alerts to the notch.
     AddHooks,
+    /// Keep alerts quiet for an hour.
+    PauseAlerts,
+    ResumeAlerts,
     Settings,
     Quit,
 }
@@ -195,6 +203,8 @@ pub struct MenuItems<'a> {
     pub tracked: &'a [Provider],
     /// Claude Code has no hooks for this exe, so the menu offers to add them.
     pub hooks_missing: bool,
+    /// How long alerts stay paused, while they are.
+    pub pause_left: Option<Duration>,
 }
 
 /// The cursor's screen position in physical pixels, if Windows reports it.
@@ -995,11 +1005,27 @@ pub fn show_menu(at: POINT, items: &MenuItems) -> Option<MenuChoice> {
         MENU_QUIT => Some(MenuChoice::Quit),
         MENU_SETTINGS => Some(MenuChoice::Settings),
         MENU_ADD_HOOKS => Some(MenuChoice::AddHooks),
+        MENU_PAUSE if items.pause_left.is_some() => Some(MenuChoice::ResumeAlerts),
+        MENU_PAUSE => Some(MenuChoice::PauseAlerts),
         id => id
             .checked_sub(MENU_FIRST_PROVIDER)
             .and_then(|index| Provider::ALL.get(index))
             .map(|&provider| MenuChoice::Show(provider)),
     }
+}
+
+/// "Pause alerts for 1 hour", or "Resume alerts (42m left)" with the minutes rounded up,
+/// so the item never offers to end a pause that is over.
+fn pause_label(left: Option<Duration>) -> String {
+    left.map_or_else(
+        || "Pause alerts for 1 hour".to_owned(),
+        |left| {
+            format!(
+                "Resume alerts ({}m left)",
+                left.as_secs().div_ceil(60).max(1)
+            )
+        },
+    )
 }
 
 /// Adds `items`, Settings and Quit to an empty popup menu.
@@ -1031,6 +1057,8 @@ unsafe fn fill_menu(menu: HMENU, items: &MenuItems) -> windows::core::Result<()>
         if items.hooks_missing {
             AppendMenuW(menu, MF_STRING, MENU_ADD_HOOKS, w!("Add Claude Code hooks"))?;
         }
+        let pause = HSTRING::from(pause_label(items.pause_left));
+        AppendMenuW(menu, MF_STRING, MENU_PAUSE, &pause)?;
         AppendMenuW(menu, MF_STRING, MENU_SETTINGS, w!("Settings…"))?;
         AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit notchling"))
     }
@@ -1196,6 +1224,7 @@ mod tests {
                 shown: Some(Provider::Claude),
                 tracked: &[Provider::Claude],
                 hooks_missing,
+                pause_left: None,
             };
             // SAFETY: the menu is created, read and destroyed here, and never shown.
             unsafe {
@@ -1207,8 +1236,17 @@ mod tests {
                 ids
             }
         };
-        assert_eq!(ids(false), [10, 0, 2, 1]);
-        assert_eq!(ids(true), [10, 0, 3, 2, 1]);
+        assert_eq!(ids(false), [10, 0, 4, 2, 1]);
+        assert_eq!(ids(true), [10, 0, 3, 4, 2, 1]);
+    }
+
+    #[test]
+    fn the_pause_item_counts_down_in_minutes_rounded_up() {
+        assert_eq!(pause_label(None), "Pause alerts for 1 hour");
+        let label = |secs| pause_label(Some(Duration::from_secs(secs)));
+        assert_eq!(label(3600), "Resume alerts (60m left)");
+        assert_eq!(label(41 * 60 + 1), "Resume alerts (42m left)");
+        assert_eq!(label(0), "Resume alerts (1m left)");
     }
 
     #[test]

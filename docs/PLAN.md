@@ -948,6 +948,13 @@ Each one had five designs, drawn on all four edges.
   short window and the long one, and both need room. `sessions.rs` starts here: which
   sessions there are and the processes above them, which a prompt's hook now looks up
   too. Checked offscreen on all four edges. Commit `feat: say when a limit is back`.
+- [x] **20.4** A dev server that comes up is an alert: a globe, "localhost:3000 is up" over
+  "Vite in shop-api", and two buttons, Open and Stop, side by side under the text on a side
+  edge. Quiet for the servers that ran before the notch, for a port that was in use within
+  the last minute, so a server that restarts on each save says it once, and for ports from
+  49152 up, which Windows hands to throwaway servers. It never takes the place of another
+  alert. Checked offscreen on all four edges, with clicks on both buttons. Commit
+  `feat: say when a dev server comes up`.
 
 ## Deviations from SPEC.md
 

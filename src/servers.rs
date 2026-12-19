@@ -7,6 +7,7 @@ use std::mem;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::slice;
+use std::time::{Duration, Instant};
 
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, Uid, UpdateKind};
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, NO_ERROR};
@@ -134,6 +135,50 @@ impl Servers {
 impl Default for Servers {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Windows hands out ports from here up to programs that ask for any, such as a test
+/// run's throwaway server. Nobody opens those, so their coming up is no news.
+const FIRST_RANDOM_PORT: u16 = 49152;
+
+/// How long a port may go quiet and still be the same server to the user: one that
+/// restarts by itself on each save gets a new process every time.
+const RESTART: Duration = Duration::from_secs(60);
+
+/// Tells a server that just came up from one that was there before or only restarted.
+#[derive(Debug, Default)]
+pub struct Arrivals {
+    /// The servers of the last scan, by process id and creation time; `None` before the
+    /// first one, whose servers were all there already.
+    running: Option<Vec<(u32, u64)>>,
+    /// When each port was last listened on.
+    ports: HashMap<u16, Instant>,
+}
+
+impl Arrivals {
+    /// The servers of the scan `found` at `now` that came up since the last one.
+    pub fn new_among(&mut self, found: &[Server], now: Instant) -> Vec<Server> {
+        let process = |server: &Server| (server.pid, server.started);
+        let running = self.running.replace(found.iter().map(process).collect());
+        let recent = |port: &u16| {
+            let last = self.ports.get(port);
+            last.is_some_and(|&at| now.saturating_duration_since(at) < RESTART)
+        };
+        let new = running.map_or_else(Vec::new, |running| {
+            found
+                .iter()
+                .filter(|server| !running.contains(&process(server)))
+                .filter(|server| server.ports.first() < Some(&FIRST_RANDOM_PORT))
+                .filter(|server| !server.ports.iter().any(recent))
+                .cloned()
+                .collect()
+        });
+        let listening = found.iter().flat_map(|server| &server.ports);
+        self.ports.extend(listening.map(|&port| (port, now)));
+        self.ports
+            .retain(|_, &mut at| now.saturating_duration_since(at) < RESTART);
+        new
     }
 }
 
@@ -400,9 +445,6 @@ mod tests {
     use std::net::TcpListener;
     use std::process::{self, Command};
     use std::thread;
-    use std::time::{Duration, Instant};
-
-    use std::collections::HashMap;
 
     use super::*;
 
@@ -430,6 +472,38 @@ mod tests {
 
     fn args(line: &str) -> Vec<String> {
         line.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn only_a_server_that_just_came_up_is_news() {
+        let server = |pid, ports: &[u16]| Server {
+            pid,
+            ports: ports.to_vec(),
+            name: "vite".to_owned(),
+            project: "shop-api".to_owned(),
+            started: u64::from(pid),
+        };
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut arrivals = Arrivals::default();
+        let mut new = |found: &[Server], secs| -> Vec<u32> {
+            let new = arrivals.new_among(found, at(secs));
+            new.iter().map(|server| server.pid).collect()
+        };
+        let old = server(1, &[5173]);
+        assert!(
+            new(slice::from_ref(&old), 0).is_empty(),
+            "there before the notch"
+        );
+        assert_eq!(new(&[old.clone(), server(2, &[3000])], 3), [2]);
+        assert!(new(&[old.clone(), server(2, &[3000, 9229])], 6).is_empty());
+        assert!(new(slice::from_ref(&old), 9).is_empty());
+        let saved = [old.clone(), server(3, &[3000])];
+        assert!(new(&saved, 20).is_empty(), "restarted by a save");
+        let test_run = [old.clone(), server(4, &[FIRST_RANDOM_PORT])];
+        assert!(new(&test_run, 23).is_empty(), "a throwaway server");
+        assert!(new(slice::from_ref(&old), 1000).is_empty(), "the PC slept");
+        assert_eq!(new(&[old, server(5, &[3000])], 1003), [5], "started again");
     }
 
     #[test]

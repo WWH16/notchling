@@ -57,7 +57,7 @@ use pipe::Listener;
 use protocol::{Agent, Decision, Event, Question};
 use requests::{Answering, Ask, Pending, Request, RequestId, Requests};
 use server::Update;
-use servers::{Server, Servers};
+use servers::{Arrivals, Server, Servers};
 use sessions::Sessions;
 use shell::Shell;
 use slint::{ComponentHandle, ModelRc, SharedString, StyledText, Timer, TimerMode, VecModel, Weak};
@@ -119,6 +119,9 @@ const USAGE_ALERT: Duration = Duration::from_secs(10);
 
 /// How long the menu's "Pause alerts" keeps them quiet.
 const ALERT_PAUSE: Duration = Duration::from_secs(60 * 60);
+
+/// How long a dev server that came up stays on the notch.
+const SERVER_ALERT: Duration = Duration::from_secs(10);
 
 /// How long "Allowed" or "Denied" stays after a click: long enough to read one word.
 const ANSWER_ALERT: Duration = Duration::from_millis(1500);
@@ -372,7 +375,7 @@ fn main() -> anyhow::Result<()> {
     );
 
     let _stats = start_stats(&notch);
-    start_servers(&notch);
+    start_servers(&notch, &alert);
     let _system_settings = follow_system_settings(&notch, &settings);
     let sessions = Arc::new(Mutex::new(Sessions::default()));
     start_usage(
@@ -943,7 +946,7 @@ fn start_stats(notch: &Notch) -> Timer {
 
 /// Lists the user's dev servers on the notch, read in the background, since reading
 /// their command lines takes a few milliseconds, and stops or opens one on a click.
-fn start_servers(notch: &Notch) {
+fn start_servers(notch: &Notch, alert: &Arc<Mutex<Alert>>) {
     let listed: Arc<Mutex<Vec<Server>>> = Arc::default();
     notch.on_server_opened(|port| {
         if let Ok(port) = u16::try_from(port) {
@@ -971,14 +974,23 @@ fn start_servers(notch: &Notch) {
         });
     }
     let weak = notch.as_weak();
+    let alert = Arc::clone(alert);
     thread::spawn(move || {
         let servers = Servers::new();
+        let mut arrivals = Arrivals::default();
         loop {
             let found = servers.scan();
+            let new = arrivals.new_among(&found, Instant::now());
             let mut listed = lock_servers(&listed);
             if *listed != found {
                 let shown = found.clone();
-                let set = weak.upgrade_in_event_loop(move |notch| show_servers(&notch, &shown));
+                let alert = Arc::clone(&alert);
+                let set = weak.upgrade_in_event_loop(move |notch| {
+                    show_servers(&notch, &shown);
+                    for server in &new {
+                        show_alert(&notch, &alert, Notice::server_up(server));
+                    }
+                });
                 // Fails only once the event loop has quit, when nothing needs drawing.
                 if set.is_err() {
                     return;
@@ -1010,6 +1022,22 @@ fn server_view(server: &Server) -> ui::ServerView {
         name: server.name.as_str().into(),
         project: server.project.as_str().into(),
     }
+}
+
+/// "Vite in shop-api", or "Vite" when the folder is unknown. A dotted name, such as the
+/// module "http.server", keeps its small letters.
+fn server_text(name: &str, project: &str) -> String {
+    let mut text = name.to_owned();
+    if !name.contains('.')
+        && let Some(first) = text.get_mut(..1)
+    {
+        first.make_ascii_uppercase();
+    }
+    if !project.is_empty() {
+        text.push_str(" in ");
+        text.push_str(project);
+    }
+    text
 }
 
 /// The latest good usage reading of each provider, which one the notch shows, which
@@ -1904,9 +1932,28 @@ struct Notice {
     detail: String,
     /// The processes above a Claude Code hook. A click focuses the first window among them.
     ancestors: Vec<u32>,
+    /// The dev server that came up, which the alert's buttons open and stop.
+    server: Option<ui::ServerView>,
 }
 
 impl Notice {
+    /// A dev server that came up. Its text reads "localhost:3000 is up, Vite in shop-api".
+    fn server_up(server: &Server) -> Self {
+        let view = server_view(server);
+        let title = format!("localhost:{} is up", view.port);
+        let detail = server_text(&server.name, &server.project);
+        Self {
+            kind: AlertKind::ServerUp,
+            // An alert has a provider, but this one's picture is a globe.
+            provider: Provider::default(),
+            text: format!("{title}, {detail}"),
+            title,
+            detail,
+            ancestors: Vec::new(),
+            server: Some(view),
+        }
+    }
+
     /// A session of `provider` that finished or waits on the user. Its text reads "Done in
     /// notchling" or "notchling needs your input".
     fn session(kind: AlertKind, provider: Provider, project: String, ancestors: Vec<u32>) -> Self {
@@ -1926,6 +1973,7 @@ impl Notice {
             title: title.to_owned(),
             detail: project,
             ancestors,
+            server: None,
         }
     }
 
@@ -1952,6 +2000,7 @@ impl Notice {
             title: title.to_owned(),
             detail: what.to_owned(),
             ancestors: Vec::new(),
+            server: None,
         })
     }
 
@@ -1967,6 +2016,7 @@ impl Notice {
             title,
             detail,
             ancestors,
+            server: None,
         }
     }
 
@@ -1986,6 +2036,7 @@ impl Notice {
             title,
             detail,
             ancestors: Vec::new(),
+            server: None,
         }
     }
 }
@@ -1997,6 +2048,13 @@ impl Notice {
 /// is back shows even then, since no window says so.
 fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     if notice.kind != AlertKind::LimitBack && process::window_in_front(&notice.ancestors) {
+        return;
+    }
+    // A server that came up can wait in the panel; what is on the notch may not.
+    if notice.kind == AlertKind::ServerUp
+        && notch.get_alert_active()
+        && notch.get_alert_kind() != AlertKind::ServerUp
+    {
         return;
     }
     let is_answer = matches!(notice.kind, AlertKind::Allowed | AlertKind::Denied);
@@ -2022,8 +2080,12 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
         AlertKind::Done => DONE_ALERT,
         AlertKind::NeedsInput => NEEDS_INPUT_ALERT,
         AlertKind::UsageHigh | AlertKind::UsageCritical | AlertKind::LimitBack => USAGE_ALERT,
+        AlertKind::ServerUp => SERVER_ALERT,
         AlertKind::Allowed | AlertKind::Denied => ANSWER_ALERT,
     };
+    if let Some(server) = notice.server {
+        notch.set_alert_server(server);
+    }
     notch.set_alert_kind(notice.kind);
     notch.set_alert_provider(notice.provider.into());
     notch.set_alert_text(notice.text.into());
@@ -2415,6 +2477,13 @@ mod tests {
                 "Weekly limit"
             ]
         );
+    }
+
+    #[test]
+    fn a_server_that_came_up_is_named_after_its_program_and_folder() {
+        assert_eq!(server_text("vite", "shop-api"), "Vite in shop-api");
+        assert_eq!(server_text("http.server", "blog"), "http.server in blog");
+        assert_eq!(server_text("node", ""), "Node");
     }
 
     #[test]

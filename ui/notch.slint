@@ -111,7 +111,7 @@ export enum Health { unknown, operational, degraded, down }
 export enum NotchEdge { top, bottom, left, right }
 
 // Why the notch is asking for attention, or how the user just answered a request.
-export enum AlertKind { done, needs-input, usage-high, usage-critical, limit-back, allowed, denied }
+export enum AlertKind { done, needs-input, usage-high, usage-critical, limit-back, server-up, allowed, denied }
 
 // What the card on screen asks: allow a tool, answer a question, or reply to Claude.
 export enum RequestKind { permission, question, reply }
@@ -1234,6 +1234,23 @@ component Badge inherits Rectangle {
     }
 }
 
+// A dev server that listens: a globe on a green disc.
+component Globe inherits Rectangle {
+    width: 26px * Theme.text-scale;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Theme.good;
+    accessible-role: none;
+
+    Path {
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: Contrast.on ? Theme.on-fill : #141416;
+        stroke-width: 2px * Theme.text-scale;
+        commands: "M8 3.2 A4.8 4.8 0 1 0 8 12.8 A4.8 4.8 0 1 0 8 3.2 M3.2 8 H12.8 M8 3.2 C5.4 6.2 5.4 9.8 8 12.8 M8 3.2 C10.6 6.2 10.6 9.8 8 12.8";
+    }
+}
+
 // The head of a card: the asking agent's ring with its badge, beside what it wants over
 // the project, how many cards wait behind, and how long is left.
 component CardHead inherits HorizontalLayout {
@@ -1920,6 +1937,8 @@ export component Notch inherits Window {
     in property <string> alert-detail;
     // Whether a session's window stands behind the alert, for a click to bring up.
     in property <bool> alert-session;
+    // The dev server a server-up alert is about.
+    in property <ServerView> alert-server;
     callback alert-clicked();
     private property <string> alert-button: self.alert-opens-panel ? "Details"
         : self.alert-kind == AlertKind.limit-back ? "Open \{self.alert-provider == Provider.gemini ? "Gemini" : "Claude"}"
@@ -1934,6 +1953,14 @@ export component Notch inherits Window {
             self.popover-target = -2;
             self.pin-panel();
         }
+        if self.alert-kind == AlertKind.server-up {
+            self.server-opened(self.alert-server.port);
+        }
+        self.alert-clicked();
+    }
+    // The second button, on a server-up alert: ends the server, as the panel's does.
+    function stop-alert-server() {
+        self.server-stopped(self.alert-server.pid);
         self.alert-clicked();
     }
     private property <bool> usage-alert: self.alert-kind == AlertKind.usage-high
@@ -2401,6 +2428,10 @@ export component Notch inherits Window {
         160px * Theme.text-scale,
         (self.vertical || self.answer-alert ? 300px : 460px) * Theme.text-scale);
     private property <length> alert-height: alert-view.preferred-height;
+    // On a side edge the button runs across the alert, or two share its width.
+    private property <length> alert-button-width: self.alert-kind == AlertKind.server-up
+        ? (self.alert-width - 2 * self.alert-pad - 8px * Theme.text-scale) / 2
+        : self.alert-width - 2 * self.alert-pad;
 
     // The shoulders: concave curves where the notch flows out of its edge. They fold away
     // with the edge corners while the notch is dragged, and the region allows for the
@@ -3599,7 +3630,12 @@ export component Notch inherits Window {
                 Rectangle {
                     width: alert-ring.size;
                     min-height: alert-ring.size;
+                    if root.alert-kind == AlertKind.server-up: Globe {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
                     alert-ring := MarkRing {
+                        visible: root.alert-kind != AlertKind.server-up;
                         y: (parent.height - self.height) / 2;
                         height: self.size;
                         size: 32px * Theme.text-scale;
@@ -3632,21 +3668,42 @@ export component Notch inherits Window {
                 if !root.vertical && !root.answer-alert: VerticalLayout {
                     alignment: center;
                     padding-left: 8px * Theme.text-scale;
-                    PillButton {
-                        label: root.alert-button;
-                        primary: true;
-                        clicked => {
-                            root.open-alert();
+                    HorizontalLayout {
+                        spacing: 8px * Theme.text-scale;
+                        PillButton {
+                            label: root.alert-button;
+                            primary: true;
+                            clicked => {
+                                root.open-alert();
+                            }
+                        }
+                        if root.alert-kind == AlertKind.server-up: PillButton {
+                            label: "Stop";
+                            ink: Theme.bad;
+                            clicked => {
+                                root.stop-alert-server();
+                            }
                         }
                     }
                 }
             }
-            if root.vertical && !root.answer-alert: PillButton {
-                width: root.alert-width - 2 * root.alert-pad;
-                label: root.alert-button;
-                primary: true;
-                clicked => {
-                    root.open-alert();
+            if root.vertical && !root.answer-alert: HorizontalLayout {
+                spacing: 8px * Theme.text-scale;
+                PillButton {
+                    width: root.alert-button-width;
+                    label: root.alert-button;
+                    primary: true;
+                    clicked => {
+                        root.open-alert();
+                    }
+                }
+                if root.alert-kind == AlertKind.server-up: PillButton {
+                    width: root.alert-button-width;
+                    label: "Stop";
+                    ink: Theme.bad;
+                    clicked => {
+                        root.stop-alert-server();
+                    }
                 }
             }
         }

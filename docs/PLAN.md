@@ -44,7 +44,7 @@ Record results in `docs/FINDINGS.md`. Commit
 
 - [x] **1.1** Slint, `build.rs`, lints table in `Cargo.toml`, release profile (LTO, strip).
   Commit `chore: add slint and build setup`.
-- [ ] **1.2** Moved to Phase 2 (step 2.0): no Phase 1 feature has a setting yet. The
+- [x] **1.2** Moved to Phase 2 (step 2.0): no Phase 1 feature has a setting yet. The
   first setting is the hook timeout.
 - [x] **1.3** `ui/notch.slint`: black notch hanging from the top edge, idle and hover
   states, ~200 ms ease-out morph, color tokens. Request and alert states are built in
@@ -241,8 +241,8 @@ sessions (needs the user, since it changes the global settings).
   while sessions work, the pill grows by a dot and the longest session's time ("12m",
   "2 · 1h 05m"); upright, the count stacks under the time as "×2". Ticks every 15 s.
   Commit `feat: show claude's working time on the notch`.
-- [ ] **8.7** Limit forecast in the hover panel.
-- [ ] **8.8** "Start at sign-in" toggle in Settings.
+- [x] **8.7** Dropped: a limit forecast in the hover panel. Claude already shows one.
+- [x] **8.8** "Start at sign-in" toggle in Settings. Done in 11.17.
 - [x] **8.9** Investigate "Always allow" through the hook API: supported, see 10.1 and
   FINDINGS. Building it is 10.3.
 - [ ] **8.10** Double-click to reset placement. The providers half shipped as 10.18.
@@ -401,8 +401,8 @@ Answering requests:
   "Edit LoginForm.tsx") from `PreToolUse` and `PostToolUse`, beside the timer.
 - [ ] **10.6** Coloured command in the code box: command, flags and quoted strings each
   in their own colour.
-- [ ] **10.7** Diff preview for Edit and Write requests: the file and the changed lines,
-  added and removed, in the code box.
+- [x] **10.7** Diff preview for Edit and Write requests: the file and the changed lines,
+  added and removed, in the code box. Done in 13.20.
 - [x] **10.8** Dropped: a second rule engine beside Claude Code's `permissions.allow`
   and `permissions.deny` would match differently and approve without a card, against
   SPEC. Rules live in Claude Code's settings; 10.3 writes them there.

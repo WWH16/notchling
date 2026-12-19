@@ -883,6 +883,11 @@ Chosen from ten live motions drawn side by side on the top and side notch.
   its own, measured now instead of counted in letters, and a one-line command gets a
   one-line box. Checked offscreen on all four edges. Commit `feat: stack the choices on a
   permission card`.
+- [x] **19.4** The question and reply cards match it: 300 px wide under the same head, with
+  a green tick on the ring of a finished turn. "Send answers" fills the card, the links
+  sit at its foot, and the reply card shows up to 200 px of the message, since it wraps
+  sooner. Checked offscreen on all four edges. Commit `feat: match the question and reply
+  cards to the permission card`.
 
 ## Deviations from SPEC.md
 

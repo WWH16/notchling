@@ -2301,8 +2301,7 @@ export component Notch inherits Window {
         return Theme.rise * (1 - opacity)
             * (self.edge == NotchEdge.top ? -1 : self.edge == NotchEdge.bottom ? 1 : 0);
     }
-    private property <length> request-width: (self.request-kind == RequestKind.permission ? 300px : 460px)
-        * Theme.text-scale;
+    private property <length> request-width: 300px * Theme.text-scale;
     // What is left of it between its margins.
     private property <length> card-inner: self.request-width - 36px;
     // A card is as tall as what it shows, up to the window less its shoulders.
@@ -3183,46 +3182,29 @@ export component Notch inherits Window {
             padding-left: 18px;
             padding-right: 18px;
             padding-top: 13px;
-            padding-bottom: 14px;
+            padding-bottom: 8px;
             spacing: 10px;
             accessible-role: groupbox;
             accessible-label: root.question-text;
 
-            HorizontalLayout {
-                spacing: 8px;
-                Logo {
-                    provider: Provider.claude;
-                    fill: Theme.claude;
-                }
-                Value {
-                    text: "Claude asks";
-                }
-                if root.question-header != "": Label {
-                    text: root.question-header;
-                    color: Theme.claude;
-                    font-weight: 600;
-                    overflow: elide;
-                    // The project gives way first.
-                    min-width: min(self.preferred-width, 120px * Theme.text-scale);
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
+            CardHead {
+                provider: Provider.claude;
+                fraction: root.used-by(Provider.claude);
+                title: "Claude asks";
+                project: root.request-project;
+                more: root.request-more;
+                seconds: root.request-left;
                 if root.question-step != "": Label {
                     text: root.question-step;
                     color: Theme.text;
                 }
-                Label {
-                    text: root.request-project;
-                    overflow: elide;
-                }
-                if root.request-more > 0: Label {
-                    text: "\{root.request-more} more";
-                    color: Theme.text;
-                }
-                TimeLeft {
-                    seconds: root.request-left;
-                }
+            }
+
+            if root.question-header != "": Label {
+                text: root.question-header;
+                color: Theme.claude;
+                font-weight: 600;
+                overflow: elide;
             }
 
             Text {
@@ -3257,20 +3239,11 @@ export component Notch inherits Window {
                 }
             }
 
-            HorizontalLayout {
-                spacing: 8px;
-                LinkButton {
-                    label: "Open in app";
-                    armed: root.request-armed;
-                    progress: root.arming;
-                    clicked => {
-                        root.decide(root.request-id, Choice.ask-in-app);
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
+            VerticalLayout {
+                spacing: 6px * Theme.text-scale;
                 if root.question-multi: PillButton {
+                    width: root.card-inner;
+                    height: 32px * Theme.text-scale;
                     label: "Send answers";
                     primary: true;
                     armed: root.request-armed;
@@ -3278,6 +3251,17 @@ export component Notch inherits Window {
                     clicked => {
                         if root.request-armed {
                             root.question-confirmed(root.request-id);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    LinkButton {
+                        label: "Open in app";
+                        armed: root.request-armed;
+                        progress: root.arming;
+                        clicked => {
+                            root.decide(root.request-id, Choice.ask-in-app);
                         }
                     }
                 }
@@ -3305,47 +3289,18 @@ export component Notch inherits Window {
             accessible-label: "\{root.request-agent-name} finished in \{root.request-project}";
             accessible-description: root.reply-message;
 
-            HorizontalLayout {
-                spacing: 8px;
-                Logo {
-                    provider: root.request-agent;
-                    fill: root.request-agent == Provider.gemini ? Theme.gemini : Theme.claude;
-                }
-                Value {
-                    text: "\{root.request-agent-name} finished";
-                }
-                Label {
-                    text: root.request-project;
-                    overflow: elide;
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-                if root.request-more > 0: Label {
-                    text: "\{root.request-more} more";
-                    color: Theme.text;
-                }
-                LinkButton {
-                    label: root.request-agent == Provider.gemini ? "Back to Gemini" : "Open in app";
-                    armed: root.request-armed;
-                    progress: root.arming;
-                    clicked => {
-                        root.reply-opened(root.request-id);
-                    }
-                }
-                LinkButton {
-                    label: "Dismiss";
-                    armed: root.request-armed;
-                    progress: root.arming;
-                    clicked => {
-                        root.decide(root.request-id, Choice.ask-in-app);
-                    }
-                }
+            CardHead {
+                provider: root.request-agent;
+                fraction: root.used-by(root.request-agent);
+                finished: true;
+                title: "\{root.request-agent-name} finished";
+                project: root.request-project;
+                more: root.request-more;
             }
 
             // Claude's last message, scrolling when long.
             if root.reply-message != "": Rectangle {
-                height: min(message.preferred-height + 16px, 132px * Theme.text-scale);
+                height: min(message.preferred-height + 16px, 200px * Theme.text-scale);
                 background: Theme.code-surface;
                 border-radius: 12px;
                 border-width: message-keys.has-focus ? 2px : 1px;
@@ -3430,6 +3385,27 @@ export component Notch inherits Window {
                     armed: root.reply-text != "";
                     clicked => {
                         root.send-reply();
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 14px;
+                LinkButton {
+                    label: root.request-agent == Provider.gemini ? "Back to Gemini" : "Open in app";
+                    armed: root.request-armed;
+                    progress: root.arming;
+                    clicked => {
+                        root.reply-opened(root.request-id);
+                    }
+                }
+                LinkButton {
+                    label: "Dismiss";
+                    armed: root.request-armed;
+                    progress: root.arming;
+                    clicked => {
+                        root.decide(root.request-id, Choice.ask-in-app);
                     }
                 }
             }

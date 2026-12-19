@@ -191,8 +191,8 @@ pub(crate) fn ask_notch(event: &Event) -> Option<Decision> {
 
 /// Turns a hook payload into a notch event, or `None` for events the notch ignores.
 ///
-/// `ancestors` reads the whole process table, so only the events whose alert or card can
-/// focus the session's window call it.
+/// `ancestors` reads the whole process table, so only the events with an alert or a card
+/// call it: each has to find the session's window, to bring it up or to see it in front.
 fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<Event> {
     let origin = Origin {
         agent: Agent::Claude,
@@ -200,6 +200,10 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
         project: project_name(&input.cwd),
         ancestors: Vec::new(),
         transcript: input.transcript_path.clone(),
+    };
+    let with_window = |origin| Origin {
+        ancestors: ancestors(),
+        ..origin
     };
     match input.hook_event_name.as_str() {
         // A question is answered before it runs, through PreToolUse; a permission card
@@ -212,10 +216,13 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
                 && questions
                     .iter()
                     .all(|question| !question.options.is_empty());
-            answerable.then_some(Event::Question { origin, questions })
+            answerable.then(|| Event::Question {
+                origin: with_window(origin),
+                questions,
+            })
         }
         "PermissionRequest" => Some(Event::PermissionRequest {
-            origin,
+            origin: with_window(origin),
             tool: input.tool_name.clone(),
             description: tool_description(&input.tool_input),
             detail: tool_detail(&input.tool_input),
@@ -229,19 +236,13 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
             | "agent_needs_input"
             | "elicitation_dialog"
             | "elicitation_url_dialog" => Some(Event::NeedsInput {
-                origin: Origin {
-                    ancestors: ancestors(),
-                    ..origin
-                },
+                origin: with_window(origin),
                 message: input.message.clone(),
             }),
             _ => None,
         },
         "Stop" => Some(Event::TaskDone {
-            origin: Origin {
-                ancestors: ancestors(),
-                ..origin
-            },
+            origin: with_window(origin),
             message: input.last_assistant_message.trim().to_owned(),
         }),
         "UserPromptSubmit" => Some(Event::PromptSubmitted { origin }),
@@ -541,7 +542,7 @@ mod tests {
         assert_eq!(description, "Build release binary");
         assert_eq!(detail, "cargo build --release");
         assert_eq!(origin.project, "example");
-        assert!(origin.ancestors.is_empty(), "nothing to focus");
+        assert_eq!(origin.ancestors, vec![42], "a window that may be in front");
     }
 
     #[test]

@@ -53,8 +53,8 @@ fn handle_stdin() -> Option<String> {
 /// Turns a Gemini hook payload into a notch event, or `None` for events the notch
 /// ignores.
 ///
-/// `ancestors` reads the whole process table, so only the events whose alert or card can
-/// focus the session's window call it.
+/// `ancestors` reads the whole process table, so only the events with an alert or a card
+/// call it: each has to find the session's window, to bring it up or to see it in front.
 fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<Event> {
     let origin = Origin {
         agent: Agent::Gemini,
@@ -63,9 +63,13 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
         ancestors: Vec::new(),
         transcript: None,
     };
+    let with_window = |origin| Origin {
+        ancestors: ancestors(),
+        ..origin
+    };
     match input.hook_event_name {
         HookEvent::BeforeTool => Some(Event::PermissionRequest {
-            origin,
+            origin: with_window(origin),
             tool: if input.tool_name.is_empty() {
                 "Tool".to_owned()
             } else {
@@ -81,10 +85,7 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
             detail: hook::tool_detail(&input.tool_input),
         }),
         HookEvent::AfterAgent => Some(Event::TaskDone {
-            origin: Origin {
-                ancestors: ancestors(),
-                ..origin
-            },
+            origin: with_window(origin),
             message: input.prompt_response.trim().to_owned(),
         }),
         HookEvent::Other => None,
@@ -151,7 +152,7 @@ mod tests {
                     agent: Agent::Gemini,
                     session_id: "s1".to_owned(),
                     project: "site".to_owned(),
-                    ancestors: Vec::new(),
+                    ancestors: vec![7],
                     transcript: None,
                 },
                 tool: "run_shell_command".to_owned(),

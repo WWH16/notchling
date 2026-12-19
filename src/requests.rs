@@ -33,6 +33,8 @@ pub struct Request {
     pub agent: Agent,
     pub session_id: String,
     pub project: String,
+    /// Process ids above the hook, by which the session's window is found.
+    pub ancestors: Vec<u32>,
     pub ask: Ask,
 }
 
@@ -57,8 +59,6 @@ pub enum Ask {
     Reply {
         /// The agent's final reply of the turn.
         message: String,
-        /// Process ids above the hook, to bring the agent's terminal to the front.
-        ancestors: Vec<u32>,
     },
 }
 
@@ -172,18 +172,17 @@ impl Requests {
     }
 
     /// Hands back every question, for when nobody can answer on the notch, so Claude
-    /// Code's own dialog asks instead of Claude waiting out the hook. Returns the
-    /// project of each.
-    pub fn settle_questions(&mut self) -> Vec<String> {
+    /// Code's own dialog asks instead of Claude waiting out the hook. Returns them.
+    pub fn settle_questions(&mut self) -> Vec<Request> {
         let is_question = |request: &Request| matches!(request.ask, Ask::Questions(_));
-        let projects = self
+        let questions = self
             .queue
             .iter()
             .filter(|pending| is_question(&pending.request))
-            .map(|pending| pending.request.project.clone())
+            .map(|pending| pending.request.clone())
             .collect();
         self.release(is_question);
-        projects
+        questions
     }
 
     fn release(&mut self, settled: impl Fn(&Request) -> bool) -> usize {
@@ -339,9 +338,9 @@ mod tests {
             agent: Agent::Claude,
             session_id: session_id.to_owned(),
             project: "proj".to_owned(),
+            ancestors: Vec::new(),
             ask: Ask::Reply {
                 message: "Done.".to_owned(),
-                ancestors: Vec::new(),
             },
         }
     }
@@ -381,6 +380,7 @@ mod tests {
             agent: Agent::Claude,
             session_id: session_id.to_owned(),
             project: "proj".to_owned(),
+            ancestors: Vec::new(),
             ask: Ask::Permission {
                 tool: tool.to_owned(),
                 description: String::new(),
@@ -465,12 +465,13 @@ mod tests {
             agent: Agent::Claude,
             session_id: "s2".to_owned(),
             project: "site".to_owned(),
+            ancestors: vec![7],
             ask: Ask::Questions(vec![question("Framework?", &["React"], false)]),
         };
         let (permission, _decision) = push(&mut requests, "Bash");
-        requests.push(ask, Instant::now(), asked);
+        requests.push(ask.clone(), Instant::now(), asked);
 
-        assert_eq!(requests.settle_questions(), ["site"]);
+        assert_eq!(requests.settle_questions(), [ask]);
         assert_eq!(answer.try_recv(), Ok(Decision::AskInApp));
         assert_eq!(requests.front().map(|p| p.id), Some(permission));
         assert_eq!(requests.behind_front(), 0);

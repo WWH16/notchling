@@ -111,7 +111,6 @@ fn handle(connection: &File, requests: &Mutex<Requests>, notify: &impl Fn(Update
             lock(requests).settle_session(&origin.session_id);
             let ask = Ask::Reply {
                 message: message.clone(),
-                ancestors: origin.ancestors.clone(),
             };
             let (id, decision) = queue(requests, origin.clone(), ask);
             notify(Update::Requests);
@@ -152,6 +151,7 @@ fn queue(requests: &Mutex<Requests>, origin: Origin, ask: Ask) -> (RequestId, Re
         agent: origin.agent,
         session_id: origin.session_id,
         project: origin.project,
+        ancestors: origin.ancestors,
         ask,
     };
     // The hook reads the same setting once its event is sent, so it waits as long.

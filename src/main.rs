@@ -1524,10 +1524,7 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
         };
         let mut requests = opened.lock().expect("requests lock poisoned");
         let ancestors = match requests.front() {
-            Some(front) if front.id == RequestId::from_ui(id) => match &front.request.ask {
-                Ask::Reply { ancestors, .. } => ancestors.clone(),
-                _ => Vec::new(),
-            },
+            Some(front) if front.id == RequestId::from_ui(id) => front.request.ancestors.clone(),
             _ => Vec::new(),
         };
         requests.decide(RequestId::from_ui(id), Decision::AskInApp);
@@ -1594,12 +1591,12 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                         // A toast that fails to show is lost; the card still waits.
                         let _ = toast::show(&text);
                     }
-                    for project in requests.settle_questions() {
+                    for question in requests.settle_questions() {
                         let notice = Notice::session(
                             AlertKind::NeedsInput,
                             Provider::Claude,
-                            project,
-                            Vec::new(),
+                            question.project,
+                            question.ancestors,
                         );
                         show_alert(&notch, &alert, notice);
                     }
@@ -1792,8 +1789,12 @@ impl Notice {
 }
 
 /// Shows an attention message until it times out or is clicked. While the notch hides
-/// behind a fullscreen app, the message becomes a Windows toast.
+/// behind a fullscreen app, the message becomes a Windows toast. A session whose window is
+/// already in front gets neither: the user is looking at what it would say.
 fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
+    if process::window_in_front(&notice.ancestors) {
+        return;
+    }
     let serial = {
         let mut current = alert.lock().expect("alert lock poisoned");
         if current.hidden {
@@ -1828,14 +1829,16 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
 }
 
 /// "Claude wants to use Bash in notchling", when the front request is a permission the
-/// notch has not put on its card yet; `None` otherwise.
+/// notch has not put on its card yet, from a session that is not in front of the user;
+/// `None` otherwise.
 fn unseen_permission_text(notch: &Notch, requests: &Requests) -> Option<String> {
     let front = requests.front()?;
     let Ask::Permission { tool, .. } = &front.request.ask else {
         return None;
     };
     let shown = notch.get_has_request() && notch.get_request_id() == front.id.to_ui();
-    (!shown).then(|| permission_toast_text(front.request.agent, tool, &front.request.project))
+    (!shown && !process::window_in_front(&front.request.ancestors))
+        .then(|| permission_toast_text(front.request.agent, tool, &front.request.project))
 }
 
 fn permission_toast_text(agent: Agent, tool: &str, project: &str) -> String {
@@ -1885,17 +1888,21 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
             notch.set_request_kind(RequestKind::Question);
             Some(progress)
         }
-        Ask::Reply { message, .. } => {
+        Ask::Reply { message } => {
             notch.set_reply_message(message.as_str().into());
             notch.set_request_kind(RequestKind::Reply);
             None
         }
     };
     notch.set_has_request(true);
-    requests.answering = progress;
-    if new_request && Config::load().request_sound() {
+    // The chime is for a session the user is not already looking at.
+    if new_request
+        && Config::load().request_sound()
+        && !process::window_in_front(&front.request.ancestors)
+    {
         window::play_request_sound();
     }
+    requests.answering = progress;
 }
 
 /// Shows how long the hook behind the card on screen still waits, in whole seconds

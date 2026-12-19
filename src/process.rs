@@ -10,8 +10,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    EnumWindows, GW_OWNER, GetForegroundWindow, GetShellWindow, GetWindow, GetWindowTextLengthW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow,
+    ShowWindow,
 };
 use windows::core::BOOL;
 
@@ -45,11 +46,7 @@ fn ancestors_of(pid: u32, parents: &HashMap<u32, u32>) -> Vec<u32> {
 /// Brings the window of the nearest process in `pids` to the front, e.g. the terminal
 /// or desktop app a Claude Code session runs in. Returns whether a window was found.
 pub fn focus_first_window(pids: &[u32]) -> bool {
-    let windows = app_windows();
-    let Some(&(hwnd, _)) = pids
-        .iter()
-        .find_map(|pid| windows.iter().find(|(_, owner)| owner == pid))
-    else {
+    let Some((hwnd, _)) = session_window(pids) else {
         return false;
     };
     // SAFETY: `hwnd` came from EnumWindows a moment ago; a window that closed since
@@ -60,6 +57,54 @@ pub fn focus_first_window(pids: &[u32]) -> bool {
         }
         SetForegroundWindow(hwnd).as_bool()
     }
+}
+
+/// Whether the window the session under `pids` runs in is the one in front, so the user
+/// is already looking at it. An app with several sessions, such as the Claude desktop
+/// app, counts for each of them: which one it shows cannot be told from outside.
+#[must_use]
+pub fn window_in_front(pids: &[u32]) -> bool {
+    // SAFETY: GetForegroundWindow has no preconditions.
+    let active = owner(unsafe { GetForegroundWindow() });
+    let front = front_process(active, &app_windows(), process::id());
+    session_window(pids).is_some_and(|(_, pid)| Some(pid) == front)
+}
+
+/// The process whose window the user looks at: the `active` one, or the frontmost of
+/// `windows` beneath the notch while that is active, as after a click on it. `own` is the
+/// notch's process.
+fn front_process(active: Option<u32>, windows: &[(HWND, u32)], own: u32) -> Option<u32> {
+    active.filter(|&pid| pid != own).or_else(|| {
+        let mut owners = windows.iter().map(|&(_, pid)| pid);
+        owners.find(|&pid| pid != own)
+    })
+}
+
+/// The window of the nearest process in `pids` that has one, and that process's id.
+fn session_window(pids: &[u32]) -> Option<(HWND, u32)> {
+    // SAFETY: GetShellWindow has no preconditions.
+    let shell = owner(unsafe { GetShellWindow() });
+    nearest_window(pids, &app_windows(), shell)
+}
+
+/// The first of `windows` that belongs to the nearest process in `pids` with any. `shell`
+/// started most apps, but an open folder, its window, is never the one a session runs in.
+fn nearest_window(
+    pids: &[u32],
+    windows: &[(HWND, u32)],
+    shell: Option<u32>,
+) -> Option<(HWND, u32)> {
+    pids.iter()
+        .filter(|&&pid| Some(pid) != shell)
+        .find_map(|pid| windows.iter().find(|(_, owner)| owner == pid).copied())
+}
+
+/// The process `hwnd` belongs to; `None` for no window, or one that closed.
+fn owner(hwnd: HWND) -> Option<u32> {
+    let mut pid = 0;
+    // SAFETY: a null or dead handle only makes the call return 0.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    (thread != 0).then_some(pid)
 }
 
 /// Visible, titled, unowned top-level windows with their process ids, front to back.
@@ -127,6 +172,33 @@ mod tests {
     fn stops_on_cycles() {
         let parents = HashMap::from([(5, 4), (4, 3), (3, 4)]);
         assert_eq!(ancestors_of(5, &parents), vec![4, 3]);
+    }
+
+    /// A window that exists only as a number, of process `pid`.
+    fn window(id: usize, pid: u32) -> (HWND, u32) {
+        (HWND(std::ptr::without_provenance_mut(id)), pid)
+    }
+
+    #[test]
+    fn the_window_beneath_an_active_notch_is_in_front() {
+        let windows = [window(1, 5), window(2, 30), window(3, 90)];
+        assert_eq!(front_process(Some(90), &windows, 5), Some(90));
+        assert_eq!(front_process(Some(5), &windows, 5), Some(30));
+        assert_eq!(front_process(Some(5), &windows[..1], 5), None);
+    }
+
+    #[test]
+    fn a_session_runs_in_its_nearest_window_but_never_in_a_folder() {
+        let windows = [window(1, 40), window(2, 30), window(3, 30), window(4, 90)];
+        let found = |pids: &[u32]| nearest_window(pids, &windows, Some(40)).map(|(_, pid)| pid);
+        assert_eq!(found(&[10, 20, 30, 40]), Some(30), "the app, not the shell");
+        assert_eq!(found(&[10, 20, 40]), None, "only the shell has a window");
+        assert_eq!(found(&[]), None, "nothing known about the session");
+        assert_eq!(
+            nearest_window(&[30], &windows, None),
+            Some(windows[1]),
+            "its frontmost window"
+        );
     }
 
     #[test]

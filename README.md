@@ -204,6 +204,9 @@ How a permission request works:
   default), or if anything goes wrong, Claude Code shows its normal dialog. The card
   counts down the time left.
 - Requests from several sessions queue up on the notch.
+- While a session's window is already in front, its cards come without the chime and its
+  "Needs your input" alerts and toasts stay away, since you are looking at it. The
+  Claude desktop app counts as one window, whichever session it shows.
 - If you answer in Claude Code instead, the card goes away by itself once the tool has
   run, failed or been denied, or when that session's turn ends.
 

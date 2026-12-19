@@ -423,8 +423,13 @@ Answering requests:
 - [x] **10.22** A global shortcut to open and pin the panel, opt-in like the request
   shortcuts: the notch never takes the keyboard, so today the panel is mouse-only.
   Done in 11.4.
-- [ ] **10.23** No card sound and no done alert for a session whose Claude window is
-  already in front; subagent stops never alert.
+- [x] **10.23** No card sound and no alert or toast for a session whose window is already
+  in front. Permission and question hooks now list the PC's processes too, about 7 ms
+  each, to find that window; a click on the notch does not count as leaving it. The
+  Windows shell starts most apps, so an open folder is no longer taken for a session's
+  window, nor brought up by "Open in app". The cards themselves still show. Subagent
+  stops have no hook, so they never alert. Checked against this PC's own windows.
+  Commit `feat: stay quiet while a session's window is in front`.
 
 Motion (each follows Windows "Show animations", and the agent motion has its own
 `agent_motion` setting, on by default, as a checkbox in Settings):

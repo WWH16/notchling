@@ -1873,7 +1873,8 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
             notch.set_request_tool(tool.as_str().into());
             notch.set_request_description(description.as_str().into());
             notch.set_request_detail(detail.as_str().into());
-            notch.set_request_always(always.as_str().into());
+            // The rule goes on a line of its own, so it reads whole.
+            notch.set_request_always(always.replacen(": ", ":\n", 1).into());
             None
         }
         Ask::Questions(questions) => {

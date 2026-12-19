@@ -1192,6 +1192,104 @@ component QueueDots inherits HorizontalLayout {
     }
 }
 
+// What a card wants, on the corner of its ring: an amber "?" for an answer, a green tick
+// for a finished turn.
+component Badge inherits Rectangle {
+    in property <bool> finished;
+    private property <color> ink: Contrast.on ? Theme.on-fill : #141416;
+    width: 18px * Theme.text-scale;
+    height: self.width;
+    // A wider disc in the card's colour sets it off from the ring. Two discs, since the
+    // software renderer breaks up a thin round border.
+    border-radius: self.width / 2;
+    background: Theme.surface;
+    accessible-role: none;
+
+    Rectangle {
+        width: 14px * Theme.text-scale;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.finished ? Theme.good : Theme.warn;
+        if !root.finished: Text {
+            text: "?";
+            color: root.ink;
+            font-family: Theme.font;
+            font-size: Theme.size-label;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.finished: Path {
+            viewbox-width: 16;
+            viewbox-height: 16;
+            stroke: root.ink;
+            stroke-width: 2px * Theme.text-scale;
+            commands: "M4.5 8.5 L7 11 L11.5 5.5";
+        }
+    }
+}
+
+// The head of a card: the asking agent's ring with its badge, beside what it wants over
+// the project, how many cards wait behind, and how long is left.
+component CardHead inherits HorizontalLayout {
+    in property <Provider> provider;
+    in property <float> fraction;
+    in property <bool> finished;
+    in property <string> title;
+    in property <string> project;
+    in property <int> more;
+    // Below 0 on a card that does not count down.
+    in property <int> seconds: -1;
+    spacing: 11px * Theme.text-scale;
+
+    Rectangle {
+        width: ring.size;
+        min-height: ring.size;
+        ring := MarkRing {
+            y: (parent.height - self.height) / 2;
+            height: self.size;
+            provider: root.provider;
+            fraction: root.fraction;
+            level: Theme.level(root.fraction);
+            mark: Theme.brand(root.provider);
+        }
+        Badge {
+            x: ring.width - self.width + 6px * Theme.text-scale;
+            y: ring.y - 5px * Theme.text-scale;
+            finished: root.finished;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 1px;
+        HorizontalLayout {
+            spacing: 8px;
+            Value {
+                text: root.title;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            @children
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Label {
+                text: root.project;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if root.more > 0: Label {
+                text: "\{root.more} more";
+                color: Theme.text;
+            }
+            if root.seconds >= 0: TimeLeft {
+                seconds: root.seconds;
+            }
+        }
+    }
+}
+
 // The pin that keeps the panel open, and the way to Settings.
 component PanelButtons inherits HorizontalLayout {
     in-out property <bool> pinned;
@@ -1510,7 +1608,7 @@ export component Notch inherits Window {
     in property <Provider> request-agent: Provider.claude;
     in property <string> request-tool;
     // Too long for the card's first line, as the name of a tool from a server often is.
-    private property <bool> long-tool: self.request-tool.character-count > 16;
+    private property <bool> long-tool: tool-sample.preferred-width > self.card-inner - 35px * Theme.text-scale;
     // What Claude says the call does, such as "Build release binary"; often empty.
     in property <string> request-description;
     in property <string> request-project;
@@ -2203,7 +2301,10 @@ export component Notch inherits Window {
         return Theme.rise * (1 - opacity)
             * (self.edge == NotchEdge.top ? -1 : self.edge == NotchEdge.bottom ? 1 : 0);
     }
-    private property <length> request-width: 460px * Theme.text-scale;
+    private property <length> request-width: (self.request-kind == RequestKind.permission ? 300px : 460px)
+        * Theme.text-scale;
+    // What is left of it between its margins.
+    private property <length> card-inner: self.request-width - 36px;
     // A card is as tall as what it shows, up to the window less its shoulders.
     private property <length> card-room: self.fixed-height - 2 * self.shoulder-reach-max;
     private property <length> request-height: min(self.card-room,
@@ -2829,6 +2930,12 @@ export component Notch inherits Window {
             }
         }
 
+        // The first line of a permission card as it would be with the tool's name on it.
+        tool-sample := Value {
+            visible: false;
+            text: "\{root.request-agent-name} wants to use \{root.request-tool}";
+        }
+
         request-view := VerticalLayout {
             opacity: 0;
             visible: self.opacity > 0;
@@ -2839,44 +2946,23 @@ export component Notch inherits Window {
             padding-left: 18px;
             padding-right: 18px;
             padding-top: 13px;
-            padding-bottom: 14px;
+            padding-bottom: 8px;
             spacing: 10px;
             accessible-role: groupbox;
             accessible-label: "\{root.request-agent-name} wants to use \{root.request-tool}";
             accessible-description: root.request-description != ""
                 ? "\{root.request-description}: \{root.request-detail}" : root.request-detail;
 
-            HorizontalLayout {
-                spacing: 8px;
-                Logo {
-                    provider: root.request-agent;
-                    fill: root.request-agent == Provider.gemini ? Theme.gemini : Theme.claude;
-                }
-                Value {
-                    text: "\{root.request-agent-name} wants to use";
-                    horizontal-stretch: 0;
-                }
-                if !root.long-tool: Chip {
-                    text: root.request-tool;
-                    mono: true;
-                    min-width: self.preferred-width;
-                }
-                // The project gives way first: the tool's name must be read in full.
-                Label {
-                    text: root.request-project;
-                    horizontal-alignment: right;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-                if root.request-more > 0: Label {
-                    text: "\{root.request-more} more";
-                    color: Theme.text;
-                }
-                TimeLeft {
-                    seconds: root.request-left;
-                }
+            CardHead {
+                provider: root.request-agent;
+                fraction: root.used-by(root.request-agent);
+                title: root.long-tool ? "\{root.request-agent-name} wants to use" : tool-sample.text;
+                project: root.request-project;
+                more: root.request-more;
+                seconds: root.request-left;
             }
 
+            // The tool's name must be read in full, so a long one gets lines of its own.
             if root.long-tool: Rectangle {
                 height: tool-name.preferred-height + 8px;
                 border-radius: 6px;
@@ -2902,12 +2988,12 @@ export component Notch inherits Window {
                 wrap: word-wrap;
             }
 
-            // As tall as the command, from two lines to sixteen; past that, or past the
-            // window, it scrolls.
+            // As tall as the command, up to sixteen lines; past that, or past the window,
+            // it scrolls.
             code-box := Rectangle {
                 private property <length> lines: 32px * Theme.text-scale;
-                min-height: self.lines + 20px;
-                preferred-height: clamp(command.preferred-height, self.lines, 8 * self.lines) + 20px;
+                min-height: min(command.preferred-height, self.lines) + 20px;
+                preferred-height: min(command.preferred-height, 8 * self.lines) + 20px;
                 max-height: self.preferred-height;
                 background: Theme.code-surface;
                 border-radius: 12px;
@@ -2992,79 +3078,12 @@ export component Notch inherits Window {
                 }
             }
 
-            // Allows the call and has Claude Code keep the rule it suggested, so the
-            // next matching call asks nothing. Armed like Allow. It wraps, so a rule is
-            // granted only once it can be read, up to six lines.
-            if root.request-always != "": Rectangle {
-                // 24 px, the smallest target WCAG 2.5.8 accepts.
-                height: clamp(always-text.preferred-height + 8px, 24px * Theme.text-scale, 100px * Theme.text-scale);
-                opacity: 0.35 + 0.65 * root.arming;
-                accessible-role: button;
-                accessible-label: root.request-always;
-                accessible-enabled: root.request-armed;
-                accessible-action-default => {
-                    root.answer(Choice.allow-always);
-                }
-
-                always-text := Text {
-                    x: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    text: root.request-always;
-                    color: always-touch.has-hover ? Theme.text : Theme.good;
-                    animate color { duration: Theme.quick; }
-                    font-family: Theme.font;
-                    font-size: Theme.size-label;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    overflow: elide;
-                }
-                KeyTarget {
-                    x: -4px;
-                    width: parent.width + 8px;
-                    radius: 6px;
-                    gap: -2px;
-                    acted => {
-                        root.answer(Choice.allow-always);
-                    }
-                }
-                // Only the words take the click, not the whole row.
-                always-touch := TouchArea {
-                    x: 0;
-                    width: min(always-text.preferred-width, parent.width);
-                    enabled: root.request-armed;
-                    clicked => {
-                        root.answer(Choice.allow-always);
-                    }
-                }
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-                // Claude Code asks again in its own dialog; Gemini has no such dialog, so
-                // the call is denied and Gemini may try it again.
-                LinkButton {
-                    label: root.request-agent == Provider.gemini ? "Deny, retry in Gemini" : "Open in app";
-                    armed: root.request-armed;
-                    progress: root.arming;
-                    clicked => {
-                        root.decide(root.request-id, Choice.ask-in-app);
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
+            // One choice to a line, each as wide as the card.
+            VerticalLayout {
+                spacing: 6px * Theme.text-scale;
                 PillButton {
-                    label: "Deny";
-                    ink: Theme.bad;
-                    shortcut: root.shortcuts ? "Ctrl+Alt+N" : "";
-                    armed: root.request-armed;
-                    progress: root.arming;
-                    clicked => {
-                        root.answer(Choice.deny);
-                    }
-                }
-                PillButton {
+                    width: root.card-inner;
+                    height: 32px * Theme.text-scale;
                     label: "Allow";
                     shortcut: root.shortcuts ? "Ctrl+Alt+Y" : "";
                     primary: true;
@@ -3074,6 +3093,76 @@ export component Notch inherits Window {
                     progress: root.arming;
                     clicked => {
                         root.answer(Choice.allow);
+                    }
+                }
+                // Allows the call and has Claude Code keep the rule it suggested, so the
+                // next matching call asks nothing. Armed like Allow. It wraps, so a rule is
+                // granted only once it can be read, up to six lines.
+                if root.request-always != "": Rectangle {
+                    height: clamp(always-text.preferred-height + 14px, 32px * Theme.text-scale, 110px * Theme.text-scale);
+                    border-radius: 16px * Theme.text-scale;
+                    border-width: 1px;
+                    border-color: Theme.outline;
+                    background: Theme.good.with-alpha(always-touch.pressed ? 0.26 : always-touch.has-hover ? 0.19 : 0.12);
+                    animate background { duration: Theme.quick; }
+                    opacity: 0.35 + 0.65 * root.arming;
+                    accessible-role: button;
+                    accessible-label: root.request-always;
+                    accessible-enabled: root.request-armed;
+                    accessible-action-default => {
+                        root.answer(Choice.allow-always);
+                    }
+
+                    always-text := Text {
+                        x: 14px;
+                        width: root.card-inner - 28px;
+                        height: parent.height;
+                        text: root.request-always;
+                        color: Theme.good;
+                        font-family: Theme.font;
+                        font-size: Theme.size-label;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+                    KeyTarget {
+                        radius: parent.border-radius;
+                        acted => {
+                            root.answer(Choice.allow-always);
+                        }
+                    }
+                    always-touch := TouchArea {
+                        enabled: root.request-armed;
+                        clicked => {
+                            root.answer(Choice.allow-always);
+                        }
+                    }
+                }
+                PillButton {
+                    width: root.card-inner;
+                    height: 32px * Theme.text-scale;
+                    label: "Deny";
+                    ink: Theme.bad;
+                    shortcut: root.shortcuts ? "Ctrl+Alt+N" : "";
+                    armed: root.request-armed;
+                    progress: root.arming;
+                    clicked => {
+                        root.answer(Choice.deny);
+                    }
+                }
+                // Claude Code asks again in its own dialog; Gemini has no such dialog, so
+                // the call is denied and Gemini may try it again.
+                HorizontalLayout {
+                    alignment: start;
+                    LinkButton {
+                        label: root.request-agent == Provider.gemini ? "Deny, retry in Gemini" : "Open in app";
+                        armed: root.request-armed;
+                        progress: root.arming;
+                        clicked => {
+                            root.decide(root.request-id, Choice.ask-in-app);
+                        }
                     }
                 }
             }

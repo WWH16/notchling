@@ -876,6 +876,13 @@ Chosen from ten live motions drawn side by side on the top and side notch.
   button sits under the text, so the alert reaches some 170 px into the screen, not up to
   323. Toasts keep their sentences. Checked offscreen on all four edges. Commit `feat:
   give alerts a ring and a button`.
+- [x] **19.3** The permission card is 300 px wide, not 460, with one full-width button per
+  choice: Allow, the rule Claude Code suggested, spelt out in full, and Deny. Its head is
+  the alert's: the agent's ring, with an amber "?" on its corner, beside what it wants
+  over the project and the time left. A tool's name that does not fit the first line gets
+  its own, measured now instead of counted in letters, and a one-line command gets a
+  one-line box. Checked offscreen on all four edges. Commit `feat: stack the choices on a
+  permission card`.
 
 ## Deviations from SPEC.md
 

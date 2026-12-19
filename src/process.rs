@@ -59,6 +59,12 @@ pub fn focus_first_window(pids: &[u32]) -> bool {
     }
 }
 
+/// Whether the session under `pids` still has a window to bring to the front.
+#[must_use]
+pub fn has_window(pids: &[u32]) -> bool {
+    session_window(pids).is_some()
+}
+
 /// Whether the window the session under `pids` runs in is the one in front, so the user
 /// is already looking at it. An app with several sessions, such as the Claude desktop
 /// app, counts for each of them: which one it shows cannot be told from outside.

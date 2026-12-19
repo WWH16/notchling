@@ -206,8 +206,9 @@ pub(crate) fn ask_notch(event: &Event) -> Option<Decision> {
 
 /// Turns a hook payload into a notch event, or `None` for events the notch ignores.
 ///
-/// `ancestors` reads the whole process table, so only the events with an alert or a card
-/// call it: each has to find the session's window, to bring it up or to see it in front.
+/// `ancestors` reads the whole process table, so only a prompt and the events with an
+/// alert or a card call it, never a tool call: each has to find the session's window, to
+/// bring it up or to see it in front.
 fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<Event> {
     let origin = Origin {
         agent: Agent::Claude,
@@ -260,7 +261,9 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
             origin: with_window(origin),
             message: input.last_assistant_message.trim().to_owned(),
         }),
-        "UserPromptSubmit" => Some(Event::PromptSubmitted { origin }),
+        "UserPromptSubmit" => Some(Event::PromptSubmitted {
+            origin: with_window(origin),
+        }),
         // Claude Code does not cancel a waiting PermissionRequest hook when the user
         // answers in its own dialog; these tell the notch the call was settled.
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => Some(Event::ToolSettled {
@@ -648,7 +651,7 @@ mod tests {
             "../tests/fixtures/hooks/user_prompt_submit.json"
         ));
         assert!(
-            matches!(prompt, Some(Event::PromptSubmitted { .. })),
+            matches!(prompt, Some(Event::PromptSubmitted { ref origin }) if origin.ancestors == [42]),
             "{prompt:?}"
         );
     }

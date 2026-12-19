@@ -17,6 +17,7 @@ mod protocol;
 mod requests;
 mod server;
 mod servers;
+mod sessions;
 mod settings;
 mod shell;
 mod spinner;
@@ -57,12 +58,15 @@ use protocol::{Agent, Decision, Event, Question};
 use requests::{Answering, Ask, Pending, Request, RequestId, Requests};
 use server::Update;
 use servers::{Server, Servers};
+use sessions::Sessions;
 use shell::Shell;
 use slint::{ComponentHandle, ModelRc, SharedString, StyledText, Timer, TimerMode, VecModel, Weak};
 use status::Health;
 use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind};
-use usage::{Claude, Codex, ColourSteps, Crossing, Gemini, Provider, Reading, Thresholds, Usage};
+use usage::{
+    Claude, Codex, ColourSteps, Crossing, Gemini, Provider, RanOut, Reading, Thresholds, Usage,
+};
 use usage_history::UsageHistory;
 use window::{Edge, MenuChoice, MenuItems, MessageKind, NotchWindow, Outline, Placement, Shortcut};
 use windows::Win32::Foundation::POINT;
@@ -110,7 +114,7 @@ const DONE_ALERT: Duration = Duration::from_secs(5);
 /// How long "needs your input" stays; longer, since it waits on the user.
 const NEEDS_INPUT_ALERT: Duration = Duration::from_secs(15);
 
-/// How long a usage alert stays on the notch.
+/// How long a usage alert, or that a limit is back, stays on the notch.
 const USAGE_ALERT: Duration = Duration::from_secs(10);
 
 /// How long the menu's "Pause alerts" keeps them quiet.
@@ -370,10 +374,18 @@ fn main() -> anyhow::Result<()> {
     let _stats = start_stats(&notch);
     start_servers(&notch);
     let _system_settings = follow_system_settings(&notch, &settings);
-    start_usage(&notch, &usages, &alert, &history, &history_enabled);
+    let sessions = Arc::new(Mutex::new(Sessions::default()));
+    start_usage(
+        &notch,
+        &usages,
+        &alert,
+        &sessions,
+        &history,
+        &history_enabled,
+    );
     let _usage_freshness =
         start_usage_freshness(&notch, &usages, &settings, &history, &history_enabled);
-    let _awake_check = serve_hooks(&notch, listener, &alert);
+    let _awake_check = serve_hooks(&notch, listener, &alert, &sessions);
 
     slint::run_event_loop()?;
     Ok(())
@@ -1012,6 +1024,7 @@ struct Usages {
     last_attempt: HashMap<Provider, (bool, Instant)>,
     status_check: HashMap<Provider, (Option<Health>, Instant)>,
     thresholds: Thresholds,
+    ran_out: RanOut,
 }
 
 impl Usages {
@@ -1024,6 +1037,7 @@ impl Usages {
             last_attempt: HashMap::new(),
             status_check: HashMap::new(),
             thresholds,
+            ran_out: RanOut::default(),
         }
     }
 }
@@ -1038,6 +1052,7 @@ fn start_usage(
     notch: &Notch,
     usages: &Arc<Mutex<Usages>>,
     alert: &Arc<Mutex<Alert>>,
+    sessions: &Arc<Mutex<Sessions>>,
     history: &Arc<Mutex<UsageHistory>>,
     history_enabled: &Arc<AtomicBool>,
 ) {
@@ -1048,6 +1063,7 @@ fn start_usage(
     };
     let usages = Arc::clone(usages);
     let alert = Arc::clone(alert);
+    let sessions = Arc::clone(sessions);
     let history = Arc::clone(history);
     let history_enabled = Arc::clone(history_enabled);
     let notify = move |reading: Reading| {
@@ -1061,6 +1077,7 @@ fn start_usage(
         }
         let usages = Arc::clone(&usages);
         let alert = Arc::clone(&alert);
+        let sessions = Arc::clone(&sessions);
         // Fails only once the event loop has quit, when nothing needs drawing.
         let _ = weak.upgrade_in_event_loop(move |notch| {
             let mut usages = lock_usages(&usages);
@@ -1077,6 +1094,15 @@ fn start_usage(
                 Ok(usage) => {
                     if let Some(crossing) = usages.thresholds.crossed(reading.provider, &usage) {
                         let notice = Notice::usage(alert_kind(crossing), reading.provider, &usage);
+                        show_alert(&notch, &alert, notice);
+                    }
+                    if usages.ran_out.is_back(reading.provider, &usage) {
+                        let session = lock_sessions(&sessions)
+                            .latest_ancestors(reading.provider)
+                            .filter(|ancestors| process::has_window(ancestors))
+                            .map(<[u32]>::to_vec)
+                            .unwrap_or_default();
+                        let notice = Notice::limit_back(reading.provider, &usage, session);
                         show_alert(&notch, &alert, notice);
                     }
                     usages.latest.insert(reading.provider, usage);
@@ -1416,6 +1442,31 @@ fn limit_texts(used: f32, no_data: bool) -> (String, String) {
     (format!("{used}% used"), format!("{}% left", 100 - used))
 }
 
+fn lock_sessions(sessions: &Mutex<Sessions>) -> std::sync::MutexGuard<'_, Sessions> {
+    sessions.lock().expect("sessions lock poisoned")
+}
+
+/// "Session 0%, week 62%", or "5-hour 0%, week 62%": the limits that hold up all work.
+fn main_shares_text(usage: &Usage) -> String {
+    let short = |name: &str| match name.split(' ').next().unwrap_or(name) {
+        "Current" => "session".to_owned(),
+        "Weekly" => "week".to_owned(),
+        "Monthly" => "month".to_owned(),
+        first => first.to_lowercase(),
+    };
+    let shares = usage.main_shares();
+    let shares: Vec<String> = shares
+        .iter()
+        .map(|&(name, used)| format!("{} {:.0}%", short(name), used * 100.0))
+        .collect();
+    let mut text = shares.join(", ");
+    // Names are ASCII, so the first letter is one byte.
+    if let Some(first) = text.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    text
+}
+
 /// Amber for the lower thresholds, red for the last one.
 fn alert_kind(crossing: Crossing) -> AlertKind {
     if crossing.last {
@@ -1511,7 +1562,12 @@ fn format_usage_age(age: Duration) -> String {
 
 /// Accepts hook connections and reacts to their events on the notch. Returns the
 /// timer that releases keep-awake for silent sessions; it runs until dropped.
-fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> Timer {
+fn serve_hooks(
+    notch: &Notch,
+    listener: Listener,
+    alert: &Arc<Mutex<Alert>>,
+    sessions: &Arc<Mutex<Sessions>>,
+) -> Timer {
     let requests = Arc::new(Mutex::new(Requests::default()));
     // Only ever locked on the UI thread, which owns the Windows power request.
     let awake = Arc::new(Mutex::new(KeepAwake::default()));
@@ -1632,7 +1688,13 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
     let weak = notch.as_weak();
     let shown = Arc::clone(&requests);
     let alert = Arc::clone(alert);
+    let sessions = Arc::clone(sessions);
     server::spawn(listener, requests, move |update| {
+        if let Update::Session(event) = &update
+            && let Some(origin) = event.origin()
+        {
+            lock_sessions(&sessions).heard(origin, Instant::now());
+        }
         let requests = Arc::clone(&shown);
         let alert = Arc::clone(&alert);
         let awake = Arc::clone(&awake);
@@ -1893,6 +1955,21 @@ impl Notice {
         })
     }
 
+    /// A limit of `provider` that had run out is back; a click opens the session above
+    /// `ancestors`, or the panel when there is none.
+    fn limit_back(provider: Provider, usage: &Usage, ancestors: Vec<u32>) -> Self {
+        let title = format!("{} limit is back", provider.name());
+        let detail = main_shares_text(usage);
+        Self {
+            kind: AlertKind::LimitBack,
+            provider,
+            text: format!("{title}. {detail}"),
+            title,
+            detail,
+            ancestors,
+        }
+    }
+
     /// A limit of `provider` that runs out. Its text reads "Claude at 82%, resets 2:20 PM".
     fn usage(kind: AlertKind, provider: Provider, usage: &Usage) -> Self {
         let used = usage.used.unwrap_or(0.0) * 100.0;
@@ -1916,9 +1993,10 @@ impl Notice {
 /// Shows an attention message until it times out or is clicked. While the notch hides
 /// behind a fullscreen app, the message becomes a Windows toast. A session whose window is
 /// already in front gets neither: the user is looking at what it would say. Nor does
-/// anything while alerts are paused, but for the answer the user just gave.
+/// anything while alerts are paused, but for the answer the user just gave. A limit that
+/// is back shows even then, since no window says so.
 fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
-    if process::window_in_front(&notice.ancestors) {
+    if notice.kind != AlertKind::LimitBack && process::window_in_front(&notice.ancestors) {
         return;
     }
     let is_answer = matches!(notice.kind, AlertKind::Allowed | AlertKind::Denied);
@@ -1935,6 +2013,7 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
             }
             return;
         }
+        notch.set_alert_session(!notice.ancestors.is_empty());
         current.serial += 1;
         current.ancestors = notice.ancestors;
         current.serial
@@ -1942,7 +2021,7 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     let duration = match notice.kind {
         AlertKind::Done => DONE_ALERT,
         AlertKind::NeedsInput => NEEDS_INPUT_ALERT,
-        AlertKind::UsageHigh | AlertKind::UsageCritical => USAGE_ALERT,
+        AlertKind::UsageHigh | AlertKind::UsageCritical | AlertKind::LimitBack => USAGE_ALERT,
         AlertKind::Allowed | AlertKind::Denied => ANSWER_ALERT,
     };
     notch.set_alert_kind(notice.kind);
@@ -2336,6 +2415,25 @@ mod tests {
                 "Weekly limit"
             ]
         );
+    }
+
+    #[test]
+    fn a_limit_that_is_back_says_the_shares_that_hold_up_work() {
+        let usage = |limits| Usage {
+            limits,
+            ..Usage::default()
+        };
+        let claude = usage(vec![
+            limit(None, "Current session", 0.0),
+            limit(None, "Weekly (all models)", 0.62),
+            limit(None, "Weekly (Opus)", 0.9),
+        ]);
+        let notice = Notice::limit_back(Provider::Claude, &claude, Vec::new());
+        assert_eq!(notice.title, "Claude limit is back");
+        assert_eq!(notice.detail, "Session 0%, week 62%");
+        let codex = usage(vec![limit(None, "5-hour limit", 0.0)]);
+        assert_eq!(main_shares_text(&codex), "5-hour 0%");
+        assert_eq!(main_shares_text(&Usage::default()), "");
     }
 
     #[test]

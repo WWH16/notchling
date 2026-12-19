@@ -285,7 +285,11 @@ About the Claude account source:
   "estimated" appears beside the provider's name.
 - You can turn this source off in the settings.
 
-Usage alerts appear at 80% and 95% of a limit, once per usage window.
+Usage alerts appear at 80% and 95% of a limit, once per usage window. When a limit you
+ran out of is back, the notch says so once, such as "Claude limit is back", with what is
+used of the session and the week. **Open Claude** brings your last Claude Code session to
+the front; with no session to open, **Details** opens the panel. A weekly limit that is
+still used up holds the alert back, and a limit on a single model has none.
 
 ## Settings
 

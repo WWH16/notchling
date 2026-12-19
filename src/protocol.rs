@@ -114,6 +114,21 @@ pub enum Event {
 }
 
 impl Event {
+    /// The session the event came from; `None` for one no session sent.
+    #[must_use]
+    pub fn origin(&self) -> Option<&Origin> {
+        match self {
+            Self::ShowPanel => None,
+            Self::PermissionRequest { origin, .. }
+            | Self::Question { origin, .. }
+            | Self::NeedsInput { origin, .. }
+            | Self::TaskDone { origin, .. }
+            | Self::PromptSubmitted { origin }
+            | Self::ToolSettled { origin, .. }
+            | Self::ToolStarted { origin, .. } => Some(origin),
+        }
+    }
+
     /// Whether the hook that sent this event waits for a [`Decision`] on the same
     /// connection.
     #[must_use]

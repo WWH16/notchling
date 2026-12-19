@@ -12,7 +12,7 @@ mod thresholds;
 pub use claude::Claude;
 pub use codex::Codex;
 pub use gemini::Gemini;
-pub use thresholds::{ColourSteps, Crossing, Thresholds};
+pub use thresholds::{ColourSteps, Crossing, RanOut, Thresholds};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -81,6 +81,23 @@ pub struct Usage {
     pub burn_rate: Option<f32>,
     /// `used` was worked out locally instead of reported by the provider.
     pub estimated: bool,
+}
+
+impl Usage {
+    /// The shares of the limits that hold up all work, with their names: the first model
+    /// group's short window and its long one. A limit on a single model is not among them.
+    #[must_use]
+    pub fn main_shares(&self) -> Vec<(&str, f32)> {
+        if self.limits.is_empty() {
+            return self.used.map(|used| ("Usage", used)).into_iter().collect();
+        }
+        self.limits
+            .iter()
+            .filter(|limit| limit.group == self.limits[0].group)
+            .take(2)
+            .map(|limit| (limit.name.as_str(), limit.used))
+            .collect()
+    }
 }
 
 /// Somewhere a provider's usage can be read from, such as its local logs.

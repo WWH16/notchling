@@ -942,6 +942,12 @@ Each one had five designs, drawn on all four edges.
   has no chip, and a turn whose start the notch did not see has none at all. Gemini sends
   no prompt event, so its card has none either. Checked offscreen on all four edges.
   Commit `feat: sum up the turn on the finished card`.
+- [x] **20.3** "Claude limit is back" over "Session 0%, week 62%", once, when a limit that
+  had run out has room again, with "Open Claude" for the session heard from last, or
+  "Details" when none has a window. Only the limits that hold up all work count, the
+  short window and the long one, and both need room. `sessions.rs` starts here: which
+  sessions there are and the processes above them, which a prompt's hook now looks up
+  too. Checked offscreen on all four edges. Commit `feat: say when a limit is back`.
 
 ## Deviations from SPEC.md
 

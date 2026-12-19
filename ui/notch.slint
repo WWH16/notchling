@@ -111,7 +111,7 @@ export enum Health { unknown, operational, degraded, down }
 export enum NotchEdge { top, bottom, left, right }
 
 // Why the notch is asking for attention, or how the user just answered a request.
-export enum AlertKind { done, needs-input, usage-high, usage-critical, allowed, denied }
+export enum AlertKind { done, needs-input, usage-high, usage-critical, limit-back, allowed, denied }
 
 // What the card on screen asks: allow a tool, answer a question, or reply to Claude.
 export enum RequestKind { permission, question, reply }
@@ -1918,12 +1918,18 @@ export component Notch inherits Window {
     // project or when the limit resets; empty when unknown.
     in property <string> alert-title;
     in property <string> alert-detail;
+    // Whether a session's window stands behind the alert, for a click to bring up.
+    in property <bool> alert-session;
     callback alert-clicked();
-    private property <string> alert-button: self.usage-alert ? "Details" : "Open";
+    private property <string> alert-button: self.alert-opens-panel ? "Details"
+        : self.alert-kind == AlertKind.limit-back ? "Open \{self.alert-provider == Provider.gemini ? "Gemini" : "Claude"}"
+        : "Open";
+    private property <bool> alert-opens-panel: self.usage-alert
+        || (self.alert-kind == AlertKind.limit-back && !self.alert-session);
     // What the alert's button does, as does a click anywhere on it: a limit's opens the
     // panel on its provider, and Rust brings a session's window to the front.
     function open-alert() {
-        if self.usage-alert {
+        if self.alert-opens-panel {
             self.provider-picked(self.alert-provider);
             self.popover-target = -2;
             self.pin-panel();
@@ -3604,10 +3610,10 @@ export component Notch inherits Window {
                         pulse: root.ring-pulse;
                         pulse-color: root.ring-pulse-color;
                     }
-                    if root.answer-alert: Badge {
+                    if root.answer-alert || root.alert-kind == AlertKind.limit-back: Badge {
                         x: alert-ring.width - self.width + 6px * Theme.text-scale;
                         y: alert-ring.y - 5px * Theme.text-scale;
-                        mark: root.alert-kind == AlertKind.allowed ? BadgeMark.tick : BadgeMark.cross;
+                        mark: root.alert-kind == AlertKind.denied ? BadgeMark.cross : BadgeMark.tick;
                     }
                 }
                 VerticalLayout {

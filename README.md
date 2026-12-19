@@ -210,6 +210,13 @@ How a permission request works:
   options as buttons, one question at a time; tick several and press Send answers
   where Claude allows more than one. "Open in app" hands the question back to Claude Code, which is
   also where you type an answer of your own.
+- When Claude has a plan and asks to carry it out, the notch lists its steps with a tick
+  each. "Approve" lets Claude start. Untick a step, with a click or its number key, and
+  the button becomes "Send back without step 4": Claude takes that step out and presents
+  the plan again. "Keep planning" turns the plan down, and Claude asks what to change. A
+  plan that is not written as a list of steps is shown whole. Plans always ask, even with
+  automatic approval on. A plan you work on in the sidebar that `/plan` opens is approved
+  there and never reaches the notch.
 - When Claude finishes a turn, the notch shows its last message with a reply box, under
   what the turn came to: "12 min", "3 files", "14 commands". Files are those Claude edited
   itself; what its commands changed is not known. A turn that began before notchling

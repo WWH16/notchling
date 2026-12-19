@@ -113,8 +113,9 @@ export enum NotchEdge { top, bottom, left, right }
 // Why the notch is asking for attention, or how the user just answered a request.
 export enum AlertKind { done, needs-input, usage-high, usage-critical, limit-back, server-up, allowed, denied }
 
-// What the card on screen asks: allow a tool, answer a question, or reply to Claude.
-export enum RequestKind { permission, question, reply }
+// What the card on screen asks: allow a tool, answer a question, approve a plan, or reply
+// to Claude.
+export enum RequestKind { permission, question, plan, reply }
 
 // One limit as the hover panel shows it; Rust formats the texts. `used` is a fraction
 // in 0..1, or below 0 when unknown.
@@ -133,6 +134,13 @@ export struct OptionView {
     label: string,
     description: string,
     picked: bool,
+}
+
+// A step of Claude's plan; one taken out is struck through in `styled`.
+export struct StepView {
+    label: string,
+    styled: styled-text,
+    wanted: bool,
 }
 
 // A line of the hover panel's limits: a model group's title, or up to two limits side
@@ -959,6 +967,79 @@ component OptionButton inherits Rectangle {
 
     KeyTarget {
         radius: root.border-radius - 4px;
+        // Inside, since the list it scrolls in would cut a ring off.
+        gap: -2px;
+        acted => {
+            root.clicked();
+        }
+    }
+    touch := TouchArea {
+        enabled: root.armed;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A step of Claude's plan: a tick box and its words. A click takes it out of the plan, or
+// puts it back.
+component PlanStep inherits Rectangle {
+    in property <StepView> step;
+    in property <bool> armed: true;
+    // Fades in as `progress` runs from 0 to 1, like the card's buttons.
+    in property <float> progress: 1;
+    callback clicked();
+    private property <length> box: 18px * Theme.text-scale;
+    height: max(words.preferred-height, self.box) + 8px * Theme.text-scale;
+    opacity: self.armed ? 1 : 0.35 + 0.65 * clamp(self.progress, 0, 1);
+    accessible-role: checkbox;
+    accessible-label: self.step.label;
+    accessible-checkable: true;
+    accessible-checked: self.step.wanted;
+    accessible-enabled: self.armed;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Rectangle {
+        x: -6px;
+        width: parent.width + 12px;
+        border-radius: 8px;
+        background: touch.pressed ? Theme.press : touch.has-hover && root.armed ? Theme.track : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    Rectangle {
+        x: 0;
+        y: 4px * Theme.text-scale;
+        width: root.box;
+        height: self.width;
+        border-radius: 5px * Theme.text-scale;
+        border-width: root.step.wanted ? 0 : 1.5px;
+        border-color: Theme.muted;
+        background: root.step.wanted ? Theme.allow : transparent;
+        if root.step.wanted: Path {
+            viewbox-width: 16;
+            viewbox-height: 16;
+            stroke: Theme.on-fill;
+            stroke-width: 2px * Theme.text-scale;
+            commands: "M4.5 8.5 L7 11 L11.5 5.5";
+        }
+    }
+    // Placed by hand, so the words know their width and the step grows with their lines.
+    words := VerticalLayout {
+        x: root.box + 9px * Theme.text-scale;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - self.x;
+        height: self.preferred-height;
+        StyledText {
+            text: root.step.styled;
+            default-color: root.step.wanted ? Theme.code-text : Theme.muted;
+            default-font-family: Theme.font;
+            default-font-size: Theme.size-value;
+        }
+    }
+    KeyTarget {
+        radius: 8px;
         // Inside, since the list it scrolls in would cut a ring off.
         gap: -2px;
         acted => {
@@ -1881,6 +1962,22 @@ export component Notch inherits Window {
     callback option-picked(int, int);
     callback question-confirmed(int);
 
+    // Claude's plan: what it is called, or empty, and its steps to tick; without steps, all
+    // of it as Claude wrote it.
+    in property <string> plan-title;
+    in property <[StepView]> plan-steps;
+    in property <string> plan-text;
+    // The main button, "Approve" while the plan is whole, else "Send back without step 4".
+    in property <string> plan-answer;
+    in property <bool> plan-whole;
+    callback step-toggled(int, int);
+    callback plan-answered(int);
+    function toggle-step(index: int) {
+        if self.request-armed {
+            self.step-toggled(self.request-id, index);
+        }
+    }
+
     // Claude finished its turn: its last message, and a box to answer it from the notch.
     in property <string> reply-message;
     // What the turn came to, such as "12 min", "3 files" and "14 commands"; may be empty.
@@ -1973,6 +2070,7 @@ export component Notch inherits Window {
         // It starts at its top, however far the last one was scrolled.
         code.content-y = 0;
         options-scroll.offset = 0;
+        plan-scroll.offset = 0;
         // A card that arrives under the pointer is already being looked at.
         self.reply-touched = self.hovered;
         self.reply-waited = 0;
@@ -2084,12 +2182,19 @@ export component Notch inherits Window {
                 : event.text == Key.PageUp ? 4 : -4) * self.scroll-step);
             return accept;
         }
-        if self.has-request && self.request-kind == RequestKind.question && !event.repeat
+        if self.has-request && !event.repeat
                 && event.text.character-count == 1 && event.text.is-float()
                 && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
-                && event.text.to-float() >= 1 && event.text.to-float() <= self.question-options.length {
-            self.pick(event.text.to-float() - 1);
-            return accept;
+                && event.text.to-float() >= 1 {
+            if self.request-kind == RequestKind.question
+                    && event.text.to-float() <= self.question-options.length {
+                self.pick(event.text.to-float() - 1);
+                return accept;
+            }
+            if self.request-kind == RequestKind.plan && event.text.to-float() <= self.plan-steps.length {
+                self.toggle-step(event.text.to-float() - 1);
+                return accept;
+            }
         }
         return reject;
     }
@@ -2106,6 +2211,8 @@ export component Notch inherits Window {
             code.content-y = self.scrolled(code.content-y + by, code.height, code.content-height);
         } else if self.request-kind == RequestKind.question {
             options-scroll.offset = self.scrolled(options-scroll.offset + by, options-scroll.height, options-scroll.content-length);
+        } else if self.request-kind == RequestKind.plan {
+            plan-scroll.offset = self.scrolled(plan-scroll.offset + by, plan-scroll.height, plan-scroll.content-length);
         }
     }
     pure function scrolled(to: length, room: length, content: length) -> length {
@@ -2615,6 +2722,7 @@ export component Notch inherits Window {
     private property <length> card-room: self.fixed-height - 2 * self.shoulder-reach-max;
     private property <length> request-height: min(self.card-room,
         self.request-kind == RequestKind.question ? question-view.preferred-height
+            : self.request-kind == RequestKind.plan ? plan-view.preferred-height
             : self.request-kind == RequestKind.reply ? reply-view.preferred-height
             : request-view.preferred-height);
     private property <length> drawn-request-height: self.request-height;
@@ -3664,6 +3772,114 @@ export component Notch inherits Window {
             }
         }
 
+        plan-view := VerticalLayout {
+            opacity: 0;
+            visible: self.opacity > 0;
+            x: root.pinned-x(self.width) + root.rise-x(self.opacity);
+            y: root.pinned-y(self.height) + root.rise-y(self.opacity);
+            width: root.request-width;
+            height: root.request-height;
+            alignment: start;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 13px;
+            padding-bottom: 8px;
+            spacing: 10px;
+            accessible-role: groupbox;
+            accessible-label: root.plan-title != "" ? "Claude has a plan: \{root.plan-title}" : "Claude has a plan";
+            accessible-description: root.plan-text;
+
+            CardHead {
+                provider: Provider.claude;
+                fraction: root.used-by(Provider.claude);
+                title: "Claude has a plan";
+                project: root.request-project;
+                more: root.request-more;
+                seconds: root.request-left;
+            }
+
+            if root.plan-title != "": Text {
+                text: root.plan-title;
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: Theme.size-large;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+
+            // Scrolls when the plan is too tall for the window.
+            plan-scroll := Scroller {
+                preferred-height: plan-body.preferred-height;
+                min-height: min(plan-body.preferred-height, 120px);
+                content-length: plan-body.preferred-height;
+                thumb-x: self.width + 7px;
+                plan-body := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    for step[index] in root.plan-steps: PlanStep {
+                        step: step;
+                        armed: root.request-armed;
+                        progress: root.arming;
+                        clicked => {
+                            root.toggle-step(index);
+                        }
+                    }
+                    if root.plan-steps.length == 0: Text {
+                        text: root.plan-text;
+                        color: Theme.code-text;
+                        font-family: Theme.font;
+                        font-size: Theme.size-value;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 6px * Theme.text-scale;
+                PillButton {
+                    width: root.card-inner;
+                    height: 32px * Theme.text-scale;
+                    label: root.plan-answer;
+                    primary: root.plan-whole;
+                    fill: Theme.allow;
+                    ink: root.plan-whole ? Theme.on-fill : Theme.good;
+                    armed: root.request-armed;
+                    progress: root.arming;
+                    clicked => {
+                        if root.request-armed {
+                            root.plan-answered(root.request-id);
+                        }
+                    }
+                }
+                PillButton {
+                    width: root.card-inner;
+                    height: 32px * Theme.text-scale;
+                    label: "Keep planning";
+                    ink: Theme.bad;
+                    armed: root.request-armed;
+                    progress: root.arming;
+                    clicked => {
+                        root.decide(root.request-id, Choice.deny);
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    LinkButton {
+                        label: "Open in app";
+                        armed: root.request-armed;
+                        progress: root.arming;
+                        clicked => {
+                            root.decide(root.request-id, Choice.ask-in-app);
+                        }
+                    }
+                }
+            }
+
+            if root.request-more > 0: QueueDots {
+                more: root.request-more;
+            }
+        }
+
         reply-view := VerticalLayout {
             opacity: 0;
             visible: self.opacity > 0;
@@ -3967,6 +4183,7 @@ export component Notch inherits Window {
                 detail.opacity: 0;
                 request-view.opacity: root.request-kind == RequestKind.permission ? root.card-fresh : 0;
                 question-view.opacity: root.request-kind == RequestKind.question ? root.card-fresh : 0;
+                plan-view.opacity: root.request-kind == RequestKind.plan ? root.card-fresh : 0;
                 reply-view.opacity: root.request-kind == RequestKind.reply ? root.card-fresh : 0;
                 in {
                     animate pill.width, pill.height {
@@ -3974,7 +4191,7 @@ export component Notch inherits Window {
                         easing: spring(0.2);
                     }
                     animate idle-row.opacity, detail.opacity { duration: Theme.quick; }
-                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
+                    animate request-view.opacity, question-view.opacity, plan-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
                 out {
                     animate pill.width, pill.height {
@@ -3982,7 +4199,7 @@ export component Notch inherits Window {
                         duration: Theme.morph-out;
                         easing: spring(0);
                     }
-                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.quick; }
+                    animate request-view.opacity, question-view.opacity, plan-view.opacity, reply-view.opacity { duration: Theme.quick; }
                     animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
             }
@@ -3993,15 +4210,16 @@ export component Notch inherits Window {
                 detail.opacity: 0;
                 request-view.opacity: root.request-kind == RequestKind.permission ? root.card-fresh : 0;
                 question-view.opacity: root.request-kind == RequestKind.question ? root.card-fresh : 0;
+                plan-view.opacity: root.request-kind == RequestKind.plan ? root.card-fresh : 0;
                 reply-view.opacity: root.request-kind == RequestKind.reply ? root.card-fresh : 0;
                 in {
                     animate pill.width, pill.height { duration: Theme.morph; easing: spring(0); }
                     animate idle-row.opacity, detail.opacity { duration: Theme.quick; }
-                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
+                    animate request-view.opacity, question-view.opacity, plan-view.opacity, reply-view.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
                 out {
                     animate pill.width, pill.height { duration: Theme.morph-out; easing: spring(0); }
-                    animate request-view.opacity, question-view.opacity, reply-view.opacity { duration: Theme.quick; }
+                    animate request-view.opacity, question-view.opacity, plan-view.opacity, reply-view.opacity { duration: Theme.quick; }
                     animate idle-row.opacity { duration: Theme.fade; delay: Theme.quick; easing: cubic-bezier(0.2, 0, 0, 1); }
                 }
             }

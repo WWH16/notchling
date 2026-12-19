@@ -26,8 +26,15 @@ const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 /// Message Claude sees when a request is denied from the notch.
 const DENY_MESSAGE: &str = "The user denied this from the notchling overlay.";
 
+/// What Claude reads when the user turns down its plan on the notch.
+const KEEP_PLANNING_MESSAGE: &str = "The user read this plan on the notchling overlay and \
+    wants to keep planning. Do not carry it out yet; ask what they would like to change.";
+
 /// The tool Claude uses to ask the user to pick among options.
 const ASK_USER_QUESTION: &str = "AskUserQuestion";
+
+/// The tool Claude presents a plan with, to leave plan mode once the user approves it.
+pub const EXIT_PLAN_MODE: &str = "ExitPlanMode";
 
 /// Put in front of a reply typed on the notch, so Claude takes it as the user's next
 /// message rather than as a note from a hook.
@@ -108,7 +115,7 @@ fn activity_text(tool: &str, input: &Value) -> Option<String> {
         })
     };
     let activity = match tool {
-        ASK_USER_QUESTION => return None,
+        ASK_USER_QUESTION | EXIT_PLAN_MODE => return None,
         "TodoWrite" => input
             .get("todos")?
             .as_array()?
@@ -235,6 +242,15 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
             answerable.then(|| Event::Question {
                 origin: with_window(origin),
                 questions,
+            })
+        }
+        // Without its text, which Claude Code adds from the plan's file, there is nothing
+        // to show, and Claude Code's own dialog asks.
+        "PermissionRequest" if input.tool_name == EXIT_PLAN_MODE => {
+            let plan = input.tool_input["plan"].as_str()?.trim();
+            (!plan.is_empty()).then(|| Event::Plan {
+                origin: with_window(origin),
+                plan: plan.to_owned(),
             })
         }
         "PermissionRequest" => Some(Event::PermissionRequest {
@@ -434,10 +450,46 @@ pub(crate) fn project_name(cwd: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Keeps Claude planning, with `message` as the reason it reads.
+fn plan_denied(message: &str) -> Value {
+    json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "decision": { "behavior": "deny", "message": message },
+        }
+    })
+}
+
+/// What Claude reads when the user took `steps` out of its plan on the notch.
+fn without_steps(steps: &[String]) -> String {
+    let named: Vec<String> = steps.iter().map(|step| format!("\"{step}\"")).collect();
+    let (these, them) = match steps.len() {
+        1 => ("this step", "it"),
+        _ => ("these steps", "them"),
+    };
+    format!(
+        "The user read this plan on the notchling overlay and wants it without {these}: {}. \
+         Take {them} out of the plan, then present it again.",
+        named.join(", ")
+    )
+}
+
 /// The JSON Claude Code expects for the notch's reply to `input`, or `None` to show its
 /// own dialog. A question's answers echo the tool input, as `updatedInput` replaces it.
 fn decision_output(input: &HookInput, decision: Decision) -> Option<String> {
+    let is_plan = input.tool_name == EXIT_PLAN_MODE;
     let output = match (input.hook_event_name.as_str(), decision) {
+        // Claude Code takes a plan as approved only along with its input.
+        ("PermissionRequest", Decision::Allow) if is_plan => json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PermissionRequest",
+                "decision": { "behavior": "allow", "updatedInput": input.tool_input },
+            }
+        }),
+        ("PermissionRequest", Decision::Deny) if is_plan => plan_denied(KEEP_PLANNING_MESSAGE),
+        ("PermissionRequest", Decision::WithoutSteps { steps }) if is_plan => {
+            plan_denied(&without_steps(&steps))
+        }
         ("PermissionRequest", Decision::Allow) => json!({
             "hookSpecificOutput": {
                 "hookEventName": "PermissionRequest",
@@ -497,6 +549,50 @@ mod tests {
 
     fn event_for(json: &str) -> Option<Event> {
         to_event(&fixture(json), || vec![42])
+    }
+
+    #[test]
+    fn a_plan_is_asked_about_and_answered() {
+        let request = |plan: &str| {
+            fixture(
+                &json!({
+                    "hook_event_name": "PermissionRequest",
+                    "session_id": "s",
+                    "cwd": "C:/work/shop-api",
+                    "tool_name": "ExitPlanMode",
+                    "tool_input": { "plan": plan, "planFilePath": "C:/plans/dark.md" },
+                })
+                .to_string(),
+            )
+        };
+        assert!(to_event(&request(" "), || vec![42]).is_none(), "no text");
+        let input = request("1. One\n2. Two");
+        let Some(Event::Plan { origin, plan }) = to_event(&input, || vec![42]) else {
+            panic!("a plan gets its own card");
+        };
+        assert_eq!(plan, "1. One\n2. Two");
+        assert_eq!(origin.ancestors, [42]);
+
+        let output = |decision| -> Value {
+            let text = decision_output(&input, decision).expect("answered");
+            let output: Value = serde_json::from_str(&text).expect("valid JSON");
+            output["hookSpecificOutput"]["decision"].clone()
+        };
+        let approved = output(Decision::Allow);
+        assert_eq!(approved["behavior"], "allow");
+        assert_eq!(approved["updatedInput"], input.tool_input, "echoed whole");
+        let denied = output(Decision::Deny);
+        assert_eq!(denied["behavior"], "deny");
+        assert_eq!(denied["message"], KEEP_PLANNING_MESSAGE);
+        let steps = vec!["Two".to_owned()];
+        let sent_back = output(Decision::WithoutSteps { steps });
+        assert_eq!(sent_back["behavior"], "deny");
+        assert_eq!(
+            sent_back["message"],
+            "The user read this plan on the notchling overlay and wants it without this \
+             step: \"Two\". Take it out of the plan, then present it again."
+        );
+        assert_eq!(decision_output(&input, Decision::AskInApp), None);
     }
 
     #[test]

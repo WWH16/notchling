@@ -251,6 +251,17 @@ fn here_document_length(body: &str, end: &str) -> usize {
     length
 }
 
+/// `text` with a line through it, or plain if it would not read exactly the same.
+#[must_use]
+pub fn struck(text: &str) -> StyledText {
+    let plain = StyledText::from_plain_text(text);
+    let exact = StyledText::from_markdown(&escaped(text)).is_ok_and(|read| read == plain);
+    match StyledText::from_markdown(&format!("~~{}~~", escaped(text))) {
+        Ok(struck) if exact => struck,
+        _ => plain,
+    }
+}
+
 /// `text` with everything but letters and digits as character references, so that none of
 /// it is markup.
 fn escaped(text: &str) -> String {
@@ -376,6 +387,14 @@ mod tests {
             let read = StyledText::from_markdown(&escaped(text)).expect("only references");
             assert_eq!(read, StyledText::from_plain_text(text), "{text:?}");
         }
+    }
+
+    #[test]
+    fn text_is_struck_through_unless_it_would_change() {
+        let plain = StyledText::from_plain_text;
+        assert_ne!(struck("Test both themes"), plain("Test both themes"));
+        assert_ne!(struck("(a) ~b~ <c>"), plain("(a) ~b~ <c>"));
+        assert_eq!(struck("a \0"), plain("a \0"));
     }
 
     #[test]

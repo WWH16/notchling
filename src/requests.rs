@@ -6,6 +6,8 @@ use std::mem;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
+use crate::hook::EXIT_PLAN_MODE;
+use crate::plan::Plan;
 use crate::protocol::{Agent, Decision, Question};
 
 /// Identifies one request for the lifetime of the notch.
@@ -55,6 +57,9 @@ pub enum Ask {
     /// Claude asks the user to pick among options, answered with
     /// [`Decision::Answered`].
     Questions(Vec<Question>),
+    /// Claude asks to carry out its plan, answered with [`Plan::answer`] or
+    /// [`Decision::Deny`].
+    Plan(Plan),
     /// The agent finished its turn and the user may reply, with [`Decision::Replied`].
     Reply {
         /// The agent's final reply of the turn.
@@ -145,6 +150,16 @@ impl Requests {
         true
     }
 
+    /// The plan request `id` asks about, to take its steps out; `None` when it asks
+    /// something else or is gone.
+    pub fn plan_mut(&mut self, id: RequestId) -> Option<&mut Plan> {
+        let pending = self.queue.iter_mut().find(|pending| pending.id == id)?;
+        match &mut pending.request.ask {
+            Ask::Plan(plan) => Some(plan),
+            Ask::Permission { .. } | Ask::Questions(_) | Ask::Reply { .. } => None,
+        }
+    }
+
     /// Drops request `id` without answering, e.g. because its hook went away.
     pub fn remove(&mut self, id: RequestId) -> bool {
         self.take(id).is_some()
@@ -160,6 +175,8 @@ impl Requests {
                     detail: asked_detail,
                     ..
                 } => asked_tool == tool && asked_detail == detail,
+                // A session has one plan at a time.
+                Ask::Plan(_) => tool == EXIT_PLAN_MODE,
                 // Answered before the tool runs, so a settled call is never one waiting here.
                 Ask::Questions(_) | Ask::Reply { .. } => false,
             };

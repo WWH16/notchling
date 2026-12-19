@@ -77,6 +77,13 @@ pub enum Event {
         origin: Origin,
         questions: Vec<Question>,
     },
+    /// Claude has a plan and asks to carry it out, through its `ExitPlanMode` tool; the
+    /// hook waits for a [`Decision`].
+    Plan {
+        origin: Origin,
+        /// The whole plan, in Markdown.
+        plan: String,
+    },
     /// Claude is waiting for the user, e.g. idle or asking a question.
     NeedsInput { origin: Origin, message: String },
     /// The agent finished its turn; the hook waits for a [`Decision::Replied`] that
@@ -123,6 +130,7 @@ impl Event {
             Self::ShowPanel => None,
             Self::PermissionRequest { origin, .. }
             | Self::Question { origin, .. }
+            | Self::Plan { origin, .. }
             | Self::NeedsInput { origin, .. }
             | Self::TaskDone { origin, .. }
             | Self::PromptSubmitted { origin }
@@ -138,7 +146,10 @@ impl Event {
     pub fn awaits_decision(&self) -> bool {
         matches!(
             self,
-            Self::PermissionRequest { .. } | Self::Question { .. } | Self::TaskDone { .. }
+            Self::PermissionRequest { .. }
+                | Self::Question { .. }
+                | Self::Plan { .. }
+                | Self::TaskDone { .. }
         )
     }
 }
@@ -176,7 +187,7 @@ pub struct QuestionOption {
     pub description: String,
 }
 
-/// The notch's answer to a [`Event::PermissionRequest`] or an [`Event::Question`].
+/// The notch's answer to an event whose hook waits for one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
@@ -190,6 +201,10 @@ pub enum Decision {
     /// question are joined with ", ", as Claude Code expects.
     Answered {
         answers: BTreeMap<String, String>,
+    },
+    /// The plan goes back to Claude, to be presented again without these steps.
+    WithoutSteps {
+        steps: Vec<String>,
     },
     /// The user's reply to a finished turn, which Claude takes as its next message.
     Replied {

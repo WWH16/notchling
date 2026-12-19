@@ -963,6 +963,16 @@ Each one had five designs, drawn on all four edges.
   hour. A new `SessionEnd` hook takes a closed session off the list, so the hooks have to
   be added once more. Checked offscreen on all four edges, in light mode, with large text
   and in a contrast theme. Commit `feat: list every session in the panel`.
+- [x] **20.6** Claude's plan on a card, with a tick box per step. All ticked, the button says
+  "Approve"; with a step unticked it says "Send back without step 4", and the hook denies
+  the plan with a message that names the steps to leave out. "Keep planning" denies it
+  too. `plan.rs` reads the steps from the plan's Markdown: numbered headings, then a
+  numbered list, then bullets under a heading such as "Changes"; a plan without any is
+  shown whole. It comes through the `PermissionRequest` hook that is there already, since
+  naming `ExitPlanMode` in a matcher would turn off Claude Code's `/plan` sidebar. Steps
+  change in place, so the keyboard stays on the one just ticked. Checked offscreen on all
+  four edges, with clicks and keys, with large text and in a contrast theme; not yet with
+  a live plan. Commit `feat: approve a plan step by step`.
 
 ## Deviations from SPEC.md
 

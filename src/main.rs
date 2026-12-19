@@ -12,6 +12,7 @@ mod http;
 mod install;
 mod mark;
 mod pipe;
+mod plan;
 mod process;
 mod protocol;
 mod requests;
@@ -1641,6 +1642,32 @@ fn serve_hooks(
     });
 
     let weak = notch.as_weak();
+    let planned = Arc::clone(&requests);
+    notch.on_step_toggled(move |id, step| {
+        let (Some(notch), Ok(step)) = (weak.upgrade(), usize::try_from(step)) else {
+            return;
+        };
+        let mut requests = planned.lock().expect("requests lock poisoned");
+        if let Some(plan) = requests.plan_mut(RequestId::from_ui(id)) {
+            plan.toggle(step);
+        }
+        show_requests(&notch, &mut requests);
+    });
+    let weak = notch.as_weak();
+    let planned = Arc::clone(&requests);
+    notch.on_plan_answered(move |id| {
+        let Some(notch) = weak.upgrade() else {
+            return;
+        };
+        let id = RequestId::from_ui(id);
+        let mut requests = planned.lock().expect("requests lock poisoned");
+        if let Some(answer) = requests.plan_mut(id).map(|plan| plan.answer()) {
+            requests.decide(id, answer);
+        }
+        show_requests(&notch, &mut requests);
+    });
+
+    let weak = notch.as_weak();
     let replied = Arc::clone(&requests);
     let working = Arc::clone(&awake);
     let replied_to = Arc::clone(sessions);
@@ -1854,7 +1881,10 @@ fn serve_hooks(
             }
             // The server turns these into `Update::Requests`.
             Update::Session(
-                Event::PermissionRequest { .. } | Event::Question { .. } | Event::ShowPanel,
+                Event::PermissionRequest { .. }
+                | Event::Question { .. }
+                | Event::Plan { .. }
+                | Event::ShowPanel,
             ) => {}
         });
     });
@@ -1887,8 +1917,27 @@ fn show_activity(notch: &Notch, awake: &KeepAwake, all: &Mutex<Sessions>) {
     show_sessions(notch, &lock_sessions(all).listed(awake, now));
 }
 
-/// Lists `sessions` in the panel. A row that changes keeps its place on screen, so one
-/// under the pointer stays lit while its time ticks.
+/// `shown` with `views` put into its rows one by one. A row that changes so keeps its place
+/// on screen, with the pointer's light and the keyboard on it.
+fn updated_rows<T: Clone + PartialEq + 'static>(shown: ModelRc<T>, views: Vec<T>) -> ModelRc<T> {
+    let Some(model) = shown.as_any().downcast_ref::<VecModel<T>>() else {
+        // Slint starts with an empty model of its own.
+        return ModelRc::new(VecModel::from(views));
+    };
+    while model.row_count() > views.len() {
+        model.remove(model.row_count() - 1);
+    }
+    for (row, view) in views.into_iter().enumerate() {
+        match model.row_data(row) {
+            Some(old) if old == view => {}
+            Some(_) => model.set_row_data(row, view),
+            None => model.push(view),
+        }
+    }
+    shown
+}
+
+/// Lists `sessions` in the panel.
 fn show_sessions(notch: &Notch, sessions: &[Listed]) {
     let running = sessions
         .iter()
@@ -1896,23 +1945,8 @@ fn show_sessions(notch: &Notch, sessions: &[Listed]) {
         .count();
     notch.set_sessions_running(i32::try_from(running).unwrap_or(i32::MAX));
 
-    let views = sessions.iter().map(session_view);
-    let model = notch.get_sessions();
-    let Some(model) = model.as_any().downcast_ref::<VecModel<ui::SessionView>>() else {
-        // Slint starts with an empty model of its own.
-        notch.set_sessions(ModelRc::new(views.collect::<VecModel<_>>()));
-        return;
-    };
-    for (row, view) in views.enumerate() {
-        match model.row_data(row) {
-            Some(shown) if shown == view => {}
-            Some(_) => model.set_row_data(row, view),
-            None => model.push(view),
-        }
-    }
-    while model.row_count() > sessions.len() {
-        model.remove(model.row_count() - 1);
-    }
+    let views = sessions.iter().map(session_view).collect();
+    notch.set_sessions(updated_rows(notch.get_sessions(), views));
 }
 
 fn session_view(session: &Listed) -> ui::SessionView {
@@ -2195,19 +2229,23 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
 /// `None` otherwise.
 fn unseen_permission_text(notch: &Notch, requests: &Requests) -> Option<String> {
     let front = requests.front()?;
-    let Ask::Permission { tool, .. } = &front.request.ask else {
-        return None;
+    let wants = match &front.request.ask {
+        Ask::Permission { tool, .. } => format!("wants to use {tool}"),
+        Ask::Plan(_) => "has a plan".to_owned(),
+        Ask::Questions(_) | Ask::Reply { .. } => return None,
     };
     let shown = notch.get_has_request() && notch.get_request_id() == front.id.to_ui();
     (!shown && !process::window_in_front(&front.request.ancestors))
-        .then(|| permission_toast_text(front.request.agent, tool, &front.request.project))
+        .then(|| permission_toast_text(front.request.agent, &wants, &front.request.project))
 }
 
-fn permission_toast_text(agent: Agent, tool: &str, project: &str) -> String {
+/// "Claude wants to use Bash in shop-api", for an agent that `wants` something.
+fn permission_toast_text(agent: Agent, wants: &str, project: &str) -> String {
+    let name = agent.name();
     if project.is_empty() {
-        format!("{} wants to use {tool}", agent.name())
+        format!("{name} {wants}")
     } else {
-        format!("{} wants to use {tool} in {project}", agent.name())
+        format!("{name} {wants} in {project}")
     }
 }
 
@@ -2256,6 +2294,28 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
             show_question(notch, questions, &progress);
             notch.set_request_kind(RequestKind::Question);
             Some(progress)
+        }
+        Ask::Plan(plan) => {
+            let steps: Vec<ui::StepView> = plan
+                .steps
+                .iter()
+                .map(|step| ui::StepView {
+                    label: step.label.as_str().into(),
+                    styled: if step.wanted {
+                        StyledText::from_plain_text(&step.label)
+                    } else {
+                        shell::struck(&step.label)
+                    },
+                    wanted: step.wanted,
+                })
+                .collect();
+            notch.set_plan_title(plan.title.as_str().into());
+            notch.set_plan_steps(updated_rows(notch.get_plan_steps(), steps));
+            notch.set_plan_text(plan.text.as_str().into());
+            notch.set_plan_answer(plan.answer_label().into());
+            notch.set_plan_whole(plan.answer() == Decision::Allow);
+            notch.set_request_kind(RequestKind::Plan);
+            None
         }
         Ask::Reply { message, tally } => {
             notch.set_reply_message(message.as_str().into());
@@ -2325,7 +2385,7 @@ fn answer_question(
         Some(front) if front.id == id => match &front.request.ask {
             // Cloned so the progress can change while the questions are read.
             Ask::Questions(questions) => questions.clone(),
-            Ask::Permission { .. } | Ask::Reply { .. } => return,
+            Ask::Permission { .. } | Ask::Plan(_) | Ask::Reply { .. } => return,
         },
         _ => return,
     };
@@ -2707,11 +2767,11 @@ mod tests {
     #[test]
     fn permission_toasts_name_the_tool_and_project() {
         assert_eq!(
-            permission_toast_text(Agent::Claude, "Bash", "notchling"),
+            permission_toast_text(Agent::Claude, "wants to use Bash", "notchling"),
             "Claude wants to use Bash in notchling"
         );
         assert_eq!(
-            permission_toast_text(Agent::Claude, "Edit", ""),
+            permission_toast_text(Agent::Claude, "wants to use Edit", ""),
             "Claude wants to use Edit"
         );
     }

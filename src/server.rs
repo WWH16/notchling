@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::pipe::{self, Listener};
+use crate::plan::Plan;
 use crate::protocol::{self, Decision, Event, Origin};
 use crate::requests::{Ask, Request, RequestId, Requests};
 use crate::turns::Turns;
@@ -97,6 +98,12 @@ fn handle(
                 origin,
                 Ask::Questions(questions),
             );
+        }
+        // Approving a plan is the user's, even while tool requests are allowed by
+        // themselves.
+        Event::Plan { origin, plan } => {
+            let ask = Ask::Plan(Plan::parse(&plan));
+            wait_for_answer(connection, requests, notify, origin, ask);
         }
         Event::ToolSettled {
             origin,

@@ -83,6 +83,7 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
             origin,
             tool: input.tool_name.clone(),
             detail: hook::tool_detail(&input.tool_input),
+            step: None,
         }),
         HookEvent::AfterAgent => Some(Event::TaskDone {
             origin: with_window(origin),

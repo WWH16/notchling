@@ -11,6 +11,7 @@ use crate::config::Config;
 use crate::pipe::{self, Listener};
 use crate::protocol::{self, Decision, Event, Origin};
 use crate::requests::{Ask, Request, RequestId, Requests};
+use crate::turns::Turns;
 
 /// How often a waiting request checks whether its hook process is still there.
 const DISCONNECT_CHECK: Duration = Duration::from_millis(250);
@@ -41,13 +42,15 @@ pub fn spawn(
     requests: Arc<Mutex<Requests>>,
     notify: impl Fn(Update) + Send + Clone + 'static,
 ) {
+    let turns = Arc::new(Mutex::new(Turns::default()));
     thread::spawn(move || {
         loop {
             match listener.accept() {
                 Ok(connection) => {
                     let requests = Arc::clone(&requests);
+                    let turns = Arc::clone(&turns);
                     let notify = notify.clone();
-                    thread::spawn(move || handle(&connection, &requests, &notify));
+                    thread::spawn(move || handle(&connection, &requests, &turns, &notify));
                 }
                 Err(_) => thread::sleep(ACCEPT_RETRY),
             }
@@ -55,7 +58,12 @@ pub fn spawn(
     });
 }
 
-fn handle(connection: &File, requests: &Mutex<Requests>, notify: &impl Fn(Update)) {
+fn handle(
+    connection: &File,
+    requests: &Mutex<Requests>,
+    turns: &Mutex<Turns>,
+    notify: &impl Fn(Update),
+) {
     let Ok(Some(event)) = protocol::read_line::<Event>(&mut BufReader::new(connection)) else {
         return;
     };
@@ -94,7 +102,11 @@ fn handle(connection: &File, requests: &Mutex<Requests>, notify: &impl Fn(Update
             origin,
             tool,
             detail,
+            step,
         } => {
+            if let Some(step) = step.clone() {
+                lock_turns(turns).took(&origin.session_id, step);
+            }
             if lock(requests).settle(&origin.session_id, &tool, &detail) > 0 {
                 notify(Update::Requests);
             }
@@ -103,6 +115,7 @@ fn handle(connection: &File, requests: &Mutex<Requests>, notify: &impl Fn(Update
                 origin,
                 tool,
                 detail,
+                step,
             }));
         }
         Event::TaskDone { origin, message } => {
@@ -111,15 +124,22 @@ fn handle(connection: &File, requests: &Mutex<Requests>, notify: &impl Fn(Update
             lock(requests).settle_session(&origin.session_id);
             let ask = Ask::Reply {
                 message: message.clone(),
+                tally: lock_turns(turns).summary(&origin.session_id, Instant::now()),
             };
+            let session_id = origin.session_id.clone();
             let (id, decision) = queue(requests, origin.clone(), ask);
             notify(Update::Requests);
             // After queueing, so the UI finds the card, such as to drop it while the
             // notch hides behind a fullscreen app.
             notify(Update::Session(Event::TaskDone { origin, message }));
-            wait(connection, requests, notify, id, &decision);
+            let answer = wait(connection, requests, notify, id, &decision);
+            // Claude goes on with the reply as its next turn, with no prompt to say so.
+            if matches!(answer, Some(Decision::Replied { .. })) {
+                lock_turns(turns).started(session_id, Instant::now());
+            }
         }
         Event::PromptSubmitted { ref origin } => {
+            lock_turns(turns).started(origin.session_id.clone(), Instant::now());
             // A prompt typed in Claude Code answers the session's reply card.
             if lock(requests).settle_session(&origin.session_id) > 0 {
                 notify(Update::Requests);
@@ -159,32 +179,36 @@ fn queue(requests: &Mutex<Requests>, origin: Origin, ask: Ask) -> (RequestId, Re
     (lock(requests).push(request, expires, reply), decision)
 }
 
-/// Writes the answer to request `id` back to its hook, or drops the request once the
-/// hook goes away.
+/// Writes the answer to request `id` back to its hook and returns it, or drops the request
+/// once the hook goes away.
 fn wait(
     connection: &File,
     requests: &Mutex<Requests>,
     notify: &impl Fn(Update),
     id: RequestId,
     decision: &Receiver<Decision>,
-) {
+) -> Option<Decision> {
     loop {
         match decision.recv_timeout(DISCONNECT_CHECK) {
             Ok(decision) => {
                 // A write failure means the hook already gave up; nothing to do.
                 let _ = protocol::write_line(&mut &*connection, &decision);
-                return;
+                return Some(decision);
             }
             Err(RecvTimeoutError::Timeout) if pipe::peer_closed(connection) => {
                 // The hook timed out or Claude Code cancelled it.
                 lock(requests).remove(id);
                 notify(Update::Requests);
-                return;
+                return None;
             }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Disconnected) => return None,
         }
     }
+}
+
+fn lock_turns(turns: &Mutex<Turns>) -> std::sync::MutexGuard<'_, Turns> {
+    turns.lock().expect("turns lock poisoned")
 }
 
 fn lock(requests: &Mutex<Requests>) -> std::sync::MutexGuard<'_, Requests> {

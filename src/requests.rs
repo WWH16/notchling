@@ -59,6 +59,8 @@ pub enum Ask {
     Reply {
         /// The agent's final reply of the turn.
         message: String,
+        /// What the turn came to, such as "12 min" and "3 files"; may be empty.
+        tally: Vec<String>,
     },
 }
 
@@ -353,6 +355,7 @@ mod tests {
             ancestors: Vec::new(),
             ask: Ask::Reply {
                 message: "Done.".to_owned(),
+                tally: Vec::new(),
             },
         }
     }

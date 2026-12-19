@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::config::Config;
 use crate::pipe;
 use crate::process;
-use crate::protocol::{self, Agent, Decision, Event, Origin, Question};
+use crate::protocol::{self, Agent, Decision, Event, Origin, Question, Step};
 use crate::shell::Shell;
 
 /// Largest stdin payload accepted from Claude Code or Gemini CLI.
@@ -267,8 +267,22 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
             origin,
             tool: input.tool_name.clone(),
             detail: tool_detail(&input.tool_input),
+            step: step(&input.hook_event_name, &input.tool_name, &input.tool_input),
         }),
         _ => None,
+    }
+}
+
+/// What a settled call of `tool` adds to its turn: a file it edited, or a command it ran.
+fn step(event: &str, tool: &str, input: &Value) -> Option<Step> {
+    let edited = |key: &str| {
+        let path = input[key].as_str().filter(|_| event == "PostToolUse")?;
+        Some(Step::File(path.to_owned()))
+    };
+    match tool {
+        "Edit" | "MultiEdit" | "Write" => edited("file_path"),
+        "NotebookEdit" => edited("notebook_path"),
+        _ => (Shell::of(tool).is_some() && event != "PermissionDenied").then_some(Step::Command),
     }
 }
 
@@ -670,6 +684,24 @@ mod tests {
                 (asked_tool.as_str(), asked_detail.as_str())
             );
         }
+    }
+
+    #[test]
+    fn only_edits_that_worked_and_commands_that_ran_count() {
+        let edit = json!({ "file_path": "C:/w/main.rs", "old_string": "a", "new_string": "b" });
+        let file = Some(Step::File("C:/w/main.rs".to_owned()));
+        assert_eq!(step("PostToolUse", "Edit", &edit), file);
+        assert_eq!(step("PostToolUse", "Write", &edit), file);
+        assert_eq!(step("PostToolUseFailure", "Edit", &edit), None);
+        assert_eq!(step("PostToolUse", "Read", &edit), None, "only looked at");
+
+        let run = json!({ "command": "npm test" });
+        assert_eq!(step("PostToolUse", "Bash", &run), Some(Step::Command));
+        assert_eq!(
+            step("PostToolUseFailure", "PowerShell", &run),
+            Some(Step::Command)
+        );
+        assert_eq!(step("PermissionDenied", "Bash", &run), None, "it never ran");
     }
 
     #[test]

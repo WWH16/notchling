@@ -96,6 +96,10 @@ pub enum Event {
         tool: String,
         /// Built the same way as a request's detail, so the two can be matched.
         detail: String,
+        /// What the call adds to its turn's tally; `None` for a call that adds nothing,
+        /// and from a hook older than this field.
+        #[serde(default)]
+        step: Option<Step>,
     },
     /// Claude Code is about to run a tool; `activity` says what it is doing in a few
     /// words, such as "Editing main.rs", for the panel to show.
@@ -119,6 +123,16 @@ impl Event {
             Self::PermissionRequest { .. } | Self::Question { .. } | Self::TaskDone { .. }
         )
     }
+}
+
+/// What a tool call adds to the tally of its turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// Claude edited this file itself; what a command changes is not known.
+    File(String),
+    /// Claude ran a shell command, whether or not it succeeded.
+    Command,
 }
 
 /// One question of an `AskUserQuestion` call, in the tool input's own shape.
@@ -252,6 +266,7 @@ mod tests {
                 origin: origin(),
                 tool: "Bash".to_owned(),
                 detail: "cargo build".to_owned(),
+                step: Some(Step::Command),
             },
         ];
         let mut wire = Vec::new();

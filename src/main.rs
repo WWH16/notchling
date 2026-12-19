@@ -25,6 +25,7 @@ mod status;
 mod system;
 mod toast;
 mod transcript;
+mod turns;
 mod usage;
 mod usage_history;
 mod window;
@@ -2028,8 +2029,10 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
             notch.set_request_kind(RequestKind::Question);
             Some(progress)
         }
-        Ask::Reply { message } => {
+        Ask::Reply { message, tally } => {
             notch.set_reply_message(message.as_str().into());
+            let chips: Vec<SharedString> = tally.iter().map(SharedString::from).collect();
+            notch.set_reply_chips(ModelRc::new(VecModel::from(chips)));
             notch.set_request_kind(RequestKind::Reply);
             None
         }

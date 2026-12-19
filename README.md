@@ -201,7 +201,10 @@ How a permission request works:
   options as buttons, one question at a time; tick several and press Send answers
   where Claude allows more than one. "Open in app" hands the question back to Claude Code, which is
   also where you type an answer of your own.
-- When Claude finishes a turn, the notch shows its last message with a reply box.
+- When Claude finishes a turn, the notch shows its last message with a reply box, under
+  what the turn came to: "12 min", "3 files", "14 commands". Files are those Claude edited
+  itself; what its commands changed is not known. A turn that began before notchling
+  started has no counts.
   Type and press Enter, and Claude carries on with your reply as its next message,
   without you switching to Claude Code. Start the reply with a slash command, such as
   `/simplify` or `/beautiful-rust:rust-best-practices tidy main.rs`, and Claude loads

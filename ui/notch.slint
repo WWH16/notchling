@@ -1671,6 +1671,8 @@ export component Notch inherits Window {
 
     // Claude finished its turn: its last message, and a box to answer it from the notch.
     in property <string> reply-message;
+    // What the turn came to, such as "12 min", "3 files" and "14 commands"; may be empty.
+    in property <[string]> reply-chips;
     in-out property <string> reply-text;
     // The reply typed; Claude takes it as the next message.
     callback reply-sent(int, string);
@@ -3432,6 +3434,14 @@ export component Notch inherits Window {
                 title: "\{root.request-agent-name} finished";
                 project: root.request-project;
                 more: root.request-more;
+            }
+
+            if root.reply-chips.length > 0: HorizontalLayout {
+                alignment: start;
+                spacing: 6px * Theme.text-scale;
+                for chip in root.reply-chips: Chip {
+                    text: chip;
+                }
             }
 
             // Claude's last message, scrolling when long.

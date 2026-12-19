@@ -936,6 +936,12 @@ Each one had five designs, drawn on all four edges.
   Permission requests and questions still show, since Claude waits on them, and so does
   "Allowed" after an answer. A restart ends the pause. Checked offscreen on all four
   edges. Commit `feat: pause alerts for an hour`.
+- [x] **20.2** What a turn came to, as chips on the finished card: "12 min", "3 files",
+  "14 commands". The hook that reports a settled call says whether it edited a file or ran
+  a command, and `turns.rs` counts from the prompt on, each file once. A count of zero
+  has no chip, and a turn whose start the notch did not see has none at all. Gemini sends
+  no prompt event, so its card has none either. Checked offscreen on all four edges.
+  Commit `feat: sum up the turn on the finished card`.
 
 ## Deviations from SPEC.md
 

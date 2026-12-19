@@ -120,7 +120,8 @@ screen edge as it fades in.
   upright along it, its readings stacked. It stays put next time. Turn on tucking in the
   settings and, on a side edge, it waits as a thin sliver until you point at it.
 - **Right-click** it to pick the provider shown (Claude, ChatGPT or Gemini, as many as
-  you track), open the settings, or quit. While notchling runs, its button also appears
+  you track), open the settings, or quit. While Claude Code has no hooks for this
+  notchling, "Add Claude Code hooks" is there too. While notchling runs, its button also appears
   on the Windows taskbar, where you can pin it for quick access.
 - **Open** on a "Needs your input" alert, or a click anywhere on it, brings that Claude
   Code window to the front. **Details** on a usage alert opens the panel on its provider.
@@ -148,7 +149,8 @@ Settings. That adds the running exe to your user's `Run` key; untick it to remov
 
 Permission requests and task alerts come from Claude Code hooks. When they are missing,
 or name another copy of the exe, notchling asks at start whether to add them; answer
-No and it stops asking. Settings shows whether they run this copy, with a button to
+No and it stops asking. The notch's right-click menu offers them for as long as they are
+missing, and Settings shows whether they run this copy, with a button to
 install or reinstall them, and saving a new permission wait updates them. Or add them
 yourself:
 

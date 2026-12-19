@@ -61,7 +61,7 @@ use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind};
 use usage::{Claude, Codex, ColourSteps, Crossing, Gemini, Provider, Reading, Thresholds, Usage};
 use usage_history::UsageHistory;
-use window::{Edge, MenuChoice, MessageKind, NotchWindow, Outline, Placement, Shortcut};
+use window::{Edge, MenuChoice, MenuItems, MessageKind, NotchWindow, Outline, Placement, Shortcut};
 use windows::Win32::Foundation::POINT;
 
 /// One frame at 60 Hz; how often to check whether the native window exists yet.
@@ -322,7 +322,13 @@ fn main() -> anyhow::Result<()> {
                 let pointer = window::cursor().filter(|_| !by_key);
                 let at =
                     pointer.unwrap_or_else(|| notch_center(&notch, menu_placement.borrow().edge));
-                let picked = window::show_menu(at, shown, &tracked);
+                let items = MenuItems {
+                    shown,
+                    tracked: &tracked,
+                    // A settings file that cannot be read counts too: the pick says why.
+                    hooks_missing: !install::hooks_point_here().unwrap_or(false),
+                };
+                let picked = window::show_menu(at, &items);
                 if by_key && matches!(picked, None | Some(MenuChoice::Show(_))) {
                     menu_window.activate();
                 }
@@ -333,6 +339,9 @@ fn main() -> anyhow::Result<()> {
                     }
                     Some(MenuChoice::Show(provider)) => {
                         select_provider(&notch, &menu_usages, &status_switch, Some(provider));
+                    }
+                    Some(MenuChoice::AddHooks) => {
+                        report_settings_change("Claude Code", "added to", install::install_hooks());
                     }
                     Some(MenuChoice::Settings) => open_settings(&notch),
                     None => {}
@@ -363,7 +372,7 @@ fn offer_hooks(config: &Config) {
     let question = "Show Claude Code's permission requests, questions and alerts on the notch?\n\n\
         This adds notchling's hooks to %USERPROFILE%\\.claude\\settings.json, after backing \
         it up. Your other settings and hooks are kept.\n\n\
-        Choose No to not be asked again; notchling.exe --install-hooks adds them later.";
+        Choose No to not be asked again; the notch's right-click menu adds them later.";
     if window::ask("notchling", question) {
         report_settings_change("Claude Code", "added to", install::install_hooks());
     } else {

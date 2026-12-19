@@ -126,6 +126,9 @@ const MENU_QUIT: usize = 1;
 /// Menu command id for [`MenuChoice::Settings`].
 const MENU_SETTINGS: usize = 2;
 
+/// Menu command id for [`MenuChoice::AddHooks`].
+const MENU_ADD_HOOKS: usize = 3;
+
 /// Menu command id of the first provider; the others follow in [`Provider::ALL`] order.
 const MENU_FIRST_PROVIDER: usize = 10;
 
@@ -178,8 +181,20 @@ pub fn play_request_sound() {
 pub enum MenuChoice {
     /// Show this provider's usage on the notch.
     Show(Provider),
+    /// Add the Claude Code hooks that send requests and alerts to the notch.
+    AddHooks,
     Settings,
     Quit,
+}
+
+/// What the right-click menu offers besides Settings and Quit.
+#[derive(Debug)]
+pub struct MenuItems<'a> {
+    /// The provider on the notch, marked among the `tracked` ones.
+    pub shown: Option<Provider>,
+    pub tracked: &'a [Provider],
+    /// Claude Code has no hooks for this exe, so the menu offers to add them.
+    pub hooks_missing: bool,
 }
 
 /// The cursor's screen position in physical pixels, if Windows reports it.
@@ -922,8 +937,7 @@ unsafe extern "system" fn notch_procedure(
     }
 }
 
-/// Shows the right-click menu at `at` on the screen, offering the `tracked` providers with
-/// `shown` marked as the one on the notch, and waits for a pick.
+/// Shows the right-click menu with `items` at `at` on the screen, and waits for a pick.
 ///
 /// The menu belongs to a hidden helper window, not the notch. A menu's owner has to be
 /// the foreground window, and activating the notch makes Windows paint a caption over
@@ -931,7 +945,7 @@ unsafe extern "system" fn notch_procedure(
 ///
 /// Returns `None` when the menu is dismissed or cannot be shown.
 #[must_use]
-pub fn show_menu(at: POINT, shown: Option<Provider>, tracked: &[Provider]) -> Option<MenuChoice> {
+pub fn show_menu(at: POINT, items: &MenuItems) -> Option<MenuChoice> {
     // SAFETY: the helper window and the menu are created, used and destroyed here on
     // this thread; the helper owns the menu while it tracks.
     let picked = unsafe {
@@ -951,7 +965,7 @@ pub fn show_menu(at: POINT, shown: Option<Provider>, tracked: &[Provider]) -> Op
         )
         .ok()?;
         let picked = CreatePopupMenu().ok().and_then(|menu| {
-            let picked = fill_menu(menu, shown, tracked).ok().and_then(|()| {
+            let picked = fill_menu(menu, items).ok().and_then(|()| {
                 // Without this the menu does not close when clicking elsewhere.
                 let _ = SetForegroundWindow(owner);
                 let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
@@ -969,6 +983,7 @@ pub fn show_menu(at: POINT, shown: Option<Provider>, tracked: &[Provider]) -> Op
     match picked {
         MENU_QUIT => Some(MenuChoice::Quit),
         MENU_SETTINGS => Some(MenuChoice::Settings),
+        MENU_ADD_HOOKS => Some(MenuChoice::AddHooks),
         id => id
             .checked_sub(MENU_FIRST_PROVIDER)
             .and_then(|index| Provider::ALL.get(index))
@@ -976,22 +991,17 @@ pub fn show_menu(at: POINT, shown: Option<Provider>, tracked: &[Provider]) -> Op
     }
 }
 
-/// Adds the `tracked` provider choices, with `shown` marked, Settings and Quit to an
-/// empty popup menu.
+/// Adds `items`, Settings and Quit to an empty popup menu.
 ///
 /// # Safety
 ///
 /// `menu` must be a live menu handle.
-unsafe fn fill_menu(
-    menu: HMENU,
-    shown: Option<Provider>,
-    tracked: &[Provider],
-) -> windows::core::Result<()> {
+unsafe fn fill_menu(menu: HMENU, items: &MenuItems) -> windows::core::Result<()> {
     // Each choice keeps its `Provider::ALL` index in its id, so a pick maps back.
     let listed: Vec<(usize, Provider)> = Provider::ALL
         .into_iter()
         .enumerate()
-        .filter(|(_, provider)| tracked.contains(provider))
+        .filter(|(_, provider)| items.tracked.contains(provider))
         .collect();
     let position = |index: usize| u32::try_from(index).expect("menu positions are small");
     // SAFETY: the caller guarantees `menu` is live; every string outlives its call.
@@ -1000,12 +1010,15 @@ unsafe fn fill_menu(
             let id = MENU_FIRST_PROVIDER + index;
             AppendMenuW(menu, MF_STRING, id, &HSTRING::from(provider.name()))?;
         }
-        if let Some(checked) = listed.iter().position(|&(_, p)| Some(p) == shown) {
+        if let Some(checked) = listed.iter().position(|&(_, p)| Some(p) == items.shown) {
             let last = position(listed.len() - 1);
             CheckMenuRadioItem(menu, 0, last, position(checked), MF_BYPOSITION.0)?;
         }
         if !listed.is_empty() {
             AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())?;
+        }
+        if items.hooks_missing {
+            AppendMenuW(menu, MF_STRING, MENU_ADD_HOOKS, w!("Add Claude Code hooks"))?;
         }
         AppendMenuW(menu, MF_STRING, MENU_SETTINGS, w!("Settings…"))?;
         AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit notchling"))
@@ -1163,6 +1176,29 @@ impl Outline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID};
+
+    #[test]
+    fn the_menu_offers_missing_hooks_above_settings() {
+        let ids = |hooks_missing| {
+            let items = MenuItems {
+                shown: Some(Provider::Claude),
+                tracked: &[Provider::Claude],
+                hooks_missing,
+            };
+            // SAFETY: the menu is created, read and destroyed here, and never shown.
+            unsafe {
+                let menu = CreatePopupMenu().expect("a menu needs no window");
+                fill_menu(menu, &items).expect("the menu is live");
+                let count = GetMenuItemCount(Some(menu));
+                let ids: Vec<u32> = (0..count).map(|at| GetMenuItemID(menu, at)).collect();
+                DestroyMenu(menu).expect("the menu is live");
+                ids
+            }
+        };
+        assert_eq!(ids(false), [10, 0, 2, 1]);
+        assert_eq!(ids(true), [10, 0, 3, 2, 1]);
+    }
 
     #[test]
     fn outline_leaves_out_the_space_beside_the_body() {

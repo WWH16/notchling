@@ -420,9 +420,10 @@ Answering requests:
   as numbered, filled rows with the question in weight. Buttons fade in while arming
   instead of the sweep, which drew a square block and hid the shortcut hint. Checked
   offscreen: permission, both question kinds, reply.
-- [ ] **10.21** "Add Claude Code hooks" in the right-click menu when they are missing
-  or name another exe, so a No on the start-up question is not final without the
-  command line.
+- [x] **10.21** "Add Claude Code hooks" in the right-click menu, above Settings, when they
+  are missing or name another exe, so a No on the start-up question is not final without
+  the command line; that question now says so. Picked from two places. Commit
+  `feat: add claude code hooks from the right-click menu`.
 - [x] **10.22** A global shortcut to open and pin the panel, opt-in like the request
   shortcuts: the notch never takes the keyboard, so today the panel is mouse-only.
   Done in 11.4.

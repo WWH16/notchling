@@ -852,6 +852,9 @@ dropped: those helpers clutter it, and one click could close Discord.
   run, under a hairline, and pointing at it opens the This PC card with them; before,
   that card and the servers could not be reached. Commit `fix: reach dev servers on a
   side edge without system readings`.
+- [x] **18.6** The stop test waits for the ended child to go, up to 5 s. Windows keeps a
+  process readable for a few milliseconds after it ends, so the test failed about one run
+  in four; Stop itself was right. Commit `test: wait for a stopped server's child to go`.
 
 ## Phase 19: One look on every edge
 

@@ -200,8 +200,8 @@ fn descendants(
     found
 }
 
-/// When process `pid` was created, in 100 ns ticks since 1601; `None` when it has ended
-/// or cannot be queried.
+/// When process `pid` was created, in 100 ns ticks since 1601; `None` when it is gone or
+/// cannot be queried. One that ended still reads until every handle to it is closed.
 fn created(pid: u32) -> Option<u64> {
     // SAFETY: the handle is owned by `OwnedHandle` and closed on drop.
     unsafe {
@@ -602,10 +602,14 @@ mod tests {
         assert!(stop(&listed(shell.id())));
         eprintln!("stop took {:?}", timer.elapsed());
         assert!(!shell.wait().expect("cmd ends").success());
-        assert_ne!(
-            created(child),
-            Some(child_created),
-            "ping outlived the shell that started it"
-        );
+        // Windows takes a few milliseconds to clear away a process that was ended.
+        let waited = Instant::now();
+        while created(child) == Some(child_created) {
+            assert!(
+                waited.elapsed() < Duration::from_secs(5),
+                "ping outlived the shell that started it"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }

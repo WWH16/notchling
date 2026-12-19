@@ -402,8 +402,13 @@ Answering requests:
   Picked from four designs. Commit `feat: say allowed or denied after an answer`.
 - [ ] **10.5** Live command in the pill: the running tool and a short argument ("npm test",
   "Edit LoginForm.tsx") from `PreToolUse` and `PostToolUse`, beside the timer.
-- [ ] **10.6** Coloured command in the code box: command, flags and quoted strings each
-  in their own colour.
+- [x] **10.6** Coloured command in the code box: commands orange, flags blue, quoted text
+  green, picked from four palettes. `shell.rs` knows Bash and PowerShell quoting,
+  here-documents and here-strings, and leaves keywords, variables and comments alone.
+  Slint's `StyledText` draws it, pixel for pixel as the plain text did. The text goes in
+  with every sign escaped, so a command cannot pass markup, and stays plain if it would
+  not read the same. A contrast theme keeps one colour. Gemini's shell gets the prompt
+  sign too. Commit `feat: colour the command on a permission card`.
 - [x] **10.7** Diff preview for Edit and Write requests: the file and the changed lines,
   added and removed, in the code box. Done in 13.20.
 - [x] **10.8** Dropped: a second rule engine beside Claude Code's `permissions.allow`

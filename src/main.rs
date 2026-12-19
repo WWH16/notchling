@@ -18,6 +18,7 @@ mod requests;
 mod server;
 mod servers;
 mod settings;
+mod shell;
 mod spinner;
 mod start_menu;
 mod status;
@@ -55,7 +56,8 @@ use protocol::{Agent, Decision, Event, Question};
 use requests::{Answering, Ask, Pending, Request, RequestId, Requests};
 use server::Update;
 use servers::{Server, Servers};
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
+use shell::Shell;
+use slint::{ComponentHandle, ModelRc, StyledText, Timer, TimerMode, VecModel, Weak};
 use status::Health;
 use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind};
@@ -1805,7 +1807,7 @@ impl Notice {
         };
         // Only a shell command says in one line what it does; the rest go by their tool.
         let what = match detail.lines().find(|line| !line.trim().is_empty()) {
-            Some(command) if hook::is_shell(tool) => command.trim(),
+            Some(command) if Shell::of(tool).is_some() => command.trim(),
             _ => tool,
         };
         Some(Self {
@@ -1930,6 +1932,13 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
             notch.set_request_tool(tool.as_str().into());
             notch.set_request_description(description.as_str().into());
             notch.set_request_detail(detail.as_str().into());
+            // Styled text would break a Windows line ending into two.
+            let code = detail.replace("\r\n", "\n");
+            let plain = StyledText::from_plain_text(&code);
+            let shell = Shell::of(tool);
+            notch.set_request_shell(shell.is_some());
+            notch.set_request_code(shell.map_or_else(|| plain.clone(), |s| s.colored(&code)));
+            notch.set_request_code_plain(plain);
             // The rule goes on a line of its own, so it reads whole.
             notch.set_request_always(always.replacen(": ", ":\n", 1).into());
             None

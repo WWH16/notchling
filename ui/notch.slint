@@ -1618,6 +1618,12 @@ export component Notch inherits Window {
     in property <string> request-description;
     in property <string> request-project;
     in property <string> request-detail;
+    // The detail as the code box draws it: a shell command in colour, or all in one for a
+    // contrast theme. Each reads exactly as the detail.
+    in property <styled-text> request-code;
+    in property <styled-text> request-code-plain;
+    // A shell command leads with a prompt; other tools show their input bare.
+    in property <bool> request-shell;
     // What "always allow" would grant, such as "Always allow in this project: Bash(cargo
     // build:*)"; empty when Claude Code suggested no allow rule.
     in property <string> request-always;
@@ -3009,8 +3015,6 @@ export component Notch inherits Window {
                 border-width: 1px;
                 border-color: Theme.code-edge;
                 clip: true;
-                // A shell command leads with a prompt; other tools show their input bare.
-                property <bool> shell: root.request-tool == "Bash" || root.request-tool == "PowerShell";
 
                 code := Flickable {
                     x: 12px;
@@ -3022,25 +3026,24 @@ export component Notch inherits Window {
                     prompt := Text {
                         x: 0;
                         y: 0;
-                        visible: code-box.shell;
+                        visible: root.request-shell;
                         text: "$ ";
                         color: Theme.good;
-                        font-family: command.font-family;
-                        font-size: command.font-size;
+                        font-family: command.default-font-family;
+                        font-size: command.default-font-size;
                         accessible-role: none;
                     }
-                    command := Text {
+                    command := StyledText {
                         // Slint centres a shorter child; a short command starts at the top.
-                        x: code-box.shell ? prompt.preferred-width : 0;
+                        x: root.request-shell ? prompt.preferred-width : 0;
                         y: 0;
                         width: parent.width - self.x;
                         height: self.preferred-height;
                         vertical-alignment: top;
-                        text: root.request-detail;
-                        color: Theme.code-text;
-                        font-family: Theme.mono;
-                        font-size: Theme.size-label;
-                        wrap: word-wrap;
+                        text: Contrast.on ? root.request-code-plain : root.request-code;
+                        default-color: Theme.code-text;
+                        default-font-family: Theme.mono;
+                        default-font-size: Theme.size-label;
                     }
                 }
 
@@ -3048,8 +3051,8 @@ export component Notch inherits Window {
                 line := Text {
                     visible: false;
                     text: "0";
-                    font-family: command.font-family;
-                    font-size: command.font-size;
+                    font-family: command.default-font-family;
+                    font-size: command.default-font-size;
                 }
                 // The viewport moves up, below zero, as the command scrolls.
                 property <int> hidden-lines: ceil((command.preferred-height + code.content-y - code.height) / line.preferred-height);

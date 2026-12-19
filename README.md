@@ -174,6 +174,8 @@ How a permission request works:
   above the command) and the **full** command or input over one button per choice,
   Allow and Deny, and "Open in app". An edit shows the lines it takes out and puts in. A command too long
   for the card fades out at the bottom with "+N lines"; scroll to read the rest.
+- In a shell command, each command is orange, its flags are blue and quoted text is
+  green. The colours are a reading aid: the text is always exactly what will run.
 - When Claude Code suggests an allow rule for the call, a button offers it by name,
   such as "Always allow in this project: Bash(cargo build:*)". Clicking it allows the
   call and has Claude Code keep that rule; notchling keeps no rules of its own.

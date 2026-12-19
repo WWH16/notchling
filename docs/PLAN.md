@@ -853,6 +853,23 @@ dropped: those helpers clutter it, and one click could close Discord.
   that card and the servers could not be reached. Commit `fix: reach dev servers on a
   side edge without system readings`.
 
+## Phase 19: One look on every edge
+
+Chosen from ten live motions drawn side by side on the top and side notch.
+
+- [x] **19.1** While Claude works its mark twinkles: the publisher's own shape, each ray
+  drawing in by up to 45% and stretching out in its own time, with nothing turning. It
+  replaces the twelve drawn rays that turned and rippled, so the working mark and the
+  ring's mark are now the same (the open point of 10.11). Rust draws the shape
+  (`src/mark.rs`). A short light runs along the used part of Claude's ring every 1.8 s,
+  and only there; with no share known there is none. On a side edge the tab is 38 px
+  wide, not 70, with the top edge's ring (20 px), coloured marks, surface and type, no
+  hairline round it and no second arc; it widens by a few pixels for "100%" or "Ready".
+  The amber ring of a waiting session breathes round Claude's ring, where there is room
+  for it, the session count sits under the time, and past an hour the time drops its
+  seconds ("1h05"). Checked offscreen on the top, left and right edges, with motion on
+  and off. Commit `feat: twinkle claude's mark and slim the side tab`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.
@@ -872,8 +889,8 @@ dropped: those helpers clutter it, and one click could close Discord.
 - Motion beyond "~200 ms ease-out, no bounce" (Phase 10, 11.11): every morph rides an
   interruptible spring with a slight overshoot when it grows, the request card with
   `spring(0.2)`, Claude's mark bursts before a card, and while Claude works the notch
-  grows ears with its turning mark and working time. Windows "Show animations" off
-  stops all of it; `agent_motion` off stops the card's spring and the turning mark. The
+  grows ears with its twinkling mark and working time. Windows "Show animations" off
+  stops all of it; `agent_motion` off stops the card's spring and the twinkling mark. The
   500 ms arming delay starts after the spring's start,
   so the buttons have settled before they take a click.
 - Slint software renderer instead of OpenGL (femtovg): same look, a third of the RAM.
@@ -884,8 +901,8 @@ dropped: those helpers clutter it, and one click could close Discord.
   when a hook gives no answer, so the Gemini hook denies a tool call it cannot settle.
 - Right-click menu is a native Win32 popup: a Slint popup would be clipped by the
   window region.
-- Side edges (Phase 17) follow codenotch instead of the spec's upright panel: a ring per
-  provider in a 70 px tab, and a card beside it for the ring under the pointer. Pointing
+- Side edges (Phases 17 and 19) follow codenotch instead of the spec's upright panel: a
+  ring per provider in a 38 px tab drawn as the top edge is, and a card beside it for the ring under the pointer. Pointing
   at a ring selects that provider, as a click on its chip did. The card stays dark in
   Light mode, the colour of the tab it hangs from.
 - Dev servers (Phase 18) are not in the spec: the panel lists the user's dev servers

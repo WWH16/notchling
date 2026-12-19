@@ -12,6 +12,9 @@ import "fonts/Inter-Medium.ttf";
 import "fonts/Inter-SemiBold.ttf";
 import "fonts/Inter-Bold.ttf";
 
+// Whose usage the notch shows.
+export enum Provider { claude, chatgpt, gemini }
+
 export global Theme {
     // Windows' app mode: when Light, the open hover panel switches to light colours while
     // the idle pill stays near-black against the screen edge.
@@ -47,6 +50,10 @@ export global Theme {
     out property <color> claude: Contrast.on ? Contrast.highlight : #d97757;
     out property <color> chatgpt: Contrast.on ? Contrast.highlight : #10a37f;
     out property <color> gemini: Contrast.on ? Contrast.highlight : #4c8df6;
+    // A provider's own colour, for its mark.
+    public pure function brand(provider: Provider) -> color {
+        return provider == Provider.chatgpt ? self.chatgpt : provider == Provider.gemini ? self.gemini : self.claude;
+    }
     out property <color> good: Contrast.on ? Contrast.highlight : self.light-panel ? #248a3d : #30d158;
     out property <color> warn: Contrast.on ? Contrast.highlight : self.light-panel ? #c93400 : #ff9f0a;
     out property <color> bad: Contrast.on ? Contrast.highlight : self.light-panel ? #d70015 : #ff453a;
@@ -87,15 +94,15 @@ export global Theme {
     // times a second while that is on screen; following every frame of the screen instead
     // kept a sixth of a processor core busy for whole turns.
     in-out property <duration> beat;
+    // Claude's mark `beat` into its working motion, as path commands in a 24-unit box;
+    // Rust draws it (src/mark.rs). `burst` as in `WorkingLogo`.
+    pure callback twinkle(beat: duration, burst: float) -> string;
     // A ring or a bar easing to a new reading.
     out property <duration> reading: self.reduce-motion ? 0ms : 300ms;
 }
 
 // What the user picked on a permission request.
 export enum Choice { allow, allow-always, deny, ask-in-app }
-
-// Whose usage the notch shows.
-export enum Provider { claude, chatgpt, gemini }
 
 // The shown provider's status page; unknown until checked or when the check fails.
 export enum Health { unknown, operational, degraded, down }
@@ -273,9 +280,11 @@ component Logo inherits Rectangle {
 }
 
 // A thin circular progress ring; an empty track when the share is unknown (below 0).
+// While `running`, a short light runs along the share used, and only there.
 component Ring inherits Rectangle {
     in property <float> fraction;
     in property <color> fill;
+    in property <bool> running;
     in property <length> thickness: 2px;
     width: 14px * Theme.text-scale;
     height: self.width;
@@ -318,65 +327,43 @@ component Ring inherits Rectangle {
             sweep: true;
         }
     }
+
+    // It enters at the top and leaves where the share ends, every 1.8 s: a faint tail,
+    // then a bright head over the front of it.
+    private property <angle> light: min(80deg, self.sweep-angle * 0.6);
+    private property <angle> head: mod(Theme.beat, 1800ms) / 1800ms * (self.sweep-angle + self.light);
+    for part in root.running && root.drawn > 0.005 ? [{ share: 1.0, ink: 0.35 }, { share: 0.4, ink: 1.0 }] : []: light-arc := Path {
+        private property <angle> from: clamp(root.head - root.light * part.share, 0deg, root.sweep-angle);
+        private property <angle> to: min(root.head, root.sweep-angle);
+        width: root.width;
+        height: root.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.text.with-alpha(part.ink);
+        stroke-width: root.thickness;
+
+        MoveTo {
+            x: 50 + root.radius * sin(light-arc.from);
+            y: 50 - root.radius * cos(light-arc.from);
+        }
+        ArcTo {
+            x: 50 + root.radius * sin(light-arc.to);
+            y: 50 - root.radius * cos(light-arc.to);
+            radius-x: root.radius;
+            radius-y: root.radius;
+            sweep: true;
+        }
+    }
 }
 
-// One flared, rounded-tip petal of Claude's starburst in a 100x100 viewbox, radiating
-// from the hub at `angle` with fixed length and thickness.
-component ClaudeRay inherits Path {
-    in property <angle> angle;
-    in property <float> reach: 46.5;
-    in property <float> tip-width: 2.6;
-    in property <color> ray-fill: Theme.claude;
-    private property <float> dx: cos(self.angle);
-    private property <float> dy: sin(self.angle);
-    private property <float> px: self.dy;
-    private property <float> py: -self.dx;
-    private property <float> root-dist: 6.0;
-    private property <float> root-width: 1.5;
-
-    width: 100%;
-    height: 100%;
-    viewbox-width: 100;
-    viewbox-height: 100;
-    fill: self.ray-fill;
-
-    MoveTo {
-        x: 50 + root.root-dist * root.dx + root.root-width * root.px;
-        y: 50 + root.root-dist * root.dy + root.root-width * root.py;
-    }
-    LineTo {
-        x: 50 + root.reach * root.dx + root.tip-width * root.px;
-        y: 50 + root.reach * root.dy + root.tip-width * root.py;
-    }
-    ArcTo {
-        x: 50 + root.reach * root.dx - root.tip-width * root.px;
-        y: 50 + root.reach * root.dy - root.tip-width * root.py;
-        radius-x: root.tip-width;
-        radius-y: root.tip-width;
-        large-arc: false;
-        sweep: true;
-    }
-    LineTo {
-        x: 50 + root.root-dist * root.dx - root.root-width * root.px;
-        y: 50 + root.root-dist * root.dy - root.root-width * root.py;
-    }
-    Close { }
-}
-
-// The working agent's mark: Claude's 12 starburst rays, turning slowly while a wave of
-// length runs round them. `burst` from 0 to 1 sends every ray out to full length, for
-// the beat before a request card opens.
+// The working agent's mark: Claude's own, each ray drawing in and stretching out in its
+// own time. `burst` from 0 to 1 brings every ray out to full length, for the beat before
+// a request card opens.
 component WorkingLogo inherits Rectangle {
     in property <bool> animate-rays: true;
     in property <float> burst;
     in property <length> mark-size: 14px * Theme.text-scale;
     in property <color> fill: Theme.claude;
-    private property <angle> turn: mod(Theme.beat, 9s) / 9s * 360deg;
-    private property <angle> wave: mod(Theme.beat, 1400ms) / 1400ms * 360deg;
-    private property <[angle]> base-angles: [
-        15deg, 45deg, 75deg, 105deg, 135deg, 165deg,
-        195deg, 225deg, 255deg, 285deg, 315deg, 345deg,
-    ];
     width: self.mark-size;
     min-height: self.mark-size;
 
@@ -388,31 +375,15 @@ component WorkingLogo inherits Rectangle {
         fill: root.fill;
         size: root.mark-size;
     }
-
-    if root.animate-rays: Rectangle {
+    if root.animate-rays: Path {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: root.mark-size;
         height: root.mark-size;
-
-        Rectangle {
-            private property <length> hub: root.mark-size * 0.25;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: self.hub;
-            height: self.hub;
-            border-radius: self.width / 2;
-            background: root.fill;
-        }
-
-        for base-angle[i] in root.base-angles: ClaudeRay {
-            // Each ray a twelfth of a turn behind the last, so the wave travels round.
-            private property <float> level: (0.5 + 0.5 * sin(root.wave - i * 30deg))
-                * (1 - root.burst) + root.burst;
-            angle: base-angle + root.turn;
-            reach: 30 + 16.5 * self.level;
-            ray-fill: root.fill;
-        }
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.fill;
+        commands: Theme.twinkle(Theme.beat, root.burst);
     }
 }
 
@@ -430,10 +401,14 @@ component MarkRing inherits Rectangle {
     // From 0 to 1 during a usage-alert pulse; 0 when still.
     in property <float> pulse;
     in property <color> pulse-color: self.level;
-    // While Claude works, Claude's mark in the ring turns; `burst` as in `WorkingLogo`.
+    // While Claude works, Claude's mark in the ring twinkles and a light runs along the
+    // share used; `burst` as in `WorkingLogo`.
     in property <bool> working;
+    // While a session waits on the user, an amber ring breathes round Claude's.
+    in property <bool> waiting;
     in property <bool> animate-rays: true;
     in property <float> burst;
+    private property <bool> claude-working: self.working && self.provider == Provider.claude;
     width: self.size;
     min-height: self.size;
 
@@ -455,94 +430,36 @@ component MarkRing inherits Rectangle {
         fraction: root.fraction;
         fill: root.pulse > 0.01 ? root.pulse-color : root.level;
         thickness: 2px + 0.8px * sin(root.pulse * 180deg);
+        running: root.claude-working && root.animate-rays;
     }
-    if !(root.working && root.provider == Provider.claude): Logo {
+    // Fades to 30% and back every 1.6 s; with motion off it holds still, at full. A
+    // stroked path, since a round border this thin draws broken.
+    if root.waiting && root.provider == Provider.claude: Path {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        height: self.size;
-        size: root.size * root.mark-share;
-        provider: root.provider;
-        fill: root.mark;
-    }
-    if root.working && root.provider == Provider.claude: WorkingLogo {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        height: root.size;
-        mark-size: root.size * root.mark-share;
-        animate-rays: root.animate-rays;
-        burst: root.burst;
-    }
-}
-
-// A provider's ring on a side edge, after an iPhone's Activity rings: a round-capped arc
-// in the colour of the share used, on a track of that colour, round the provider's mark.
-// While Claude works its rays turn and a white arc runs round inside the ring; while a
-// session waits on the user an amber ring breathes there. Drawn in a 56-unit box, as
-// codenotch draws its rings.
-component SideRing inherits Rectangle {
-    in property <Provider> provider;
-    // Below 0 when unknown, which leaves a grey track.
-    in property <float> fraction;
-    in property <bool> working;
-    in property <bool> waiting;
-    in property <bool> animate-rays: true;
-    in property <float> burst;
-    in property <length> size: 44px * Theme.text-scale;
-    private property <color> level: self.fraction < 0 ? Theme.muted : Theme.level(self.fraction);
-    private property <length> mark-size: self.size * 24 / 56;
-    private property <bool> claude-working: self.working && self.provider == Provider.claude;
-    private property <bool> claude-waiting: self.waiting && self.provider == Provider.claude;
-    // Eases to each new reading instead of jumping.
-    private property <float> drawn: clamp(self.fraction, 0, 1);
-    animate drawn {
-        duration: Theme.reading;
-        easing: ease-out;
-    }
-    // A full turn would start and end at the same point and draw nothing.
-    private property <angle> sweep-angle: min(self.drawn, 0.999) * 360deg;
-    // The working arc: a turn every 1.1 s, 28% of the circle long.
-    private property <angle> spin: mod(Theme.beat, 1100ms) / 1100ms * 360deg;
-    private property <angle> spin-end: self.spin + 0.28 * 360deg;
-    width: self.size;
-    height: self.size;
-
-    // The hole the mark sits in, just inside the track.
-    Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: root.size * 44 / 56;
+        width: root.size + 7px * Theme.text-scale;
         height: self.width;
-        border-radius: self.width / 2;
-        background: Theme.chip;
-    }
-    Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: root.size * 55 / 56;
-        height: self.width;
-        border-radius: self.width / 2;
-        border-width: root.size * 5 / 56;
-        border-color: Contrast.on ? Theme.track : root.level.with-alpha(0.24);
-    }
-    if root.drawn > 0.005: Path {
-        width: root.size;
-        height: root.size;
-        viewbox-width: 56;
-        viewbox-height: 56;
-        stroke: root.level;
-        stroke-width: root.size * 5 / 56;
-        stroke-line-cap: round;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.warn.with-alpha(0.65 + 0.35 * cos(mod(Theme.beat, 1600ms) / 1600ms * 360deg));
+        stroke-width: 1.5px * Theme.text-scale;
 
         MoveTo {
-            x: 28;
-            y: 3;
+            x: 50;
+            y: 4;
         }
         ArcTo {
-            x: 28 + 25 * sin(root.sweep-angle);
-            y: 28 - 25 * cos(root.sweep-angle);
-            radius-x: 25;
-            radius-y: 25;
-            large-arc: root.drawn > 0.5;
+            x: 50;
+            y: 96;
+            radius-x: 46;
+            radius-y: 46;
+            sweep: true;
+        }
+        ArcTo {
+            x: 50;
+            y: 4;
+            radius-x: 46;
+            radius-y: 46;
             sweep: true;
         }
     }
@@ -550,68 +467,17 @@ component SideRing inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         height: self.size;
-        size: root.mark-size;
+        size: root.size * root.mark-share;
         provider: root.provider;
-        fill: Theme.text;
+        fill: root.mark;
     }
     if root.claude-working: WorkingLogo {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        height: root.mark-size;
-        mark-size: root.mark-size;
-        fill: Theme.text;
+        height: root.size;
+        mark-size: root.size * root.mark-share;
         animate-rays: root.animate-rays;
         burst: root.burst;
-    }
-    // Fades to 30% and back every 1.6 s; with motion off it holds still, at full. A
-    // stroked path, since a round border this thin draws broken.
-    if root.claude-waiting: Path {
-        width: root.size;
-        height: root.size;
-        viewbox-width: 56;
-        viewbox-height: 56;
-        stroke: Theme.warn.with-alpha(0.65 + 0.35 * cos(mod(Theme.beat, 1600ms) / 1600ms * 360deg));
-        stroke-width: root.size * 2.5 / 56;
-
-        MoveTo {
-            x: 28;
-            y: 9;
-        }
-        ArcTo {
-            x: 28;
-            y: 47;
-            radius-x: 19;
-            radius-y: 19;
-            sweep: true;
-        }
-        ArcTo {
-            x: 28;
-            y: 9;
-            radius-x: 19;
-            radius-y: 19;
-            sweep: true;
-        }
-    }
-    if root.claude-working: Path {
-        width: root.size;
-        height: root.size;
-        viewbox-width: 56;
-        viewbox-height: 56;
-        stroke: Theme.text.with-alpha(0.92);
-        stroke-width: root.size * 2.5 / 56;
-        stroke-line-cap: round;
-
-        MoveTo {
-            x: 28 + 19 * sin(root.spin);
-            y: 28 - 19 * cos(root.spin);
-        }
-        ArcTo {
-            x: 28 + 19 * sin(root.spin-end);
-            y: 28 - 19 * cos(root.spin-end);
-            radius-x: 19;
-            radius-y: 19;
-            sweep: true;
-        }
     }
 }
 
@@ -629,7 +495,7 @@ component SideReading inherits VerticalLayout {
         text: root.value;
         color: Theme.text;
         font-family: Theme.font;
-        font-size: Theme.size-large;
+        font-size: Theme.size-value;
         font-weight: 600;
         horizontal-alignment: center;
     }
@@ -1373,7 +1239,7 @@ component AutoNotice inherits Rectangle {
     }
 }
 
-// What Claude is doing, behind its turning mark, and for how long.
+// What Claude is doing, behind its moving mark, and for how long.
 component WorkingRow inherits HorizontalLayout {
     in property <string> status;
     in property <string> time;
@@ -1405,8 +1271,7 @@ component WorkingRow inherits HorizontalLayout {
 component ProviderRingChip inherits Rectangle {
     in property <ProviderRing> ring;
     callback clicked();
-    private property <color> mark: self.ring.provider == Provider.chatgpt ? Theme.chatgpt
-        : self.ring.provider == Provider.gemini ? Theme.gemini : Theme.claude;
+    private property <color> mark: Theme.brand(self.ring.provider);
     height: 24px * Theme.text-scale;
     width: content.preferred-width;
     border-radius: self.height / 2;
@@ -1609,12 +1474,11 @@ export component Notch inherits Window {
     // verb between tools; shown in the panel.
     in property <string> activity-status;
     // A session waits on the user: for an answer, or for the next prompt. On a side edge
-    // an amber ring breathes inside Claude's ring.
+    // an amber ring breathes round Claude's ring.
     in property <bool> waiting;
     private property <bool> breathing: self.waiting && self.vertical && self.show-usage && !self.tucked;
     // The provider's colour, for its logo.
-    private property <color> accent: self.usage-provider == Provider.chatgpt ? Theme.chatgpt
-        : self.usage-provider == Provider.gemini ? Theme.gemini : Theme.claude;
+    private property <color> accent: Theme.brand(self.usage-provider);
     private property <string> provider-name: self.usage-provider == Provider.chatgpt ? "ChatGPT"
         : self.usage-provider == Provider.gemini ? "Gemini" : "Claude";
     // Where the shown numbers come from and how fast they grow, on the panel's header,
@@ -1917,9 +1781,7 @@ export component Notch inherits Window {
     private property <bool> usage-alert: self.alert-kind == AlertKind.usage-high
         || self.alert-kind == AlertKind.usage-critical;
     private property <color> alert-mark: self.alert-kind == AlertKind.usage-critical ? Theme.bad
-        : self.alert-kind == AlertKind.usage-high ? Theme.warn
-        : self.alert-provider == Provider.chatgpt ? Theme.chatgpt
-        : self.alert-provider == Provider.gemini ? Theme.gemini : Theme.claude;
+        : self.alert-kind == AlertKind.usage-high ? Theme.warn : Theme.brand(self.alert-provider);
     // Two pulses on the usage ring when a usage alert fires and when it settles.
     private property <bool> ring-pulsing;
     private property <duration> ring-pulse-duration: 1200ms;
@@ -2057,9 +1919,8 @@ export component Notch inherits Window {
     // An open panel keeps its palette through a request's pulse, since it is still shown.
     private property <bool> panel-open: self.expanded && !self.vertical && (!self.has-request || self.request-pulsing)
         && !self.alert-active;
-    // Pure black on a side edge, as an iPhone's island is.
     private property <color> pill-surface: Contrast.on ? Contrast.page
-        : self.panel-open && Theme.light ? #f5f5f7 : self.vertical ? #000000 : #0b0b0d;
+        : self.panel-open && Theme.light ? #f5f5f7 : #0b0b0d;
     // Switches `Theme.panel-open` `quick` into the open/close transition, right when both
     // `idle-row` and `detail` are at 0 opacity, so neither flashes the other's palette.
     changed panel-open => {
@@ -2229,11 +2090,11 @@ export component Notch inherits Window {
     private property <length> peek-v: self.peek-along / 4 * self.peek;
 
     // While Claude works the idle notch grows ears, as an iPhone's island does for a live
-    // activity: Claude's turning mark on the leading end, and what it is doing and for how
+    // activity: Claude's moving mark on the leading end, and what it is doing and for how
     // long on the trailing one, each uncovered as the pill grows. The mark also shows for
     // the beat before a request card. When the ring already holds Claude's mark, that
-    // mark turns instead and there is no leading ear. On a side edge there are no ears:
-    // Claude's ring turns there, and the time shows under its share.
+    // mark moves instead and there is no leading ear. On a side edge there are no ears:
+    // Claude's ring moves there, and the time shows under its share.
     private property <bool> ears-shown: (self.working || self.request-pulsing) && !self.tucked;
     private property <bool> mark-in-ring: self.show-usage && self.usage-provider == Provider.claude
         && !(self.request-pulsing && self.request-agent == Provider.gemini);
@@ -2252,8 +2113,6 @@ export component Notch inherits Window {
     private property <bool> trail-shown: self.ears-shown && self.working && !self.vertical;
     private property <length> lead-room: !self.lead-shown ? 0 : lead-ear.preferred-width + self.lead-gap;
     private property <length> trail-room: !self.trail-shown ? 0 : trail-ear.preferred-width + self.trail-gap;
-    // Under Claude's share on a side edge: how many sessions work, after the time.
-    private property <string> sessions-suffix: self.activity-sessions > 1 ? " ×\{self.activity-sessions}" : "";
     // What Claude is doing elides rather than push the pill past its window, which would
     // cut off both ends: it gets what the readings, the time and the pill's spring leave,
     // and goes where that is too little for a word or two.
@@ -2271,17 +2130,17 @@ export component Notch inherits Window {
     }
     // The idle pill fits what it shows, so turning readings off shrinks it: its core, the
     // readings with room around them, and its ears. The core runs `core-length` along the
-    // edge and `thickness` out from it; upright, it is 70 px thick, as codenotch's tab,
-    // unless a line needs more.
-    private property <length> tall-inset: 18px * Theme.text-scale;
-    private property <length> tall-pad: 8px * Theme.text-scale;
+    // edge and `thickness` out from it; upright, it is 38 px thick, a little more than
+    // the pill along the top, unless a line needs more.
+    private property <length> tall-inset: 14px * Theme.text-scale;
+    private property <length> tall-pad: 3px * Theme.text-scale;
     private property <length> core-length: self.tucked ? 96px
         : self.vertical ? max(idle-tall.preferred-height + 2 * self.tall-inset, self.core-min)
         : max(idle-wide.preferred-width + 2 * self.ear-inset, self.core-min);
     // A core with nothing in it, between ears, takes no room of its own.
     private property <length> core-min: self.ears-shown ? 0 : 60px;
     private property <length> thickness: self.tucked ? 6px
-        : self.vertical ? max(70px * Theme.text-scale, 2 * self.tall-pad + idle-tall.preferred-width)
+        : self.vertical ? max(38px * Theme.text-scale, 2 * self.tall-pad + idle-tall.preferred-width)
         : 32px * Theme.text-scale;
     private property <length> core-width: self.vertical ? self.thickness : self.core-length;
     private property <length> core-height: self.vertical ? self.core-length : self.thickness;
@@ -2343,9 +2202,9 @@ export component Notch inherits Window {
 
     // The shoulders: concave curves where the notch flows out of its edge. They fold away
     // with the edge corners while the notch is dragged, and the region allows for the
-    // target reach, not the animation.
-    private property <length> shoulder-radius: 14px * Theme.text-scale;
-    private property <length> shoulder-reach-max: 26px * Theme.text-scale;
+    // target reach, not the animation. Smaller on a side edge, in step with its tab.
+    private property <length> shoulder-radius: (self.vertical ? 10px : 14px) * Theme.text-scale;
+    private property <length> shoulder-reach-max: (self.vertical ? 18px : 26px) * Theme.text-scale;
     private property <float> edge-round: self.edge == NotchEdge.top ? pill.round-top
         : self.edge == NotchEdge.bottom ? pill.round-bottom
         : self.edge == NotchEdge.left ? pill.round-left : pill.round-right;
@@ -2365,11 +2224,9 @@ export component Notch inherits Window {
     out property <length> target-shoulder-reach: self.loose ? 0 : self.shoulder-reach-max;
     // The line around the notch: a ring while the keyboard is on it, else a hairline where
     // the shape would not stand out from what is behind it.
-    // On a side edge a faint one always runs round it, as on codenotch.
-    private property <bool> outlined: Contrast.on || self.vertical || (Theme.light-panel && !self.request-pulsing);
+    private property <bool> outlined: Contrast.on || (Theme.light-panel && !self.request-pulsing);
     private property <length> line: pill.keyed ? 2px : self.outlined ? 1px : 0;
-    private property <color> line-ink: pill.keyed ? Theme.focus
-        : self.vertical && !Contrast.on && !Theme.light-panel ? #ffffff24 : Theme.outline;
+    private property <color> line-ink: pill.keyed ? Theme.focus : Theme.outline;
     // Each shoulder tucks this far under the body, so no seam shows between them.
     private property <length> shoulder-overlap: 1px;
     // Where the leading shoulder (0) or the trailing one (1) stands.
@@ -2449,7 +2306,11 @@ export component Notch inherits Window {
         // every other corner is round. Each side's roundness runs from 0 (square) to 1
         // (round), easing between the two as the notch is picked up or floats off, and
         // sticks again.
-        property <length> corner: min(min(self.width, self.height) / 2, (root.vertical ? 26px : 22px) * Theme.text-scale);
+        // Upright, the tab's corners stay short of half its width, so it reads as a tab
+        // and not a lozenge, and grow to a card's as it widens into one.
+        property <length> corner: root.vertical
+            ? min(self.width * 0.38, self.height / 2, 26px * Theme.text-scale)
+            : min(self.width / 2, self.height / 2, 22px * Theme.text-scale);
         property <float> round-top: !root.loose && root.edge == NotchEdge.top ? 0 : 1;
         property <float> round-bottom: !root.loose && root.edge == NotchEdge.bottom ? 0 : 1;
         property <float> round-left: !root.loose && root.edge == NotchEdge.left ? 0 : 1;
@@ -2607,8 +2468,8 @@ export component Notch inherits Window {
                         }
                     }
                 }
-                // Upright on a side edge, as on codenotch: a ring for each tracked provider
-                // with its share under it, then auto-allow and the system readings under a
+                // Upright on a side edge: a ring for each tracked provider, drawn as on the
+                // top edge, with its share under it, then auto-allow and the system readings under a
                 // hairline. Each is centred across the tab, and all kept in place against
                 // the edge as the tab grows.
                 idle-tall := VerticalLayout {
@@ -2617,7 +2478,7 @@ export component Notch inherits Window {
                     y: (parent.height - self.height) / 2 - (root.drawn-core-height - root.core-height) / 2;
                     width: self.preferred-width;
                     height: self.preferred-height;
-                    spacing: 12px * Theme.text-scale;
+                    spacing: 10px * Theme.text-scale;
                     if !root.show-usage: HorizontalLayout {
                         alignment: center;
                         Mark {
@@ -2627,13 +2488,13 @@ export component Notch inherits Window {
                         }
                     }
                     if root.show-usage: VerticalLayout {
-                        spacing: 14px * Theme.text-scale;
+                        spacing: 12px * Theme.text-scale;
                         for ring[index] in root.provider-rings: VerticalLayout {
                             // Pointed at, it takes the card, and keeps it until another is.
                             private property <bool> pointed: root.pointing-at(self.absolute-position.y, self.height);
                             private property <bool> held: root.popover-shown
                                 && (root.popover-target == index || (root.popover-target == -2 && ring.selected));
-                            private property <length> anchor: self.absolute-position.y + 22px * Theme.text-scale;
+                            private property <length> anchor: self.absolute-position.y + 10px * Theme.text-scale;
                             changed pointed => {
                                 if self.pointed {
                                     root.point-at(index);
@@ -2649,32 +2510,41 @@ export component Notch inherits Window {
                                     root.popover-anchor = self.anchor;
                                 }
                             }
-                            spacing: 6px * Theme.text-scale;
+                            spacing: 5px * Theme.text-scale;
                             HorizontalLayout {
                                 alignment: center;
-                                SideRing {
+                                MarkRing {
+                                    size: 20px * Theme.text-scale;
                                     provider: ring.provider;
                                     fraction: ring.fraction;
+                                    level: Theme.level(ring.fraction);
+                                    mark: Theme.brand(ring.provider);
                                     working: root.ears-shown;
                                     waiting: root.waiting;
                                     animate-rays: root.animate-agent;
                                     burst: root.burst;
                                 }
                             }
-                            Text {
-                                text: ring.short;
-                                color: Theme.text;
-                                font-family: Theme.font;
-                                font-size: 16px * Theme.text-scale;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                            }
-                            // As wide as its widest time, so the seconds do not shift it.
-                            if root.working && ring.provider == Provider.claude: HorizontalLayout {
-                                alignment: center;
-                                Label {
-                                    text: root.activity-clock + root.sessions-suffix;
-                                    min-width: side-time-sample.preferred-width;
+                            VerticalLayout {
+                                spacing: 1px * Theme.text-scale;
+                                Value {
+                                    text: ring.short;
+                                    horizontal-alignment: center;
+                                }
+                                // As wide as its widest time, so the seconds do not shift
+                                // it; how many sessions work goes under it.
+                                if root.working && ring.provider == Provider.claude: HorizontalLayout {
+                                    alignment: center;
+                                    Label {
+                                        text: root.activity-clock;
+                                        min-width: side-time-sample.preferred-width;
+                                        horizontal-alignment: center;
+                                        font-weight: 500;
+                                    }
+                                }
+                                if root.activity-sessions > 1 && ring.provider == Provider.claude: Label {
+                                    text: "×\{root.activity-sessions}";
+                                    horizontal-alignment: center;
                                     font-weight: 500;
                                 }
                             }
@@ -2683,7 +2553,7 @@ export component Notch inherits Window {
                     if root.show-usage && (root.auto-accept || root.show-cpu || root.show-gpu || root.servers.length > 0): HorizontalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 32px * Theme.text-scale;
+                            width: 20px * Theme.text-scale;
                             height: 1px;
                             background: Theme.rule;
                         }
@@ -2691,7 +2561,7 @@ export component Notch inherits Window {
                     if root.auto-accept: HorizontalLayout {
                         alignment: center;
                         Rectangle {
-                            width: auto-text.preferred-width + 20px * Theme.text-scale;
+                            width: auto-text.preferred-width + 6px * Theme.text-scale;
                             height: 20px * Theme.text-scale;
                             border-radius: self.height / 2;
                             background: Theme.warn.with-alpha(0.18);
@@ -2792,7 +2662,7 @@ export component Notch inherits Window {
                     visible: false;
                 }
                 side-time-sample := Label {
-                    text: root.activity-clock-widest + root.sessions-suffix;
+                    text: root.activity-clock-widest;
                     font-weight: 500;
                     visible: false;
                 }

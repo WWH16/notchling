@@ -10,6 +10,7 @@ mod gpu;
 mod hook;
 mod http;
 mod install;
+mod mark;
 mod pipe;
 mod process;
 mod protocol;
@@ -200,6 +201,11 @@ fn main() -> anyhow::Result<()> {
     }));
 
     let notch = Notch::new()?;
+    notch.global::<ui::Theme>().on_twinkle(|beat, burst| {
+        // Slint counts in milliseconds; the beat starts at 0 and only grows.
+        let beat = Duration::from_millis(u64::try_from(beat).unwrap_or_default());
+        mark::twinkle(beat, burst).into()
+    });
     let placement = Rc::new(RefCell::new(Placement {
         device: config.monitor().map(str::to_owned),
         edge: config.edge(),
@@ -1713,15 +1719,15 @@ fn working_time(elapsed: Duration) -> String {
     }
 }
 
-/// "0:45", "3:07" or "1:05:12": [`working_time`] short enough for one line of the narrow
-/// tab on a side edge.
+/// "0:45", "3:07" or "1h05": [`working_time`] short enough for one line of the narrow tab
+/// on a side edge, which has no room for the seconds past an hour.
 fn working_clock(elapsed: Duration) -> String {
     let secs = elapsed.as_secs();
     let (hours, minutes, secs) = (secs / 3600, secs / 60 % 60, secs % 60);
     if hours == 0 {
         format!("{minutes}:{secs:02}")
     } else {
-        format!("{hours}:{minutes:02}:{secs:02}")
+        format!("{hours}h{minutes:02}")
     }
 }
 
@@ -2063,12 +2069,12 @@ mod tests {
             (45, "0:45"),
             (187, "3:07"),
             (3599, "59:59"),
-            (3912, "1:05:12"),
+            (3912, "1h05"),
         ];
         for (secs, want) in cases {
             assert_eq!(working_clock(Duration::from_secs(secs)), want, "{secs} s");
         }
-        assert_eq!(widest_digits("1:05:12"), "4:44:44");
+        assert_eq!(widest_digits("1h05"), "4h44");
     }
 
     #[test]

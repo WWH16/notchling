@@ -1912,8 +1912,11 @@ export component Notch inherits Window {
     // The provider has something to flag beside its name.
     private property <bool> usage-flagged: self.usage-estimated || self.status == Health.degraded
         || self.status == Health.down;
-    private property <string> request-agent-name: self.request-agent == Provider.gemini
-        ? "Gemini" : "Claude";
+    private property <string> request-agent-name: self.agent-name(self.request-agent);
+    // The provider's coding agent.
+    pure function agent-name(provider: Provider) -> string {
+        return provider == Provider.chatgpt ? "Codex" : provider == Provider.gemini ? "Gemini" : "Claude";
+    }
 
     // The permission request on screen, if any. Rust keeps the queue.
     in property <bool> has-request;
@@ -2243,7 +2246,7 @@ export component Notch inherits Window {
     in property <ServerView> alert-server;
     callback alert-clicked();
     private property <string> alert-button: self.alert-opens-panel ? "Details"
-        : self.alert-kind == AlertKind.limit-back ? "Open \{self.alert-provider == Provider.gemini ? "Gemini" : "Claude"}"
+        : self.alert-kind == AlertKind.limit-back ? "Open \{self.agent-name(self.alert-provider)}"
         : "Open";
     private property <bool> alert-opens-panel: self.usage-alert
         || (self.alert-kind == AlertKind.limit-back && !self.alert-session);
@@ -2596,7 +2599,7 @@ export component Notch inherits Window {
     // Claude's ring moves there, and the time shows under its share.
     private property <bool> ears-shown: (self.working || self.request-pulsing) && !self.tucked;
     private property <bool> mark-in-ring: self.show-usage && self.usage-provider == Provider.claude
-        && !(self.request-pulsing && self.request-agent == Provider.gemini);
+        && !(self.request-pulsing && self.request-agent != Provider.claude);
     private property <bool> lead-shown: self.ears-shown && !self.mark-in-ring && !self.vertical;
     // The provider's ring rides the idle notch only while an agent works; at rest the
     // notch wears the notchling mark before any system readings, and the hover panel
@@ -3200,11 +3203,11 @@ export component Notch inherits Window {
                     height: parent.height;
                     opacity: root.lead-shown ? 1 : 0;
                     animate opacity { duration: Theme.fade; }
-                    if root.request-pulsing && root.request-agent == Provider.gemini: Logo {
-                        provider: Provider.gemini;
-                        fill: Theme.gemini;
+                    if root.request-pulsing && root.request-agent != Provider.claude: Logo {
+                        provider: root.request-agent;
+                        fill: Theme.brand(root.request-agent);
                     }
-                    if !(root.request-pulsing && root.request-agent == Provider.gemini): WorkingLogo {
+                    if !(root.request-pulsing && root.request-agent != Provider.claude): WorkingLogo {
                         animate-rays: root.animate-agent && root.lead-shown;
                         burst: root.burst;
                     }
@@ -3651,7 +3654,7 @@ export component Notch inherits Window {
                         root.answer(Choice.deny);
                     }
                 }
-                // Claude Code asks again in its own dialog; Gemini has no such dialog, so
+                // Claude Code and Codex ask again themselves; Gemini has no such dialog, so
                 // the call is denied and Gemini may try it again.
                 HorizontalLayout {
                     alignment: start;

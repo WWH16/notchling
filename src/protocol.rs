@@ -24,7 +24,7 @@ pub struct Origin {
     /// Empty on events that never focus it.
     pub ancestors: Vec<u32>,
     /// Claude Code's transcript of the session, read to see a turn the user interrupted.
-    /// `None` for Gemini, and on messages from older notchling hooks.
+    /// `None` for Codex and Gemini, and on messages from older notchling hooks.
     #[serde(default)]
     pub transcript: Option<PathBuf>,
 }
@@ -35,6 +35,7 @@ pub struct Origin {
 pub enum Agent {
     #[default]
     Claude,
+    Codex,
     Gemini,
 }
 
@@ -44,6 +45,7 @@ impl Agent {
     pub fn name(self) -> &'static str {
         match self {
             Self::Claude => "Claude",
+            Self::Codex => "Codex",
             Self::Gemini => "Gemini",
         }
     }
@@ -118,6 +120,9 @@ pub enum Event {
         #[serde(default)]
         command: String,
     },
+    /// The user interrupted Codex's turn. Claude Code has no hook for it; its transcript
+    /// tells instead.
+    Interrupted { origin: Origin },
     /// The session was closed, or its window went on to another one.
     SessionEnded { origin: Origin },
 }
@@ -136,6 +141,7 @@ impl Event {
             | Self::PromptSubmitted { origin }
             | Self::ToolSettled { origin, .. }
             | Self::ToolStarted { origin, .. }
+            | Self::Interrupted { origin }
             | Self::SessionEnded { origin } => Some(origin),
         }
     }
@@ -158,9 +164,9 @@ impl Event {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
-    /// Claude edited this file itself; what a command changes is not known.
-    File(String),
-    /// Claude ran a shell command, whether or not it succeeded.
+    /// The agent edited these files itself; what a command changes is not known.
+    Files(Vec<String>),
+    /// The agent ran a shell command, whether or not it succeeded.
     Command,
 }
 

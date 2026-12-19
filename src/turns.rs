@@ -9,7 +9,7 @@ use crate::protocol::Step;
 #[derive(Debug)]
 struct Turn {
     began: Instant,
-    /// Files Claude edited itself, each once however often it did.
+    /// Files the agent edited itself, each once however often it did.
     files: HashSet<String>,
     commands: usize,
 }
@@ -37,9 +37,11 @@ impl Turns {
         };
         match step {
             // Windows paths name the same file in any case and with either slash.
-            Step::File(path) => {
-                turn.files.insert(path.replace('/', "\\").to_lowercase());
-            }
+            Step::Files(paths) => turn.files.extend(
+                paths
+                    .iter()
+                    .map(|path| path.replace('/', "\\").to_lowercase()),
+            ),
             Step::Command => turn.commands += 1,
         }
     }
@@ -87,12 +89,12 @@ mod tests {
         let start = Instant::now();
         let mut turns = Turns::default();
         turns.started("a".to_owned(), start);
-        for path in [
-            "C:/work/site/main.rs",
-            r"c:\work\site\Main.rs",
-            "C:/work/b.rs",
+        for paths in [
+            &["C:/work/site/main.rs"][..],
+            &[r"c:\work\site\Main.rs", "C:/work/b.rs"],
         ] {
-            turns.took("a", Step::File(path.to_owned()));
+            let paths = paths.iter().map(|&path| path.to_owned()).collect();
+            turns.took("a", Step::Files(paths));
         }
         turns.took("a", Step::Command);
         let later = start + Duration::from_secs(12 * 60 + 40);

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crate::config::Config;
 use crate::pipe::{self, Listener};
 use crate::plan::Plan;
-use crate::protocol::{self, Decision, Event, Origin};
+use crate::protocol::{self, Agent, Decision, Event, Origin};
 use crate::requests::{Ask, Request, RequestId, Requests};
 use crate::turns::Turns;
 
@@ -77,7 +77,8 @@ fn handle(
             detail,
             always,
         } => {
-            if Config::load().auto_accept_tool_requests() {
+            // Codex asks only to leave its sandbox, which is the user's to decide.
+            if origin.agent != Agent::Codex && Config::load().auto_accept_tool_requests() {
                 // Auto-accept is one Allow for this call, never a persistent rule.
                 let _ = protocol::write_line(&mut &*connection, &Decision::Allow);
                 return;
@@ -148,6 +149,13 @@ fn handle(
         Event::PromptSubmitted { ref origin } => {
             lock_turns(turns).started(origin.session_id.clone(), Instant::now());
             // A prompt typed in Claude Code answers the session's reply card.
+            if lock(requests).settle_session(&origin.session_id) > 0 {
+                notify(Update::Requests);
+            }
+            notify(Update::Session(event));
+        }
+        Event::Interrupted { ref origin } => {
+            // Codex ends the shell that runs the hook, not the hook itself.
             if lock(requests).settle_session(&origin.session_id) > 0 {
                 notify(Update::Requests);
             }

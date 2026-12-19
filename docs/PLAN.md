@@ -421,8 +421,8 @@ Answering requests:
 - [x] **10.8** Dropped: a second rule engine beside Claude Code's `permissions.allow`
   and `permissions.deny` would match differently and approve without a card, against
   SPEC. Rules live in Claude Code's settings; 10.3 writes them there.
-- [ ] **10.9** Deferred while the focus is Claude: approval hooks for Codex CLI.
-  Gemini CLI's are done in 11.9.
+- [x] **10.9** Deferred while the focus is Claude: approval hooks for Codex CLI. Done in
+  21.3; Gemini CLI's in 11.9.
 - [x] **10.24** Type sizes from the Phase 10 audit: nothing below 12 px (labels,
   hints and the command 12, values 13, titles and questions 14), up from a 10 px floor.
   The permission card is a few pixels taller to hold it. Checked offscreen in every
@@ -983,6 +983,14 @@ Each one had five designs, drawn on all four edges.
 - [x] **21.2** A question on screen when a fullscreen app comes to the front goes back to
   Claude Code at once, like one that arrives meanwhile, instead of holding Claude until
   the hook gives up. Commit `fix: hand a question back when the notch hides`.
+- [x] **21.3** Codex CLI on the same cards: `--install-codex-hooks` adds `--codex-hook` to
+  its `hooks.json`, whose events have the shape of Claude Code's, so `hook.rs` serves
+  both. Allow and Deny, "Open in app" for its own prompt, a reply after a turn, and its
+  sessions in the list. Automatic approval leaves Codex out, since it asks only to leave
+  its sandbox. Codex runs hooks through PowerShell, hence the `&` before the path. Checked
+  with codex-cli 0.173.0 in a home of its own against a local stand-in for the model:
+  allowed, denied, unanswered, replied to, interrupted and closed. Commit
+  `feat: answer Codex on the notch`.
 
 ## Deviations from SPEC.md
 

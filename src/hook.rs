@@ -1,8 +1,9 @@
-//! `notchling --hook`: the command Claude Code runs for each hook event.
+//! `notchling --hook`: the command Claude Code runs for each hook event, and with
+//! `--codex-hook` Codex CLI, whose hooks have the same shape.
 //!
 //! It reads the event from stdin, forwards it to the notch, and for permission
 //! requests prints the notch's decision. Whenever anything goes wrong (no notch, a
-//! timeout, bad input) it prints nothing and exits 0, so Claude Code falls back to
+//! timeout, bad input) it prints nothing and exits 0, so the agent falls back to
 //! its own dialog. It never approves anything on its own.
 
 use std::io::{self, BufReader, Read};
@@ -20,10 +21,10 @@ use crate::process;
 use crate::protocol::{self, Agent, Decision, Event, Origin, Question, Step};
 use crate::shell::Shell;
 
-/// Largest stdin payload accepted from Claude Code or Gemini CLI.
+/// Largest stdin payload accepted from an agent.
 const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 
-/// Message Claude sees when a request is denied from the notch.
+/// Message the agent sees when a request is denied from the notch.
 const DENY_MESSAGE: &str = "The user denied this from the notchling overlay.";
 
 /// What Claude reads when the user turns down its plan on the notch.
@@ -36,15 +37,21 @@ const ASK_USER_QUESTION: &str = "AskUserQuestion";
 /// The tool Claude presents a plan with, to leave plan mode once the user approves it.
 pub const EXIT_PLAN_MODE: &str = "ExitPlanMode";
 
+/// The tool Codex edits files with; its whole input is a patch.
+const APPLY_PATCH: &str = "apply_patch";
+
 /// Put in front of a reply typed on the notch, so Claude takes it as the user's next
 /// message rather than as a note from a hook.
 const REPLY_PREFIX: &str =
     "The user replied from the notchling overlay. Treat this as their next message: ";
 
-/// The fields of a Claude Code hook payload that the notch uses.
+/// The fields of a Claude Code or Codex hook payload that the notch uses.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct HookInput {
+    /// Whose hook this is; the payload does not say.
+    #[serde(skip)]
+    agent: Agent,
     hook_event_name: String,
     session_id: String,
     cwd: String,
@@ -52,8 +59,8 @@ struct HookInput {
     tool_input: Value,
     message: String,
     notification_type: String,
-    /// Claude's final reply of the turn, sent with Stop.
-    last_assistant_message: String,
+    /// The agent's final reply of the turn, sent with Stop.
+    last_assistant_message: Option<String>,
     /// The permission updates Claude Code suggests for a request, such as an allow rule.
     permission_suggestions: Vec<Value>,
     transcript_path: Option<PathBuf>,
@@ -68,27 +75,39 @@ pub fn run_activity() {
     if input.hook_event_name != "PreToolUse" {
         return;
     }
-    let Some(activity) = activity_text(&input.tool_name, &input.tool_input) else {
-        return;
-    };
-    let command = Shell::of(&input.tool_name)
+    if let Some(event) = tool_started(&input) {
+        // Nothing waits for an answer; a notch that is not running just misses the update.
+        let _ = ask_notch(&event);
+    }
+}
+
+/// What the agent is about to do, or `None` when there are no words for it.
+fn tool_started(input: &HookInput) -> Option<Event> {
+    let command = Shell::of(input.agent, &input.tool_name)
         .zip(input.tool_input["command"].as_str())
         .and_then(|(shell, command)| shell.gist(command))
         .map(shortened)
         .unwrap_or_default();
-    let origin = Origin {
-        agent: Agent::Claude,
-        session_id: input.session_id,
+    Some(Event::ToolStarted {
+        origin: origin(input),
+        activity: activity_text(&input.tool_name, &input.tool_input)?,
+        command,
+    })
+}
+
+/// Where a payload came from, without the processes above the hook.
+fn origin(input: &HookInput) -> Origin {
+    Origin {
+        agent: input.agent,
+        session_id: input.session_id.clone(),
         project: project_name(&input.cwd),
         ancestors: Vec::new(),
-        transcript: input.transcript_path,
-    };
-    // Nothing waits for an answer; a notch that is not running just misses the update.
-    let _ = ask_notch(&Event::ToolStarted {
-        origin,
-        activity,
-        command,
-    });
+        // Read only for what Claude Code writes there.
+        transcript: input
+            .transcript_path
+            .clone()
+            .filter(|_| input.agent == Agent::Claude),
+    }
 }
 
 /// Longest activity text sent to the notch; the notch elides it further to fit.
@@ -127,6 +146,11 @@ fn activity_text(tool: &str, input: &Value) -> Option<String> {
             Some(description) => description.to_owned(),
             None => format!("Running {}", text("command")?.lines().next()?),
         },
+        APPLY_PATCH => match patched_files(text("command")?)[..] {
+            [] => return None,
+            [path] => format!("Editing {}", Path::new(path).file_name()?.to_string_lossy()),
+            ref paths => format!("Editing {} files", paths.len()),
+        },
         "Read" => format!("Reading {}", file("file_path")?),
         "Edit" | "MultiEdit" => format!("Editing {}", file("file_path")?),
         "Write" => format!("Writing {}", file("file_path")?),
@@ -162,15 +186,31 @@ fn shortened(text: &str) -> String {
     short
 }
 
-/// Runs hook mode to completion. Prints the decision JSON when there is one.
-pub fn run() {
-    if let Some(output) = handle_stdin() {
+/// The files a Codex patch adds, changes or deletes.
+fn patched_files(patch: &str) -> Vec<&str> {
+    patch
+        .lines()
+        .filter_map(|line| {
+            let line = line.strip_prefix("*** ")?;
+            ["Add File: ", "Update File: ", "Delete File: "]
+                .iter()
+                .find_map(|mark| line.strip_prefix(mark))
+        })
+        .collect()
+}
+
+/// Runs hook mode for `agent` to completion. Prints the decision JSON when there is one.
+pub fn run(agent: Agent) {
+    if let Some(output) = handle_stdin(agent) {
         println!("{output}");
     }
 }
 
-fn handle_stdin() -> Option<String> {
-    let input: HookInput = read_stdin()?;
+fn handle_stdin(agent: Agent) -> Option<String> {
+    let input = HookInput {
+        agent,
+        ..read_stdin()?
+    };
     let event = to_event(&input, process::ancestors)?;
     let decision = ask_notch(&event)?;
     decision_output(&input, decision)
@@ -217,13 +257,7 @@ pub(crate) fn ask_notch(event: &Event) -> Option<Decision> {
 /// alert or a card call it, never a tool call: each has to find the session's window, to
 /// bring it up or to see it in front.
 fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<Event> {
-    let origin = Origin {
-        agent: Agent::Claude,
-        session_id: input.session_id.clone(),
-        project: project_name(&input.cwd),
-        ancestors: Vec::new(),
-        transcript: input.transcript_path.clone(),
-    };
+    let origin = origin(input);
     let with_window = |origin| Origin {
         ancestors: ancestors(),
         ..origin
@@ -275,11 +309,19 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
         },
         "Stop" => Some(Event::TaskDone {
             origin: with_window(origin),
-            message: input.last_assistant_message.trim().to_owned(),
+            message: input
+                .last_assistant_message
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
         }),
         "UserPromptSubmit" => Some(Event::PromptSubmitted {
             origin: with_window(origin),
         }),
+        // Claude Code runs an entry of its own for this, see `run_activity`.
+        "PreToolUse" if input.agent == Agent::Codex => tool_started(input),
+        "Interrupt" => Some(Event::Interrupted { origin }),
         "SessionEnd" => Some(Event::SessionEnded { origin }),
         // Claude Code does not cancel a waiting PermissionRequest hook when the user
         // answers in its own dialog; these tell the notch the call was settled.
@@ -293,16 +335,22 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
     }
 }
 
-/// What a settled call of `tool` adds to its turn: a file it edited, or a command it ran.
+/// What a settled call of `tool` adds to its turn: the files it edited, or a command it
+/// ran.
 fn step(event: &str, tool: &str, input: &Value) -> Option<Step> {
     let edited = |key: &str| {
         let path = input[key].as_str().filter(|_| event == "PostToolUse")?;
-        Some(Step::File(path.to_owned()))
+        Some(Step::Files(vec![path.to_owned()]))
     };
     match tool {
         "Edit" | "MultiEdit" | "Write" => edited("file_path"),
         "NotebookEdit" => edited("notebook_path"),
-        _ => (Shell::of(tool).is_some() && event != "PermissionDenied").then_some(Step::Command),
+        APPLY_PATCH => {
+            let files = patched_files(input["command"].as_str()?);
+            Some(Step::Files(files.into_iter().map(str::to_owned).collect()))
+        }
+        "Bash" | "PowerShell" if event != "PermissionDenied" => Some(Step::Command),
+        _ => None,
     }
 }
 
@@ -474,7 +522,7 @@ fn without_steps(steps: &[String]) -> String {
     )
 }
 
-/// The JSON Claude Code expects for the notch's reply to `input`, or `None` to show its
+/// The JSON the agent expects for the notch's reply to `input`, or `None` to show its
 /// own dialog. A question's answers echo the tool input, as `updatedInput` replaces it.
 fn decision_output(input: &HookInput, decision: Decision) -> Option<String> {
     let is_plan = input.tool_name == EXIT_PLAN_MODE;
@@ -513,6 +561,10 @@ fn decision_output(input: &HookInput, decision: Decision) -> Option<String> {
                 "decision": { "behavior": "deny", "message": DENY_MESSAGE },
             }
         }),
+        // Codex takes the reason as the user's next prompt.
+        ("Stop", Decision::Replied { message }) if input.agent == Agent::Codex => {
+            json!({ "decision": "block", "reason": message })
+        }
         ("Stop", Decision::Replied { message }) => json!({
             "hookSpecificOutput": {
                 "hookEventName": "Stop",
@@ -549,6 +601,107 @@ mod tests {
 
     fn event_for(json: &str) -> Option<Event> {
         to_event(&fixture(json), || vec![42])
+    }
+
+    fn codex(payload: &Value) -> HookInput {
+        HookInput {
+            agent: Agent::Codex,
+            ..fixture(&payload.to_string())
+        }
+    }
+
+    #[test]
+    fn codex_asks_and_is_answered_like_claude() {
+        let request = codex(&json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "thr_1",
+            "turn_id": "turn_1",
+            "transcript_path": "C:/codex/rollout.jsonl",
+            "cwd": "C:/work/shop-api",
+            "tool_name": "Bash",
+            "tool_input": { "command": "npm publish", "description": "Needs the network" },
+        }));
+        let event = to_event(&request, || vec![42]).expect("a card");
+        assert!(event.awaits_decision());
+        assert_eq!(
+            event,
+            Event::PermissionRequest {
+                origin: Origin {
+                    agent: Agent::Codex,
+                    session_id: "thr_1".to_owned(),
+                    project: "shop-api".to_owned(),
+                    ancestors: vec![42],
+                    transcript: None,
+                },
+                tool: "Bash".to_owned(),
+                description: "Needs the network".to_owned(),
+                detail: "npm publish".to_owned(),
+                always: String::new(),
+            }
+        );
+        let decision = |decision| -> Value {
+            let output = decision_output(&request, decision).expect("answered");
+            let output: Value = serde_json::from_str(&output).expect("valid JSON");
+            output["hookSpecificOutput"]["decision"].clone()
+        };
+        assert_eq!(decision(Decision::Allow), json!({ "behavior": "allow" }));
+        assert_eq!(decision(Decision::Deny)["behavior"], "deny");
+        assert_eq!(
+            decision_output(&request, Decision::AskInApp),
+            None,
+            "Codex asks itself"
+        );
+
+        let stop = codex(&json!({
+            "hook_event_name": "Stop",
+            "session_id": "thr_1",
+            "cwd": "C:/work/shop-api",
+            "stop_hook_active": false,
+            "last_assistant_message": null,
+        }));
+        let done = to_event(&stop, || vec![42]).expect("a card, with nothing said");
+        assert!(matches!(done, Event::TaskDone { message, .. } if message.is_empty()));
+        let message = "now add a test".to_owned();
+        let output = decision_output(&stop, Decision::Replied { message }).expect("answered");
+        assert_eq!(
+            serde_json::from_str::<Value>(&output).expect("valid JSON"),
+            json!({ "decision": "block", "reason": "now add a test" })
+        );
+    }
+
+    #[test]
+    fn codex_says_what_it_does_and_when_it_is_stopped() {
+        let event = |name: &str, tool: &str, command: &str| {
+            let input = codex(&json!({
+                "hook_event_name": name,
+                "session_id": "thr_1",
+                "tool_name": tool,
+                "tool_input": { "command": command },
+            }));
+            to_event(&input, Vec::new).expect("known event")
+        };
+        let patch = "*** Begin Patch\n*** Update File: src/main.rs\n@@\n-a\n+*** Add File: no\n\
+                     *** End Patch";
+        let two = "*** Begin Patch\n*** Add File: a.rs\n+x\n*** Delete File: b.rs\n*** End Patch";
+        for (tool, command, said) in [
+            ("Bash", "npm test", "Running npm test"),
+            (APPLY_PATCH, patch, "Editing main.rs"),
+            (APPLY_PATCH, two, "Editing 2 files"),
+        ] {
+            let started = event("PreToolUse", tool, command);
+            assert!(
+                matches!(&started, Event::ToolStarted { activity, .. } if activity == said),
+                "{started:?}"
+            );
+        }
+        let settled = event("PostToolUse", APPLY_PATCH, two);
+        let files = vec!["a.rs".to_owned(), "b.rs".to_owned()];
+        assert!(
+            matches!(&settled, Event::ToolSettled { step: Some(step), .. } if *step == Step::Files(files)),
+            "{settled:?}"
+        );
+        let stopped = event("Interrupt", "", "");
+        assert!(matches!(stopped, Event::Interrupted { .. }));
     }
 
     #[test]
@@ -789,7 +942,7 @@ mod tests {
     #[test]
     fn only_edits_that_worked_and_commands_that_ran_count() {
         let edit = json!({ "file_path": "C:/w/main.rs", "old_string": "a", "new_string": "b" });
-        let file = Some(Step::File("C:/w/main.rs".to_owned()));
+        let file = Some(Step::Files(vec!["C:/w/main.rs".to_owned()]));
         assert_eq!(step("PostToolUse", "Edit", &edit), file);
         assert_eq!(step("PostToolUse", "Write", &edit), file);
         assert_eq!(step("PostToolUseFailure", "Edit", &edit), None);

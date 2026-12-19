@@ -149,7 +149,12 @@ fn main() -> anyhow::Result<()> {
     match env::args().nth(1).as_deref() {
         Some("--hook") => {
             crash::install(crash::Report::NoteOnly);
-            hook::run();
+            hook::run(Agent::Claude);
+            return Ok(());
+        }
+        Some("--codex-hook") => {
+            crash::install(crash::Report::NoteOnly);
+            hook::run(Agent::Codex);
             return Ok(());
         }
         Some("--activity-hook") => {
@@ -168,6 +173,18 @@ fn main() -> anyhow::Result<()> {
         }
         Some("--uninstall-hooks") => {
             report_settings_change("Claude Code", "removed from", install::uninstall_hooks());
+            return Ok(());
+        }
+        Some("--install-codex-hooks") => {
+            report_settings_change("Codex CLI", "added to", install::install_codex_hooks());
+            return Ok(());
+        }
+        Some("--uninstall-codex-hooks") => {
+            report_settings_change(
+                "Codex CLI",
+                "removed from",
+                install::uninstall_codex_hooks(),
+            );
             return Ok(());
         }
         Some("--install-gemini-hooks") => {
@@ -428,8 +445,16 @@ fn report_settings_change(product: &str, verb: &str, outcome: anyhow::Result<ins
                 || "There was no settings file before, so nothing was backed up.".to_owned(),
                 |path| format!("The previous file was backed up to:\n{}", path.display()),
             );
+            let next = match (product, verb) {
+                ("Codex CLI", "added to") => {
+                    "Codex runs new hooks only once you trust them: start codex, type /hooks and \
+                     trust the ones that run notchling.exe."
+                        .to_owned()
+                }
+                _ => format!("{product} picks up the change automatically."),
+            };
             let text = format!(
-                "The notchling hooks were {verb} {product} settings:\n{}\n\n{backup}\n\n{product} picks up the change automatically.",
+                "The notchling hooks were {verb} {product} settings:\n{}\n\n{backup}\n\n{next}",
                 outcome.settings.display()
             );
             window::message_box("notchling", &text, MessageKind::Info);
@@ -1846,7 +1871,7 @@ fn serve_hooks(
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
                 show_activity(&notch, &awake, &sessions);
             }
-            Update::Session(Event::SessionEnded { origin }) => {
+            Update::Session(Event::SessionEnded { origin } | Event::Interrupted { origin }) => {
                 let mut awake = lock_awake(&awake);
                 awake.stopped(&origin.session_id, Instant::now());
                 show_activity(&notch, &awake, &sessions);
@@ -1870,14 +1895,16 @@ fn lock_awake(awake: &Mutex<KeepAwake>) -> std::sync::MutexGuard<'_, KeepAwake> 
 /// Shows how long Claude has been working on the idle notch, or nothing while it rests,
 /// whether a session waits on the user, and what each session is at. Each time Claude
 /// starts, the notch picks a new spinner verb, which it says between tools. Of several
-/// sessions at work, the notch says what the one whose time it shows is doing.
+/// sessions at work, the notch says what the one whose time it shows is doing. The mark,
+/// the verb and the time are Claude's, so other agents at work show only in the list.
 fn show_activity(notch: &Notch, awake: &KeepAwake, all: &Mutex<Sessions>) {
     let now = Instant::now();
-    let (sessions, time, clock) = awake
-        .activity(now)
-        .map_or_else(Default::default, |(sessions, longest)| {
-            (sessions, working_time(longest), working_clock(longest))
-        });
+    let all = lock_sessions(all);
+    let at_work = awake.at_work(now, |id| all.provider(id) == Some(Provider::Claude));
+    let (sessions, time, clock) = at_work.map_or_else(Default::default, |at_work| {
+        let time = at_work.time;
+        (at_work.sessions, working_time(time), working_clock(time))
+    });
     if notch.get_activity().is_empty() && !time.is_empty() {
         notch.set_activity_verb(spinner::random_verb().into());
     }
@@ -1887,8 +1914,7 @@ fn show_activity(notch: &Notch, awake: &KeepAwake, all: &Mutex<Sessions>) {
     notch.set_activity(time.into());
     notch.set_activity_sessions(i32::try_from(sessions).unwrap_or(i32::MAX));
     notch.set_waiting(awake.any_waiting());
-    let all = lock_sessions(all);
-    let tool = awake.longest_working().and_then(|id| all.tool(id));
+    let tool = at_work.and_then(|at_work| all.tool(at_work.longest));
     let (status, command) = tool.map_or_else(
         || (notch.get_activity_verb(), SharedString::default()),
         |tool| (tool.activity.as_str().into(), tool.command.as_str().into()),
@@ -2092,7 +2118,7 @@ impl Notice {
         };
         // Only a shell command says in one line what it does; the rest go by their tool.
         let what = match detail.lines().find(|line| !line.trim().is_empty()) {
-            Some(command) if Shell::of(tool).is_some() => command.trim(),
+            Some(command) if Shell::of(request.agent, tool).is_some() => command.trim(),
             _ => tool,
         };
         Some(Self {
@@ -2205,17 +2231,17 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     });
 }
 
-/// Deals with the cards nobody sees behind a fullscreen app. A question holds its agent
-/// until the hook returns, so every question goes back to the agent's own UI, with an
-/// alert. A permission request stays, since the agent's own dialog asks too; a toast says
-/// which agent is asking, once per request.
+/// Deals with the cards nobody sees behind a fullscreen app. A question, or a request of
+/// Codex's, holds its agent until the hook returns, so each goes back to the agent's own
+/// UI, with an alert. Any other permission request stays, since Claude Code's own dialog
+/// asks too; a toast says which agent is asking, once per request.
 fn hand_back_unseen(notch: &Notch, requests: &mut Requests, alert: &Arc<Mutex<Alert>>) {
-    for question in requests.settle_questions() {
+    for request in requests.settle_unseen() {
         let notice = Notice::session(
             AlertKind::NeedsInput,
-            question.agent.into(),
-            question.project,
-            question.ancestors,
+            request.agent.into(),
+            request.project,
+            request.ancestors,
         );
         show_alert(notch, alert, notice);
     }
@@ -2282,7 +2308,7 @@ fn show_requests(notch: &Notch, requests: &mut Requests) {
             // Styled text would break a Windows line ending into two.
             let code = detail.replace("\r\n", "\n");
             let plain = StyledText::from_plain_text(&code);
-            let shell = Shell::of(tool);
+            let shell = Shell::of(front.request.agent, tool);
             notch.set_request_shell(shell.is_some());
             notch.set_request_code(shell.map_or_else(|| plain.clone(), |s| s.colored(&code)));
             notch.set_request_code_plain(plain);
@@ -2423,6 +2449,7 @@ impl From<Agent> for ui::Provider {
     fn from(agent: Agent) -> Self {
         match agent {
             Agent::Claude => Self::Claude,
+            Agent::Codex => Self::Chatgpt,
             Agent::Gemini => Self::Gemini,
         }
     }
@@ -2432,6 +2459,7 @@ impl From<Agent> for usage::Provider {
     fn from(agent: Agent) -> Self {
         match agent {
             Agent::Claude => Self::Claude,
+            Agent::Codex => Self::ChatGpt,
             Agent::Gemini => Self::Gemini,
         }
     }

@@ -132,6 +132,10 @@ for now.
   43200-minute (30-day) primary window and no secondary window.
 - Latest session on this machine: 2026-10-15. The notch shows the last known value
   with its age.
+- Codex 0.173 hands a hook's command to PowerShell (`-NoProfile -Command`), not to `cmd`:
+  a quoted path needs an `&` in front, or the hook fails without running. Standard input
+  and output pass through byte for byte. Trust is kept per place in the list, so a hook
+  added in front of others makes the user trust those again.
 - `~/.codex/hooks.json` exists, so Codex has its own hook system. That matters for
   the later ChatGPT approval-forwarding idea and is out of scope for now.
 

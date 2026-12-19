@@ -6,7 +6,7 @@
 </picture>
 
 **A Dynamic Island for Windows that watches your AI agents.**
-Review Claude Code and Gemini CLI tool calls, follow your usage limits and see your
+Review Claude Code, Codex CLI and Gemini CLI tool calls, follow your usage limits and see your
 system load from a small notch at the edge of the screen.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -15,7 +15,7 @@ system load from a small notch at the edge of the screen.
 [![Slint](https://img.shields.io/badge/UI-Slint-2379f4)](https://slint.dev)
 
 [Features](#features) · [Install](#install) · [Use](#use) ·
-[Claude Code hooks](#claude-code-hooks) · [Gemini CLI hooks](#gemini-cli-hooks) · [Settings](#settings) ·
+[Claude Code hooks](#claude-code-hooks) · [Codex CLI hooks](#codex-cli-hooks) · [Gemini CLI hooks](#gemini-cli-hooks) · [Settings](#settings) ·
 [Privacy](#network-and-files) · [Uninstall](#uninstall)
 
 </div>
@@ -28,6 +28,8 @@ and shows:
 - **Claude Code requests.** Review and allow or deny tool calls, answer Claude's
   multiple-choice questions, or reply when it finishes a turn. An opt-in setting can
   automatically allow tool requests.
+- **Codex CLI approvals.** Allow or deny what Codex wants to do outside its sandbox, and
+  send a reply back after a turn.
 - **Gemini CLI approvals.** Review each tool call on the notch or turn on automatic
   one-time approval, and send a reply back to Gemini after a turn.
 - **AI usage limits.** How much of your Claude, ChatGPT (Codex) or Gemini limit is
@@ -198,10 +200,11 @@ How a permission request works:
   such as "Always allow in this project: Bash(cargo build:*)". Clicking it allows the
   call and has Claude Code keep that rule; notchling keeps no rules of its own.
 - **Automatically allow Claude and Gemini tool requests** is off by default in
-  Settings. When on, each tool permission request is allowed once without review. It
-  does not add a permanent allow rule, and it does not auto-answer questions or replies.
-  While it is on the resting notch shows an amber "Auto", and the hover panel says "Tool
-  requests are allowed automatically".
+  Settings. When on, each tool permission request is allowed once without review. Codex
+  still asks, since it only does so to leave its sandbox. The setting does not add a
+  permanent allow rule, and it does not auto-answer questions or replies. While it is on
+  the resting notch shows an amber "Auto", and the hover panel says "Tool requests are
+  allowed automatically".
 - Allow and deny requests carefully: with automatic approval on, both agents can run
   requested commands without your review. Use it only for trusted projects.
 - Allow and Deny ignore clicks for half a second after a card appears, fading in
@@ -249,6 +252,33 @@ The notch talks to the hooks over a named pipe that only your Windows user can o
 
 While Claude Code is working, notchling keeps the PC from going to sleep. It lets go
 when Claude finishes or waits for you, and after two hours at the latest.
+
+## Codex CLI hooks
+
+Install these hooks separately when you want Codex on the notch:
+
+```powershell
+notchling.exe --install-codex-hooks
+```
+
+This backs up `%USERPROFILE%\.codex\hooks.json`, or the one in `CODEX_HOME`, then adds
+notchling behind the hooks that are there. Codex runs a new hook only once you trust it:
+start `codex`, type `/hooks` and trust the ones that run `notchling.exe`. The same goes
+for a copy of notchling at another path.
+
+- When Codex wants to do something its sandbox does not let it, the notch shows the same
+  card as for Claude. **Open in app** hands the request back, and so does a card nobody
+  answers: Codex then asks in its own window.
+- The panel lists Codex's sessions with what each one is doing. The verb and the working
+  time on the resting notch stay Claude's.
+- A reply typed after Codex finishes becomes its next prompt.
+
+See [Codex's hooks reference](https://developers.openai.com/codex/hooks) for its input
+and output rules. Remove the hooks with:
+
+```powershell
+notchling.exe --uninstall-codex-hooks
+```
 
 ## Gemini CLI hooks
 
@@ -372,6 +402,8 @@ It writes:
 - `%LOCALAPPDATA%\notchling\usage-history.json`, only when usage history is enabled;
 - `%USERPROFILE%\.claude\settings.json` and its backups, when you install or remove
   the hooks;
+- `%USERPROFILE%\.codex\hooks.json` and its backups, when you install or remove the Codex
+  CLI hooks;
 - `%USERPROFILE%\.gemini\settings.json` and its backups, when you install or remove
   the Gemini CLI hooks;
 - the registry key `HKCU\Software\Classes\AppUserModelId\notchling`, the first time it
@@ -399,7 +431,8 @@ bundled in the exe under the SIL Open Font License 1.1
    notchling.exe --uninstall-hooks
    ```
 
-   If you installed Gemini CLI hooks, also run `notchling.exe --uninstall-gemini-hooks`.
+   If you installed the hooks of the other two, also run
+   `notchling.exe --uninstall-codex-hooks` or `notchling.exe --uninstall-gemini-hooks`.
 
 2. Quit notchling (right-click, **Quit notchling**) and delete the exe, plus its
    shortcut in `shell:startup` if you made one.

@@ -910,8 +910,8 @@ export component Settings inherits Window {
                         ToggleRow {
                             title: "Allow tool requests automatically";
                             hint: root.auto-accept-tool-requests
-                                ? "On: Claude and Gemini run each requested tool without review. Use it only in projects you trust. Each call is allowed once; no permanent rules are added, and questions and replies still wait for you."
-                                : "Claude and Gemini would run each requested tool without your review. Each call is allowed once; questions and replies still wait for you.";
+                                ? "On: Claude and Gemini run each requested tool without review. Use it only in projects you trust. Each call is allowed once; no permanent rules are added, and questions, replies and Codex still wait for you."
+                                : "Claude and Gemini would run each requested tool without your review. Each call is allowed once; questions, replies and Codex still wait for you.";
                             caution: true;
                             checked <=> root.auto-accept-tool-requests;
                         }

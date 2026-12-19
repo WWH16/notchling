@@ -190,18 +190,23 @@ impl Requests {
         self.release(|request| request.session_id == session_id)
     }
 
-    /// Hands back every question, for when nobody can answer on the notch, so Claude
-    /// Code's own dialog asks instead of Claude waiting out the hook. Returns them.
-    pub fn settle_questions(&mut self) -> Vec<Request> {
-        let is_question = |request: &Request| matches!(request.ask, Ask::Questions(_));
-        let questions = self
+    /// Hands back every request whose agent asks in its own dialog only once the hook
+    /// returns: a question, and whatever Codex asks. For when nobody can answer on the
+    /// notch, so the agent does not wait out the hook. Returns them.
+    pub fn settle_unseen(&mut self) -> Vec<Request> {
+        let is_held = |request: &Request| match request.ask {
+            Ask::Questions(_) => true,
+            Ask::Permission { .. } => request.agent == Agent::Codex,
+            Ask::Plan(_) | Ask::Reply { .. } => false,
+        };
+        let held = self
             .queue
             .iter()
-            .filter(|pending| is_question(&pending.request))
+            .filter(|pending| is_held(&pending.request))
             .map(|pending| pending.request.clone())
             .collect();
-        self.release(is_question);
-        questions
+        self.release(is_held);
+        held
     }
 
     /// Lets every agent that only waits for a reply stop, but the one whose card is
@@ -503,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn questions_are_handed_back_and_other_requests_stay() {
+    fn what_holds_its_agent_is_handed_back_and_the_rest_stays() {
         let mut requests = Requests::default();
         let (asked, answer) = mpsc::channel();
         let ask = Request {
@@ -514,13 +519,20 @@ mod tests {
             ask: Ask::Questions(vec![question("Framework?", &["React"], false)]),
         };
         let (permission, _decision) = push(&mut requests, "Bash");
-        requests.push(ask.clone(), Instant::now(), asked);
+        let codex = Request {
+            agent: Agent::Codex,
+            ask: requests.front().expect("just queued").request.ask.clone(),
+            ..ask.clone()
+        };
+        requests.push(ask.clone(), Instant::now(), asked.clone());
+        requests.push(codex.clone(), Instant::now(), asked);
 
-        assert_eq!(requests.settle_questions(), [ask]);
+        assert_eq!(requests.settle_unseen(), [ask, codex]);
+        assert_eq!(answer.try_recv(), Ok(Decision::AskInApp));
         assert_eq!(answer.try_recv(), Ok(Decision::AskInApp));
         assert_eq!(requests.front().map(|p| p.id), Some(permission));
         assert_eq!(requests.behind_front(), 0);
-        assert!(requests.settle_questions().is_empty());
+        assert!(requests.settle_unseen().is_empty());
     }
 
     #[test]

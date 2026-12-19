@@ -24,8 +24,8 @@ const STRAGGLER_WINDOW: Duration = Duration::from_secs(5);
 struct Work {
     since: Instant,
     heard: Instant,
-    /// Read for an interrupt, which no hook reports. `None` for Gemini, and after a reply
-    /// from the notch until the session's next tool call says where it is.
+    /// Read for an interrupt, which no hook of Claude Code's reports. `None` for other
+    /// agents, and after a reply from the notch until the session's next tool call says where it is.
     transcript: Option<PathBuf>,
 }
 
@@ -35,6 +35,17 @@ pub enum Phase {
     Working(Instant),
     /// It waits on the user.
     Waiting(Instant),
+}
+
+/// The sessions at work, in what the notch says of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtWork<'a> {
+    /// The one that has been at it the longest.
+    pub longest: &'a str,
+    /// For how long that one has.
+    pub time: Duration,
+    /// How many there are.
+    pub sessions: usize,
 }
 
 /// Sessions currently working, and whether sleep is being blocked for them.
@@ -147,26 +158,18 @@ impl KeepAwake {
         }
     }
 
-    /// How many sessions are working at `now`, and for how long the longest-running one
-    /// has, or `None` while none is.
+    /// Those of the sessions working at `now` that `counts` takes in, or `None` while
+    /// there are none.
     #[must_use]
-    pub fn activity(&self, now: Instant) -> Option<(usize, Duration)> {
-        let longest = self
-            .working
-            .values()
-            .map(|work| now.saturating_duration_since(work.since))
-            .max()?;
-        Some((self.working.len(), longest))
-    }
-
-    /// The session that has been working the longest, whose time the notch shows.
-    #[must_use]
-    pub fn longest_working(&self) -> Option<&str> {
-        self.working
-            .iter()
-            // Ids settle a tie, so the notch does not swap between two sessions.
-            .min_by_key(|(id, work)| (work.since, id.as_str()))
-            .map(|(id, _)| id.as_str())
+    pub fn at_work(&self, now: Instant, counts: impl Fn(&str) -> bool) -> Option<AtWork<'_>> {
+        let working = || self.working.iter().filter(|(id, _)| counts(id));
+        // Ids settle a tie, so the notch does not swap between two sessions.
+        let (longest, work) = working().min_by_key(|(id, work)| (work.since, id.as_str()))?;
+        Some(AtWork {
+            longest,
+            time: now.saturating_duration_since(work.since),
+            sessions: working().count(),
+        })
     }
 
     /// Forgets sessions not heard from for longer than [`SAFETY_RELEASE`].
@@ -207,6 +210,13 @@ impl Drop for KeepAwake {
 mod tests {
     use super::*;
 
+    /// The longest-working session, its seconds, and how many work.
+    fn at_work(awake: &KeepAwake, now: Instant) -> Option<(&str, u64, usize)> {
+        awake
+            .at_work(now, |_| true)
+            .map(|at_work| (at_work.longest, at_work.time.as_secs(), at_work.sessions))
+    }
+
     #[test]
     fn holds_while_any_session_works() {
         let now = Instant::now();
@@ -228,7 +238,7 @@ mod tests {
         assert!(awake.holding, "seen mid-turn, with no prompt");
         let later = start + Duration::from_secs(120);
         awake.active("a", None, later);
-        assert_eq!(awake.activity(later), Some((1, Duration::from_secs(120))));
+        assert_eq!(at_work(&awake, later), Some(("a", 120, 1)));
 
         // Heard from at `later`, so the safety window runs from there.
         awake.expire(start + SAFETY_RELEASE);
@@ -253,16 +263,19 @@ mod tests {
     fn activity_counts_sessions_and_times_the_longest() {
         let start = Instant::now();
         let mut awake = KeepAwake::default();
-        assert_eq!(awake.activity(start), None);
-        assert_eq!(awake.longest_working(), None);
+        assert_eq!(at_work(&awake, start), None);
         awake.started("a".to_owned(), None, start);
         awake.started("b".to_owned(), None, start + Duration::from_secs(60));
         let later = start + Duration::from_secs(300);
-        assert_eq!(awake.activity(later), Some((2, Duration::from_secs(300))));
-        assert_eq!(awake.longest_working(), Some("a"));
+        assert_eq!(at_work(&awake, later), Some(("a", 300, 2)));
+        let other = awake.at_work(later, |id| id != "a");
+        assert_eq!(
+            other.map(|at_work| (at_work.longest, at_work.sessions)),
+            Some(("b", 1)),
+            "a does not count"
+        );
         awake.stopped("a", later);
-        assert_eq!(awake.activity(later), Some((1, Duration::from_secs(240))));
-        assert_eq!(awake.longest_working(), Some("b"));
+        assert_eq!(at_work(&awake, later), Some(("b", 240, 1)));
     }
 
     #[test]
@@ -290,7 +303,7 @@ mod tests {
         awake.end_interrupted(later, |path| {
             (path == transcript).then_some(Duration::from_secs(3))
         });
-        assert_eq!(awake.activity(later), None);
+        assert_eq!(at_work(&awake, later), None);
         assert!(!awake.holding);
     }
 

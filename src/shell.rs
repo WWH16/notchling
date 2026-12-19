@@ -7,6 +7,8 @@ use std::fmt::Write;
 
 use slint::StyledText;
 
+use crate::protocol::Agent;
+
 /// The shell a tool runs its command in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shell {
@@ -15,13 +17,16 @@ pub enum Shell {
 }
 
 impl Shell {
-    /// The shell behind `tool`, in Claude Code or Gemini CLI; `None` when it runs none.
+    /// The shell behind `tool` of `agent`; `None` when it runs none.
     #[must_use]
-    pub fn of(tool: &str) -> Option<Self> {
-        match tool {
-            "Bash" => Some(Self::Bash),
-            // Gemini CLI runs its commands in PowerShell on Windows.
-            "PowerShell" | "run_shell_command" => Some(Self::PowerShell),
+    pub fn of(agent: Agent, tool: &str) -> Option<Self> {
+        match (agent, tool) {
+            // On Windows Gemini CLI runs its commands in PowerShell, and so does Codex,
+            // which calls the tool "Bash" there too.
+            (_, "PowerShell" | "run_shell_command") | (Agent::Codex, "Bash") => {
+                Some(Self::PowerShell)
+            }
+            (_, "Bash") => Some(Self::Bash),
             _ => None,
         }
     }

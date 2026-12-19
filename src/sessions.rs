@@ -132,6 +132,12 @@ impl Sessions {
         self.0.get(id)?.tool.as_ref()
     }
 
+    /// Whose session `id` is; `None` when it is unknown.
+    #[must_use]
+    pub fn provider(&self, id: &str) -> Option<Provider> {
+        Some(self.0.get(id)?.provider)
+    }
+
     /// The processes above session `id`; empty when unknown.
     #[must_use]
     pub fn ancestors(&self, id: &str) -> &[u32] {

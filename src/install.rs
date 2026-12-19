@@ -1,5 +1,6 @@
 //! `--install-hooks` / `--uninstall-hooks`: adds or removes notchling's entries in
-//! `~/.claude/settings.json`, leaving every other setting and hook untouched.
+//! `~/.claude/settings.json`, leaving every other setting and hook untouched. The same for
+//! Codex CLI and Gemini CLI, each in its own file.
 
 use std::env;
 use std::ffi::OsStr;
@@ -29,6 +30,17 @@ const EVENTS: [&str; 9] = [
 /// Gemini CLI events notchling uses for tool approvals and end-of-turn replies.
 const GEMINI_EVENTS: [&str; 3] = ["BeforeTool", "AfterTool", "AfterAgent"];
 
+/// Codex CLI events. Codex runs every one past its user for review before first use.
+const CODEX_EVENTS: [&str; 7] = [
+    "PermissionRequest",
+    "PreToolUse",
+    "PostToolUse",
+    "UserPromptSubmit",
+    "Stop",
+    "Interrupt",
+    "SessionEnd",
+];
+
 /// Events that only tell the notch a tool call was settled. They fire on every tool
 /// call, so Claude Code runs them in the background instead of waiting for them.
 const BACKGROUND_EVENTS: [&str; 3] = ["PostToolUse", "PostToolUseFailure", "PermissionDenied"];
@@ -48,6 +60,9 @@ const ACTIVITY_FLAG: &str = "--activity-hook";
 
 /// Claude Code timeout for events that do not wait for the user; the hook returns at once.
 const QUICK_EVENT_TIMEOUT_SECS: u64 = 10;
+
+/// The longest Codex lets a hook run once its turn or session is over.
+const CODEX_END_TIMEOUT_SECS: u64 = 3;
 
 /// What a successful install or uninstall did, for the confirmation message.
 #[derive(Debug)]
@@ -82,6 +97,20 @@ pub fn install_gemini_hooks() -> anyhow::Result<Outcome> {
         .saturating_add(HOOK_ENTRY_MARGIN_SECS.saturating_mul(1_000));
     update_settings_at(gemini_settings_path()?, |settings| {
         install_gemini(settings, &command, timeout_ms)
+    })
+}
+
+/// Adds Codex CLI hooks to the current user's `.codex/hooks.json`.
+///
+/// # Errors
+///
+/// Fails when the hooks file is not valid JSON, or cannot be backed up or written.
+pub fn install_codex_hooks() -> anyhow::Result<Outcome> {
+    let exe = env::current_exe().context("locating notchling.exe")?;
+    let command = codex_hook_command(&exe);
+    let permission_timeout = Config::load().hook_timeout().as_secs() + HOOK_ENTRY_MARGIN_SECS;
+    update_settings_at(codex_hooks_path()?, |settings| {
+        install_codex(settings, &command, permission_timeout)
     })
 }
 
@@ -122,6 +151,17 @@ pub fn uninstall_gemini_hooks() -> anyhow::Result<Outcome> {
     update_settings_at(gemini_settings_path()?, uninstall_gemini)
 }
 
+/// Removes notchling's Codex CLI hooks from the current user's hooks file.
+///
+/// # Errors
+///
+/// Fails when the hooks file is not valid JSON, or cannot be backed up or written.
+pub fn uninstall_codex_hooks() -> anyhow::Result<Outcome> {
+    update_settings_at(codex_hooks_path()?, |settings| {
+        uninstall_events(settings, &CODEX_EVENTS)
+    })
+}
+
 fn update_settings(
     change: impl FnOnce(&mut Value) -> anyhow::Result<()>,
 ) -> anyhow::Result<Outcome> {
@@ -141,7 +181,7 @@ fn update_settings_at(
         Err(err) if err.kind() == io::ErrorKind::NotFound => (json!({}), None),
         Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
     };
-    change(&mut settings)?;
+    change(&mut settings).with_context(|| format!("changing {}", path.display()))?;
 
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -166,6 +206,18 @@ fn settings_path() -> anyhow::Result<PathBuf> {
 fn gemini_settings_path() -> anyhow::Result<PathBuf> {
     let home = env::var_os("USERPROFILE").context("USERPROFILE is not set")?;
     Ok(Path::new(&home).join(".gemini").join("settings.json"))
+}
+
+/// `hooks.json` in `CODEX_HOME`, or in `%USERPROFILE%\.codex` without one.
+fn codex_hooks_path() -> anyhow::Result<PathBuf> {
+    let home = match env::var_os("CODEX_HOME").filter(|home| !home.is_empty()) {
+        Some(home) => PathBuf::from(home),
+        None => {
+            let home = env::var_os("USERPROFILE").context("USERPROFILE is not set")?;
+            Path::new(&home).join(".codex")
+        }
+    };
+    Ok(home.join("hooks.json"))
 }
 
 /// Copies the settings next to themselves as `settings.json.notchling-backup-<unix time>`.
@@ -234,6 +286,13 @@ fn gemini_hook_command(exe: &Path) -> String {
     )
 }
 
+/// On Windows Codex hands its hooks to PowerShell, which runs a quoted path only behind
+/// an `&`.
+fn codex_hook_command(exe: &Path) -> String {
+    let exe = exe.display().to_string().replace('\'', "''");
+    format!("& '{exe}' --codex-hook")
+}
+
 /// Whether a hook handler is one of ours, including those from before the rename, when
 /// the exe was `ai-notch.exe`.
 fn is_ours(handler: &Value) -> bool {
@@ -244,12 +303,16 @@ fn is_ours(handler: &Value) -> bool {
 }
 
 fn is_ours_command(command: &str) -> bool {
-    let Some(executable) = command
-        .strip_suffix(" --gemini-hook")
-        .or_else(|| command.strip_suffix(" --activity-hook"))
-        .or_else(|| command.strip_suffix(" --hook"))
-        .and_then(|command| command.strip_prefix('"'))
-        .and_then(|command| command.strip_suffix('"'))
+    let quoted = |flag: &str, open: &str, close: &str| {
+        command
+            .strip_suffix(flag)?
+            .strip_prefix(open)?
+            .strip_suffix(close)
+    };
+    let Some(executable) = quoted(" --codex-hook", "& '", "'")
+        .or_else(|| quoted(" --gemini-hook", "\"", "\""))
+        .or_else(|| quoted(" --activity-hook", "\"", "\""))
+        .or_else(|| quoted(" --hook", "\"", "\""))
     else {
         return false;
     };
@@ -295,13 +358,9 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
         if event == "PreToolUse" {
             entry["matcher"] = PRE_TOOL_USE_MATCHER.into();
         }
-        let groups = hooks.entry(event).or_insert_with(|| json!([]));
-        let Some(groups) = groups.as_array_mut() else {
-            bail!("hooks.{event} in settings.json is not a list");
-        };
-        groups.push(entry);
+        push_group(hooks, event, entry)?;
         if event == "PreToolUse" {
-            groups.push(json!({
+            let activity = json!({
                 "matcher": "*",
                 "hooks": [{
                     "type": "command",
@@ -309,8 +368,44 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
                     "timeout": QUICK_EVENT_TIMEOUT_SECS,
                     "async": true,
                 }],
-            }));
+            });
+            push_group(hooks, event, activity)?;
         }
+    }
+    Ok(())
+}
+
+/// Adds `group` behind the user's own hooks for `event`.
+fn push_group(hooks: &mut Map<String, Value>, event: &str, group: Value) -> anyhow::Result<()> {
+    hooks
+        .entry(event)
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .with_context(|| format!("hooks.{event} is not a list"))?
+        .push(group);
+    Ok(())
+}
+
+/// Adds one entry per Codex event. The ones about a tool call run in the background, so
+/// Codex never waits on them.
+fn install_codex(
+    settings: &mut Value,
+    command: &str,
+    permission_timeout: u64,
+) -> anyhow::Result<()> {
+    uninstall_events(settings, &CODEX_EVENTS)?;
+    let hooks = hooks_object(settings)?;
+    for event in CODEX_EVENTS {
+        let timeout = match event {
+            "PermissionRequest" | "Stop" => permission_timeout,
+            "Interrupt" | "SessionEnd" => CODEX_END_TIMEOUT_SECS,
+            _ => QUICK_EVENT_TIMEOUT_SECS,
+        };
+        let mut handler = json!({ "type": "command", "command": command, "timeout": timeout });
+        if matches!(event, "PreToolUse" | "PostToolUse") {
+            handler["async"] = true.into();
+        }
+        push_group(hooks, event, json!({ "hooks": [handler] }))?;
     }
     Ok(())
 }
@@ -335,11 +430,7 @@ fn install_gemini(settings: &mut Value, command: &str, timeout_ms: u64) -> anyho
         if event == "BeforeTool" {
             entry["matcher"] = "*".into();
         }
-        let groups = hooks.entry(event).or_insert_with(|| json!([]));
-        let Some(groups) = groups.as_array_mut() else {
-            bail!("hooks.{event} in settings.json is not a list");
-        };
-        groups.push(entry);
+        push_group(hooks, event, entry)?;
     }
     Ok(())
 }
@@ -384,12 +475,10 @@ fn uninstall_events(settings: &mut Value, events: &[&str]) -> anyhow::Result<()>
 /// The `hooks` object, created if missing.
 fn hooks_object(settings: &mut Value) -> anyhow::Result<&mut Map<String, Value>> {
     let Some(root) = settings.as_object_mut() else {
-        bail!("settings.json is not a JSON object");
+        bail!("the file is not a JSON object");
     };
     let hooks = root.entry("hooks").or_insert_with(|| json!({}));
-    hooks
-        .as_object_mut()
-        .context("\"hooks\" in settings.json is not an object")
+    hooks.as_object_mut().context("\"hooks\" is not an object")
 }
 
 #[cfg(test)]
@@ -485,6 +574,31 @@ mod tests {
     }
 
     #[test]
+    fn codex_hooks_go_behind_the_users_own() {
+        let command = codex_hook_command(Path::new(r"C:\O'Brien\my tools\notchling.exe"));
+        assert_eq!(
+            command,
+            r"& 'C:\O''Brien\my tools\notchling.exe' --codex-hook"
+        );
+        let original = json!({
+            "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }] }
+        });
+        let mut settings = original.clone();
+        install_codex(&mut settings, &command, 130).expect("valid hooks");
+        install_codex(&mut settings, &command, 130).expect("valid hooks");
+        let stop = settings["hooks"]["Stop"].as_array().expect("a list");
+        // Codex remembers which hooks the user trusts by their place in the list.
+        assert_eq!(stop[0]["hooks"][0]["command"], "say done");
+        assert_eq!(stop.len(), 2);
+        assert_eq!(stop[1]["hooks"][0]["timeout"], 130, "waits for a reply");
+        assert_eq!(settings["hooks"]["Interrupt"][0]["hooks"][0]["timeout"], 3);
+        let before_tool = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(before_tool["async"], true, "never waited for");
+        uninstall_events(&mut settings, &CODEX_EVENTS).expect("valid hooks");
+        assert_eq!(settings, original);
+    }
+
+    #[test]
     fn uninstall_removes_the_hooks_key_it_created() {
         let original = json!({ "theme": "dark" });
         let mut settings = original.clone();
@@ -534,6 +648,7 @@ mod tests {
             "\"C:/tools/NOTCHLING.EXE\" --hook",
             "\"C:/old/ai-notch.exe\" --hook",
             "\"C:/tools/notchling.exe\" --gemini-hook",
+            r"& 'C:\my tools\notchling.exe' --codex-hook",
             "\"C:/tools/notchling.exe\" --activity-hook",
         ] {
             assert!(is_ours_command(command), "{command}");

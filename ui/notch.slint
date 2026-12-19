@@ -1981,11 +1981,9 @@ export component Notch inherits Window {
     in property <NotchEdge> edge;
     // While it is dragged, the notch is a free pill with every corner round.
     in property <bool> floating;
-    // While Claude works, the idle notch with its ears peels off the top or bottom edge
-    // and floats `drift` clear of it as an island: shoulders folded, every corner round.
-    // It stays adrift through a request's beat and docks again as a card, an alert or
-    // the panel grows. On a side edge it stays docked, where a floating tab reads as a
-    // stray toast.
+    // While Claude works, the idle notch peels off its edge and floats `drift` clear of it
+    // as an island: shoulders folded, every corner round. It stays adrift through a
+    // request's beat and docks again as a card or an alert grows, or it tucks.
     // While Claude works on the idle notch, a soft band of Claude's colour sweeps across
     // it, under the readings; with motion off the notch only floats. One sweep, eased in
     // and out and brightest midway, then a rest.
@@ -2025,8 +2023,8 @@ export component Notch inherits Window {
     }
     // Stays adrift when hovered, opened or picked up, so it never snaps back to the edge
     // under the pointer.
-    private property <bool> adrift: self.working && !self.vertical
-        && (!self.has-request || self.request-pulsing) && !self.alert-active && !self.tucked;
+    private property <bool> adrift: self.working && (!self.has-request || self.request-pulsing)
+        && !self.alert-active && !self.tucked;
     private property <bool> loose: self.floating || self.adrift;
     private property <length> drift-gap: 8px * Theme.text-scale;
     private property <length> target-drift: self.adrift ? self.drift-gap : 0;
@@ -2081,7 +2079,7 @@ export component Notch inherits Window {
     }
     private property <bool> pinned;
     private property <bool> dismissed;
-    private property <bool> hovered: hover.has-hover || popover-touch.has-hover;
+    private property <bool> hovered: hover.has-hover || popover-touch.has-hover || gap-touch.has-hover;
     changed hovered => {
         if !self.hovered {
             self.dismissed = false;
@@ -2126,8 +2124,9 @@ export component Notch inherits Window {
         easing: ease-out;
     }
     out property <bool> popover-drawn: self.popover-fade > 0;
-    // It slides out of the tab as it fades in, and back as it fades out.
-    private property <length> popover-slide: (1 - self.popover-fade) * Theme.rise
+    // It slides out of the tab as it fades in, and back as it fades out, and keeps its
+    // distance from a tab that is on its way off the edge or back to it.
+    private property <length> popover-slide: ((1 - self.popover-fade) * Theme.rise + self.target-drift - self.drift)
         * (self.edge == NotchEdge.left ? -1 : 1);
     // What the card is for: a provider's place in `provider-rings`, -1 for the system
     // readings, or -2 for the selected provider until the pointer picks one.
@@ -2141,8 +2140,8 @@ export component Notch inherits Window {
     private property <length> popover-card-width: 262px * Theme.text-scale;
     out property <length> popover-width: self.popover-gap + self.popover-tail + self.popover-card-width;
     out property <length> popover-height: min(popover-body.preferred-height, self.fixed-height - 16px);
-    out property <length> popover-x: self.edge == NotchEdge.left ? self.core-width
-        : self.fixed-width - self.core-width - self.popover-width;
+    out property <length> popover-x: self.edge == NotchEdge.left ? self.target-drift + self.core-width
+        : self.fixed-width - self.target-drift - self.core-width - self.popover-width;
     out property <length> popover-y: clamp(self.popover-anchor - self.popover-height / 2, 8px,
         self.fixed-height - self.popover-height - 8px);
     changed popover-shown => {
@@ -2455,6 +2454,17 @@ export component Notch inherits Window {
 
     forward-focus: pill;
 
+    // The gap between a floating notch and its edge counts as the notch, so a pointer
+    // thrown against the edge of the screen still opens it, and a tucked sliver that floats
+    // off as it opens does not leave the pointer behind and tuck again.
+    gap-touch := TouchArea {
+        visible: root.drift > 0;
+        x: root.edge == NotchEdge.right ? parent.width - self.width : root.vertical ? 0 : pill.x;
+        y: root.edge == NotchEdge.bottom ? parent.height - self.height : root.vertical ? pill.y : 0;
+        width: root.vertical ? root.drift : pill.width;
+        height: root.vertical ? pill.height : root.drift;
+    }
+
     pill := KeyPill {
         key(event) => {
             return root.key(event);
@@ -2485,10 +2495,11 @@ export component Notch inherits Window {
         // every other corner is round. Each side's roundness runs from 0 (square) to 1
         // (round), easing between the two as the notch is picked up or floats off, and
         // sticks again.
-        // Upright, the tab's corners stay short of half its width, so it reads as a tab
-        // and not a lozenge, and grow to a card's as it widens into one.
+        // Upright, a docked tab's corners stay short of half its width, so it reads as a
+        // tab and not a lozenge, and grow to a card's as it widens into one. Off its edge
+        // it is a capsule, as along the top.
         property <length> corner: root.vertical
-            ? min(self.width * 0.38, self.height / 2, 26px * Theme.text-scale)
+            ? min(self.width * (0.38 + 0.12 * root.edge-round), self.height / 2, 26px * Theme.text-scale)
             : min(self.width / 2, self.height / 2, 22px * Theme.text-scale);
         property <float> round-top: !root.loose && root.edge == NotchEdge.top ? 0 : 1;
         property <float> round-bottom: !root.loose && root.edge == NotchEdge.bottom ? 0 : 1;

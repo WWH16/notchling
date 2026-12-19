@@ -916,6 +916,14 @@ Chosen from ten live motions drawn side by side on the top and side notch.
   working notch on all four edges was drawn with both: the same sizes and clicks, and
   only the round corners differ, a little smoother. Slint's new accessibility check found
   that a stepper in Settings said its number twice. Commit `build: update dependencies`.
+- [x] **19.6** The side tab floats too: while Claude works it peels 8 px off its edge as a
+  capsule, as the notch does along the top and bottom since 11.14, and docks again as an
+  alert or a card grows or as it tucks. Its card moves with it. The gap to the edge now
+  counts as the notch on every edge, so a pointer thrown against the edge of the screen
+  still opens a floating notch, where it did nothing on the top and bottom before, and a
+  tucked tab does not close again as it floats off. Checked offscreen on all four edges,
+  by pointing at the edge for four seconds among others. Commit `feat: float the side tab
+  off its edge while claude works`.
 
 ## Deviations from SPEC.md
 

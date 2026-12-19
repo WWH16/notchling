@@ -83,11 +83,11 @@ gives way to the selected provider's logo inside a ring with the share of its li
 the hover panel always has the usage. The ring is green, turns amber at 80% and red at
 95%, and stays empty while the share is unknown. After a break, until your next message
 opens a new 5-hour window, Claude reports the session at 0%; the notch says "Ready"
-and the panel "Not started" instead. While Claude Code is working, a notch on the top
-or bottom edge peels off it and floats just clear of it as an island, and grows ears, like an
-iPhone's island for a live activity: Claude's mark twinkles, each ray in its own time, a
-short light runs along the used part of its ring, and one
-of Claude Code's spinner verbs and the working time, such as "Pondering 12m", with "×2"
+and the panel "Not started" instead. While Claude Code is working, the notch peels
+off its edge, whichever it is on, and floats just clear of it as an island. On the top or
+bottom edge it also grows ears, like an iPhone's island for a live activity: Claude's
+mark twinkles, each ray in its own time, a short light runs along the used part of its
+ring, and one of Claude Code's spinner verbs and the working time, such as "Pondering 12m", with "×2"
 when two sessions are working, sit at the far end. Each turn gets a verb at random; Claude
 Code does not say which one its own spinner shows. While a shell command runs, "Running"
 and the command take the verb's place, from its first real command on, so a `cd` or a
@@ -95,10 +95,10 @@ variable before it is left out. One done within 0.4 seconds is not shown, and a 
 has no room for it. The panel names the to-do in progress,
 the command's description, or the file, search or site a tool works on. A soft band of
 Claude's colour sweeps across the notch, keeping to its shape. It
-docks again when the panel opens or a request or alert arrives. When the ring shows another provider, Claude's mark gets the
+docks again when a request or alert arrives. When the ring shows another provider, Claude's mark gets the
 leading ear instead. Before a request card opens, the mark bursts once. On a side edge
-the notch stays docked, a slim 38 px tab with the same ring and mark, and shows only the
-working time, under the ring.
+the notch is a slim 38 px tab with the same ring and mark, and shows only the working time,
+under the ring.
 
 Every change of shape rides a spring that keeps its speed when interrupted, so a
 pointer that leaves mid-morph turns the notch around smoothly. The pill leans toward a

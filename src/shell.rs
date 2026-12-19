@@ -54,6 +54,21 @@ impl Shell {
         StyledText::from_markdown(&markdown).unwrap_or(plain)
     }
 
+    /// The line of `command` that says what it does, from its first command on: past
+    /// comments, variables, which may hold a secret, and changes of folder. `None` when
+    /// there is no such line.
+    #[must_use]
+    pub fn gist(self, command: &str) -> Option<&str> {
+        let mut at = 0;
+        for (part, text) in self.parts(command) {
+            if part == Part::Command && !["cd", "export", "Set-Location"].contains(&text) {
+                return command[at..].lines().next();
+            }
+            at += text.len();
+        }
+        None
+    }
+
     /// `command` cut into parts, which together are all of it.
     fn parts(self, command: &str) -> Vec<(Part, &str)> {
         let mut parts = Vec::new();
@@ -324,6 +339,26 @@ mod tests {
         ];
         for (command, expected) in cases {
             assert_eq!(colored(Shell::PowerShell, command), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn the_gist_skips_what_only_prepares() {
+        let cases = [
+            ("npm test", Some("npm test")),
+            (
+                "cd \"C:/my work\" && cargo test -j 6\nls",
+                Some("cargo test -j 6"),
+            ),
+            (
+                "# Build it\nTOKEN='a b' X=1 make all | tail",
+                Some("make all | tail"),
+            ),
+            ("cd ..", None),
+            ("", None),
+        ];
+        for (command, gist) in cases {
+            assert_eq!(Shell::Bash.gist(command), gist, "{command}");
         }
     }
 

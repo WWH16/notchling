@@ -57,7 +57,7 @@ use requests::{Answering, Ask, Pending, Request, RequestId, Requests};
 use server::Update;
 use servers::{Server, Servers};
 use shell::Shell;
-use slint::{ComponentHandle, ModelRc, StyledText, Timer, TimerMode, VecModel, Weak};
+use slint::{ComponentHandle, ModelRc, SharedString, StyledText, Timer, TimerMode, VecModel, Weak};
 use status::Health;
 use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind};
@@ -1669,17 +1669,24 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
                 awake.started(origin.session_id, origin.transcript, Instant::now());
                 show_activity(&notch, &awake);
                 notch.set_activity_status(notch.get_activity_verb());
+                notch.set_activity_command(SharedString::default());
             }
             Update::Session(Event::ToolSettled { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
                 show_activity(&notch, &awake);
                 notch.set_activity_status(notch.get_activity_verb());
+                notch.set_activity_command(SharedString::default());
             }
-            Update::Session(Event::ToolStarted { origin, activity }) => {
+            Update::Session(Event::ToolStarted {
+                origin,
+                activity,
+                command,
+            }) => {
                 let mut awake = lock_awake(&awake);
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
                 notch.set_activity_status(activity.into());
+                notch.set_activity_command(command.into());
                 show_activity(&notch, &awake);
             }
             // The server turns these into `Update::Requests`.

@@ -18,6 +18,7 @@ use crate::config::Config;
 use crate::pipe;
 use crate::process;
 use crate::protocol::{self, Agent, Decision, Event, Origin, Question};
+use crate::shell::Shell;
 
 /// Largest stdin payload accepted from Claude Code or Gemini CLI.
 const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
@@ -63,6 +64,11 @@ pub fn run_activity() {
     let Some(activity) = activity_text(&input.tool_name, &input.tool_input) else {
         return;
     };
+    let command = Shell::of(&input.tool_name)
+        .zip(input.tool_input["command"].as_str())
+        .and_then(|(shell, command)| shell.gist(command))
+        .map(shortened)
+        .unwrap_or_default();
     let origin = Origin {
         agent: Agent::Claude,
         session_id: input.session_id,
@@ -71,7 +77,11 @@ pub fn run_activity() {
         transcript: input.transcript_path,
     };
     // Nothing waits for an answer; a notch that is not running just misses the update.
-    let _ = ask_notch(&Event::ToolStarted { origin, activity });
+    let _ = ask_notch(&Event::ToolStarted {
+        origin,
+        activity,
+        command,
+    });
 }
 
 /// Longest activity text sent to the notch; the notch elides it further to fit.
@@ -133,11 +143,16 @@ fn activity_text(tool: &str, input: &Value) -> Option<String> {
             format!("Using {name}")
         }
     };
-    let mut activity: String = activity.chars().take(MAX_ACTIVITY_CHARS).collect();
-    if activity.chars().count() == MAX_ACTIVITY_CHARS {
-        activity.push('…');
+    Some(shortened(&activity))
+}
+
+/// `text` cut to [`MAX_ACTIVITY_CHARS`].
+fn shortened(text: &str) -> String {
+    let mut short: String = text.chars().take(MAX_ACTIVITY_CHARS).collect();
+    if short.chars().count() == MAX_ACTIVITY_CHARS {
+        short.push('…');
     }
-    Some(activity)
+    short
 }
 
 /// Runs hook mode to completion. Prints the decision JSON when there is one.

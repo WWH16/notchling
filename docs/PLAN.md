@@ -400,8 +400,12 @@ Answering requests:
   sits on all four edges as alerts do. A card or an alert that was waiting goes first. A
   timeout or an answer in the terminal says nothing: that user is not on the notch.
   Picked from four designs. Commit `feat: say allowed or denied after an answer`.
-- [ ] **10.5** Live command in the pill: the running tool and a short argument ("npm test",
-  "Edit LoginForm.tsx") from `PreToolUse` and `PostToolUse`, beside the timer.
+- [x] **10.5** Live command in the pill: "Running npm test" takes the verb's place beside the
+  timer while a shell command runs, on the top and bottom edges. Picked from four designs.
+  Other tools keep the verb, and the panel still names them all. The hook sends the line
+  from the first real command on (`Shell::gist`), past comments, `cd` and variables, which
+  may hold a secret. It comes and goes 0.4 s late, so quick commands do not flicker, and
+  the time glides with the pill. Commit `feat: show the running command in the notch`.
 - [x] **10.6** Coloured command in the code box: commands orange, flags blue, quoted text
   green, picked from four palettes. `shell.rs` knows Bash and PowerShell quoting,
   here-documents and here-strings, and leaves keywords, variables and comments alone.

@@ -32,8 +32,8 @@ and shows:
   one-time approval, and send a reply back to Gemini after a turn.
 - **AI usage limits.** How much of your Claude, ChatGPT (Codex) or Gemini limit is
   used, when it resets, tokens, burn rate and the provider's status.
-- **Agent activity.** A verb from Claude Code's spinner, such as "Pondering", what
-  Claude is doing right now, such as "Editing main.rs", how long it has been working, and a short alert when it finishes or needs
+- **Agent activity.** A verb from Claude Code's spinner, such as "Pondering", or the
+  command it runs, such as "Running npm test", what Claude is doing right now, such as "Editing main.rs", how long it has been working, and a short alert when it finishes or needs
   your input.
 - **System load.** CPU and GPU load, plus RAM and VRAM on hover.
 - **Taskbar access.** Keep a familiar Windows taskbar button while notchling runs;
@@ -89,7 +89,10 @@ iPhone's island for a live activity: Claude's mark twinkles, each ray in its own
 short light runs along the used part of its ring, and one
 of Claude Code's spinner verbs and the working time, such as "Pondering 12m", with "×2"
 when two sessions are working, sit at the far end. Each turn gets a verb at random; Claude
-Code does not say which one its own spinner shows. The panel names the to-do in progress,
+Code does not say which one its own spinner shows. While a shell command runs, "Running"
+and the command take the verb's place, from its first real command on, so a `cd` or a
+variable before it is left out. One done within 0.4 seconds is not shown, and a side edge
+has no room for it. The panel names the to-do in progress,
 the command's description, or the file, search or site a tool works on. A soft band of
 Claude's colour sweeps across the notch, keeping to its shape. It
 docks again when the panel opens or a request or alert arrives. When the ring shows another provider, Claude's mark gets the

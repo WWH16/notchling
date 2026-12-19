@@ -1583,6 +1583,8 @@ export component Notch inherits Window {
     // What Claude is doing right now in a few words, such as "Editing main.rs", or the
     // verb between tools; shown in the panel.
     in property <string> activity-status;
+    // The shell command Claude runs right now, such as "npm test"; empty between them.
+    in property <string> activity-command;
     // A session waits on the user: for an answer, or for the next prompt. On a side edge
     // an amber ring breathes round Claude's ring.
     in property <bool> waiting;
@@ -2245,7 +2247,10 @@ export component Notch inherits Window {
     private property <length> trail-gap: 16px * Theme.text-scale;
     private property <bool> trail-shown: self.ears-shown && self.working && !self.vertical;
     private property <length> lead-room: !self.lead-shown ? 0 : lead-ear.preferred-width + self.lead-gap;
-    private property <length> trail-room: !self.trail-shown ? 0 : trail-ear.preferred-width + self.trail-gap;
+    private property <length> trail-spacing: 6px * Theme.text-scale;
+    private property <length> trail-room: !self.trail-shown ? 0 : self.trail-gap
+        + (self.status-shown ? self.status-width + self.trail-spacing : 0) + widest-time.preferred-width
+        + (self.activity-sessions > 1 ? self.trail-spacing + sessions-sample.preferred-width : 0);
     // What Claude is doing elides rather than push the pill past its window, which would
     // cut off both ends: it gets what the readings, the time and the pill's spring leave,
     // and goes where that is too little for a word or two.
@@ -2255,6 +2260,37 @@ export component Notch inherits Window {
         150px * Theme.text-scale);
     private property <bool> status-shown: self.activity-verb != "" && !self.vertical
         && self.status-room >= 60px * Theme.text-scale;
+    // A shell command takes the verb's place while it runs, once it has run for a moment,
+    // and leaves as late, so quick ones do not flicker through the notch.
+    private property <string> held-command;
+    changed activity-command => {
+        command-hold.stop();
+        command-hold.start();
+    }
+    command-hold := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            root.held-command = root.activity-command;
+            self.stop();
+        }
+    }
+    // The next turn starts with its verb.
+    changed working => {
+        if !self.working {
+            self.held-command = "";
+        }
+    }
+    private property <bool> command-shown: self.status-shown && self.held-command != ""
+        && self.status-room >= 110px * Theme.text-scale;
+    private property <length> status-width: !self.status-shown ? 0
+        : self.command-shown ? running-row.width : verb-text.width;
+    // In step with the pill, so the time glides along as the text changes length.
+    private property <length> drawn-status-width: self.status-width;
+    animate drawn-status-width {
+        duration: root.trail-shown ? Theme.morph : 0ms;
+        easing: spring(0.16);
+    }
     private property <length> drawn-lead-room: self.lead-room;
     private property <length> drawn-trail-room: self.trail-room;
     animate drawn-lead-room, drawn-trail-room {
@@ -2769,24 +2805,56 @@ export component Notch inherits Window {
                         burst: root.burst;
                     }
                 }
-                trail-ear := HorizontalLayout {
+                // The verb, or "Running" and the command, one fading into the other. Both
+                // elide instead of stretching the pill.
+                status-slot := Rectangle {
                     x: idle-wide.x + idle-wide.width + root.trail-gap;
-                    width: self.preferred-width;
+                    width: root.drawn-status-width;
                     height: parent.height;
-                    spacing: 6px * Theme.text-scale;
-                    opacity: root.trail-shown ? 1 : 0;
-                    animate opacity { duration: Theme.fade; }
-                    if root.status-shown: Text {
+                    clip: true;
+                    opacity: trail-ear.opacity;
+                    verb-text := Text {
+                        x: 0;
+                        width: min(self.preferred-width, root.status-room);
+                        height: parent.height;
                         text: root.activity-verb;
                         color: Theme.text;
                         font-family: Theme.font;
                         font-size: Theme.size-label;
                         font-weight: 500;
                         vertical-alignment: center;
-                        // A long verb elides instead of stretching the pill.
-                        max-width: root.status-room;
                         overflow: elide;
+                        opacity: root.command-shown ? 0 : 1;
+                        animate opacity { duration: Theme.fade; }
                     }
+                    running-row := HorizontalLayout {
+                        x: 0;
+                        width: min(self.preferred-width, root.status-room);
+                        height: parent.height;
+                        spacing: 5px * Theme.text-scale;
+                        opacity: root.command-shown ? 1 : 0;
+                        animate opacity { duration: Theme.fade; }
+                        Label {
+                            text: "Running";
+                        }
+                        Text {
+                            text: root.held-command;
+                            color: Theme.text;
+                            font-family: Theme.mono;
+                            font-size: Theme.size-label;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+                }
+                trail-ear := HorizontalLayout {
+                    x: status-slot.x + (root.status-shown ? status-slot.width + root.trail-spacing : 0);
+                    width: self.preferred-width;
+                    height: parent.height;
+                    spacing: root.trail-spacing;
+                    opacity: root.trail-shown ? 1 : 0;
+                    animate opacity { duration: Theme.fade; }
                     Label {
                         text: root.activity;
                         min-width: widest-time.preferred-width;

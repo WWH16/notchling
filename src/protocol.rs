@@ -98,8 +98,15 @@ pub enum Event {
         detail: String,
     },
     /// Claude Code is about to run a tool; `activity` says what it is doing in a few
-    /// words, such as "Editing main.rs", for the working notch to show.
-    ToolStarted { origin: Origin, activity: String },
+    /// words, such as "Editing main.rs", for the panel to show.
+    ToolStarted {
+        origin: Origin,
+        activity: String,
+        /// The shell command it runs, such as "npm test", for the working notch; empty for
+        /// any other tool, and from a hook older than this field.
+        #[serde(default)]
+        command: String,
+    },
 }
 
 impl Event {
@@ -236,6 +243,11 @@ mod tests {
                 message: "Done. All tests pass.".to_owned(),
             },
             Event::PromptSubmitted { origin: origin() },
+            Event::ToolStarted {
+                origin: origin(),
+                activity: "Run the tests".to_owned(),
+                command: "npm test".to_owned(),
+            },
             Event::ToolSettled {
                 origin: origin(),
                 tool: "Bash".to_owned(),

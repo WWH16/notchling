@@ -51,7 +51,9 @@ pub fn spawn(
                     let requests = Arc::clone(&requests);
                     let turns = Arc::clone(&turns);
                     let notify = notify.clone();
-                    thread::spawn(move || handle(&connection, &requests, &turns, &notify));
+                    thread::spawn(move || {
+                        handle(&connection, &requests, &turns, &notify, &Config::load());
+                    });
                 }
                 Err(_) => thread::sleep(ACCEPT_RETRY),
             }
@@ -64,6 +66,7 @@ fn handle(
     requests: &Mutex<Requests>,
     turns: &Mutex<Turns>,
     notify: &impl Fn(Update),
+    config: &Config,
 ) {
     let Ok(Some(event)) = protocol::read_line::<Event>(&mut BufReader::new(connection)) else {
         return;
@@ -78,7 +81,7 @@ fn handle(
             always,
         } => {
             // Codex asks only to leave its sandbox, which is the user's to decide.
-            if origin.agent != Agent::Codex && Config::load().auto_accept_tool_requests() {
+            if origin.agent != Agent::Codex && config.auto_accept_tool_requests() {
                 // Auto-accept is one Allow for this call, never a persistent rule.
                 let _ = protocol::write_line(&mut &*connection, &Decision::Allow);
                 return;
@@ -228,4 +231,79 @@ fn lock_turns(turns: &Mutex<Turns>) -> std::sync::MutexGuard<'_, Turns> {
 
 fn lock(requests: &Mutex<Requests>) -> std::sync::MutexGuard<'_, Requests> {
     requests.lock().expect("requests lock poisoned")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_claude_and_gemini_tool_requests_are_allowed_unasked() {
+        let name = format!(r"\\.\pipe\notchling-test-{}-auto", std::process::id());
+        let mut listener = Listener::bind(&name).expect("fresh pipe name");
+        let mut answer = |event: &Event, config: &Config| {
+            let client = pipe::connect(&name).expect("listener is bound");
+            let connection = listener.accept().expect("client is connected");
+            protocol::write_line(&mut &client, event).expect("event is sent");
+            let requests = Mutex::new(Requests::default());
+            // The user denies every card, so an Allow is the notch's own.
+            let deny_card = |_| {
+                let mut requests = lock(&requests);
+                if let Some(id) = requests.front().map(|card| card.id) {
+                    requests.decide(id, Decision::Deny);
+                }
+            };
+            handle(
+                &connection,
+                &requests,
+                &Mutex::default(),
+                &deny_card,
+                config,
+            );
+            protocol::read_line::<Decision>(&mut BufReader::new(client))
+                .expect("valid line")
+                .expect("the hook gets an answer")
+        };
+
+        let origin = |agent| Origin {
+            agent,
+            session_id: "s".to_owned(),
+            project: "p".to_owned(),
+            ancestors: Vec::new(),
+            transcript: None,
+        };
+        let tool_request = |agent| Event::PermissionRequest {
+            origin: origin(agent),
+            tool: "Bash".to_owned(),
+            description: String::new(),
+            detail: "npm test".to_owned(),
+            always: String::new(),
+        };
+        let review = Config::default();
+        let mut auto = Config::default();
+        auto.set_auto_accept_tool_requests(true);
+
+        for agent in [Agent::Claude, Agent::Gemini] {
+            let request = tool_request(agent);
+            assert_eq!(answer(&request, &auto), Decision::Allow, "{agent:?}, on");
+            assert_eq!(answer(&request, &review), Decision::Deny, "{agent:?}, off");
+        }
+        for event in [
+            tool_request(Agent::Codex),
+            Event::Question {
+                origin: origin(Agent::Claude),
+                questions: Vec::new(),
+            },
+            Event::Plan {
+                origin: origin(Agent::Claude),
+                plan: "1. One".to_owned(),
+            },
+            Event::TaskDone {
+                origin: origin(Agent::Claude),
+                message: String::new(),
+            },
+        ] {
+            assert_eq!(answer(&event, &auto), Decision::Deny, "{event:?}");
+        }
+    }
 }

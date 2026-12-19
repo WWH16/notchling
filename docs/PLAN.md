@@ -1024,6 +1024,11 @@ Each one had five designs, drawn on all four edges.
   not only as it comes up. A click on the row no longer opens the browser, and the cross
   is gone. Checked offscreen: every button on all four edges, long names, light, a
   contrast theme and large text. Commit `feat: open or stop a dev server from its row`.
+- [x] **22.3** A test holds automatic tool approval to its rule: on, it allows Claude's and
+  Gemini's tool requests without a card, while Codex, questions, plans and replies still
+  wait for the user; off, every request does. It sends each event through a real pipe, so
+  the connection handler now takes the config instead of loading it. Commit
+  `test: cover automatic tool approval`.
 
 ## Deviations from SPEC.md
 

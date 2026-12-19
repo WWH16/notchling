@@ -117,6 +117,10 @@ screen edge as it fades in.
   page, and CPU, GPU, RAM and VRAM. **Click** to keep the panel open, and again to
   close it. The pin at its top right keeps it open too, and the sliders beside the pin
   open Settings.
+  With agents at work, or done within the last hour, the panel has a second tab,
+  **Sessions**: each session's project, what it is doing ("Editing cart.ts", "Needs your
+  input", "Finished") and for how long. Click one to bring its window to the front. The
+  panel opens on this tab when more than one session runs.
 - **Drag** it with the left button anywhere, on any display. Let go and it glides
   onto the screen edge nearest the cursor (top, bottom, left or right), flat side
   against it, and expands away from that edge. On the left or right edge it stands
@@ -175,7 +179,8 @@ This backs up `%USERPROFILE%\.claude\settings.json` to
 `PreToolUse` for Claude's multiple-choice questions (`AskUserQuestion`), plus
 `PostToolUse`, `PostToolUseFailure` and `PermissionDenied`, and a `PreToolUse` entry
 for every tool (`--activity-hook`) that tells the notch what Claude is doing. Those last
-ones run in the background and never slow a tool call down or decide anything. Your other settings and hooks are left as they are, and
+ones run in the background and never slow a tool call down or decide anything.
+`SessionEnd` takes a closed session off the list. Your other settings and hooks are left as they are, and
 running it twice adds nothing twice. Claude Code picks up the change without a
 restart. After updating notchling, run it again so new events are added.
 

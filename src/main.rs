@@ -58,12 +58,14 @@ use protocol::{Agent, Decision, Event, Question};
 use requests::{Answering, Ask, Pending, Request, RequestId, Requests};
 use server::Update;
 use servers::{Arrivals, Server, Servers};
-use sessions::Sessions;
+use sessions::{Listed, Sessions, Status};
 use shell::Shell;
-use slint::{ComponentHandle, ModelRc, SharedString, StyledText, Timer, TimerMode, VecModel, Weak};
+use slint::{
+    ComponentHandle, Model, ModelRc, SharedString, StyledText, Timer, TimerMode, VecModel, Weak,
+};
 use status::Health;
 use system::SystemLoad;
-use ui::{AlertKind, Choice, Notch, RequestKind};
+use ui::{AlertKind, Choice, Notch, RequestKind, SessionStatus};
 use usage::{
     Claude, Codex, ColourSteps, Crossing, Gemini, Provider, RanOut, Reading, Thresholds, Usage,
 };
@@ -1641,6 +1643,7 @@ fn serve_hooks(
     let weak = notch.as_weak();
     let replied = Arc::clone(&requests);
     let working = Arc::clone(&awake);
+    let replied_to = Arc::clone(sessions);
     notch.on_reply_sent(move |id, text| {
         let message = text.trim();
         let Some(notch) = weak.upgrade().filter(|_| !message.is_empty()) else {
@@ -1660,8 +1663,10 @@ fn serve_hooks(
         {
             // Claude goes back to work on the reply, with no prompt event to say so.
             let mut awake = lock_awake(&working);
-            awake.started(session_id, None, Instant::now());
-            show_activity(&notch, &awake);
+            let now = Instant::now();
+            lock_sessions(&replied_to).replied(&session_id, now);
+            awake.started(session_id, None, now);
+            show_activity(&notch, &awake, &replied_to);
         }
         show_requests(&notch, &mut requests);
     });
@@ -1692,8 +1697,23 @@ fn serve_hooks(
         process::focus_first_window(&ancestors);
     });
 
+    let weak = notch.as_weak();
+    let running = Arc::clone(&awake);
+    let opened = Arc::clone(sessions);
+    notch.on_session_opened(move |id| {
+        let ancestors = lock_sessions(&opened).ancestors(&id).to_vec();
+        if process::has_window(&ancestors) {
+            process::focus_first_window(&ancestors);
+        } else if let Some(notch) = weak.upgrade() {
+            // Its window is gone, so the session is too. A hook brings it back if not.
+            lock_sessions(&opened).forget(&id);
+            show_activity(&notch, &lock_awake(&running), &opened);
+        }
+    });
+
     let awake_check = Timer::default();
     let expiring = Arc::clone(&awake);
+    let timed = Arc::clone(sessions);
     let waiting = Arc::clone(&requests);
     let resuming = Arc::clone(alert);
     let weak = notch.as_weak();
@@ -1705,7 +1725,7 @@ fn serve_hooks(
         awake.end_interrupted(now, transcript::interrupted_ago);
         awake.expire(now);
         if let Some(notch) = weak.upgrade() {
-            show_activity(&notch, &awake);
+            show_activity(&notch, &awake, &timed);
             notch.set_paused(lock_alert(&resuming).pause_left(now).is_some());
             if let Some(front) = waiting.lock().expect("requests lock poisoned").front() {
                 show_time_left(&notch, front);
@@ -1718,11 +1738,10 @@ fn serve_hooks(
     let alert = Arc::clone(alert);
     let sessions = Arc::clone(sessions);
     server::spawn(listener, requests, move |update| {
-        if let Update::Session(event) = &update
-            && let Some(origin) = event.origin()
-        {
-            lock_sessions(&sessions).heard(origin, Instant::now());
+        if let Update::Session(event) = &update {
+            lock_sessions(&sessions).take(event, Instant::now());
         }
+        let sessions = Arc::clone(&sessions);
         let requests = Arc::clone(&shown);
         let alert = Arc::clone(&alert);
         let awake = Arc::clone(&awake);
@@ -1771,7 +1790,7 @@ fn serve_hooks(
             Update::Session(Event::TaskDone { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
                 awake.stopped(&origin.session_id, Instant::now());
-                show_activity(&notch, &awake);
+                show_activity(&notch, &awake, &sessions);
                 // The reply card says it is done; behind a fullscreen app nobody can
                 // reply, so the agent stops at once and a toast says so instead.
                 let hidden = lock_alert(&alert).hidden;
@@ -1791,7 +1810,7 @@ fn serve_hooks(
             Update::Session(Event::NeedsInput { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
                 awake.needs_input(&origin.session_id, Instant::now());
-                show_activity(&notch, &awake);
+                show_activity(&notch, &awake, &sessions);
                 let notice = Notice::session(
                     AlertKind::NeedsInput,
                     origin.agent.into(),
@@ -1806,14 +1825,14 @@ fn serve_hooks(
             Update::Session(Event::PromptSubmitted { origin }) => {
                 let mut awake = lock_awake(&awake);
                 awake.started(origin.session_id, origin.transcript, Instant::now());
-                show_activity(&notch, &awake);
+                show_activity(&notch, &awake, &sessions);
                 notch.set_activity_status(notch.get_activity_verb());
                 notch.set_activity_command(SharedString::default());
             }
             Update::Session(Event::ToolSettled { origin, .. }) => {
                 let mut awake = lock_awake(&awake);
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
-                show_activity(&notch, &awake);
+                show_activity(&notch, &awake, &sessions);
                 notch.set_activity_status(notch.get_activity_verb());
                 notch.set_activity_command(SharedString::default());
             }
@@ -1826,7 +1845,12 @@ fn serve_hooks(
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
                 notch.set_activity_status(activity.into());
                 notch.set_activity_command(command.into());
-                show_activity(&notch, &awake);
+                show_activity(&notch, &awake, &sessions);
+            }
+            Update::Session(Event::SessionEnded { origin }) => {
+                let mut awake = lock_awake(&awake);
+                awake.stopped(&origin.session_id, Instant::now());
+                show_activity(&notch, &awake, &sessions);
             }
             // The server turns these into `Update::Requests`.
             Update::Session(
@@ -1842,11 +1866,12 @@ fn lock_awake(awake: &Mutex<KeepAwake>) -> std::sync::MutexGuard<'_, KeepAwake> 
 }
 
 /// Shows how long Claude has been working on the idle notch, or nothing while it rests,
-/// and whether a session waits on the user. Each time Claude starts, the notch picks a
-/// new spinner verb.
-fn show_activity(notch: &Notch, awake: &KeepAwake) {
+/// whether a session waits on the user, and what each session is at. Each time Claude
+/// starts, the notch picks a new spinner verb.
+fn show_activity(notch: &Notch, awake: &KeepAwake, all: &Mutex<Sessions>) {
+    let now = Instant::now();
     let (sessions, time, clock) = awake
-        .activity(Instant::now())
+        .activity(now)
         .map_or_else(Default::default, |(sessions, longest)| {
             (sessions, working_time(longest), working_clock(longest))
         });
@@ -1859,6 +1884,68 @@ fn show_activity(notch: &Notch, awake: &KeepAwake) {
     notch.set_activity(time.into());
     notch.set_activity_sessions(i32::try_from(sessions).unwrap_or(i32::MAX));
     notch.set_waiting(awake.any_waiting());
+    show_sessions(notch, &lock_sessions(all).listed(awake, now));
+}
+
+/// Lists `sessions` in the panel. A row that changes keeps its place on screen, so one
+/// under the pointer stays lit while its time ticks.
+fn show_sessions(notch: &Notch, sessions: &[Listed]) {
+    let running = sessions
+        .iter()
+        .filter(|session| matches!(session.status, Status::Working | Status::Waiting))
+        .count();
+    notch.set_sessions_running(i32::try_from(running).unwrap_or(i32::MAX));
+
+    let views = sessions.iter().map(session_view);
+    let model = notch.get_sessions();
+    let Some(model) = model.as_any().downcast_ref::<VecModel<ui::SessionView>>() else {
+        // Slint starts with an empty model of its own.
+        notch.set_sessions(ModelRc::new(views.collect::<VecModel<_>>()));
+        return;
+    };
+    for (row, view) in views.enumerate() {
+        match model.row_data(row) {
+            Some(shown) if shown == view => {}
+            Some(_) => model.set_row_data(row, view),
+            None => model.push(view),
+        }
+    }
+    while model.row_count() > sessions.len() {
+        model.remove(model.row_count() - 1);
+    }
+}
+
+fn session_view(session: &Listed) -> ui::SessionView {
+    let (status, doing) = match session.status {
+        Status::Working => (SessionStatus::Working, session.doing),
+        Status::Waiting => (SessionStatus::Waiting, "Needs your input"),
+        Status::Finished => (SessionStatus::Finished, "Finished"),
+        Status::Stopped => (SessionStatus::Stopped, "Interrupted"),
+    };
+    let time = match session.status {
+        Status::Working | Status::Waiting => short_time(session.time),
+        Status::Finished | Status::Stopped => format_usage_age(session.time),
+    };
+    ui::SessionView {
+        id: session.id.into(),
+        provider: session.provider.into(),
+        project: session.project.into(),
+        status,
+        doing: doing.into(),
+        time: time.into(),
+        opens: session.has_process,
+    }
+}
+
+/// "45s", "3m" or "1h 05m": how long a session has been at it, without the seconds that
+/// would tick on every row of the list.
+fn short_time(elapsed: Duration) -> String {
+    let minutes = elapsed.as_secs() / 60;
+    match minutes {
+        0 => format!("{}s", elapsed.as_secs()),
+        1..60 => format!("{minutes}m"),
+        _ => format!("{}h {:02}m", minutes / 60, minutes % 60),
+    }
 }
 
 /// "45s", "3m 07s" or "1h 05m 12s": how long a session has worked, to the second.
@@ -2477,6 +2564,27 @@ mod tests {
                 "Weekly limit"
             ]
         );
+    }
+
+    #[test]
+    fn a_session_row_says_what_it_is_at_and_for_how_long() {
+        let row = |status, secs| {
+            let view = session_view(&Listed {
+                id: "a",
+                provider: Provider::Claude,
+                project: "shop-api",
+                status,
+                doing: "Editing cart.ts",
+                time: Duration::from_secs(secs),
+                has_process: true,
+            });
+            format!("{}, {}", view.doing, view.time)
+        };
+        assert_eq!(row(Status::Working, 45), "Editing cart.ts, 45s");
+        assert_eq!(row(Status::Working, 3 * 60 + 7), "Editing cart.ts, 3m");
+        assert_eq!(row(Status::Waiting, 65 * 60), "Needs your input, 1h 05m");
+        assert_eq!(row(Status::Finished, 4 * 60), "Finished, 4m ago");
+        assert_eq!(row(Status::Stopped, 2), "Interrupted, just now");
     }
 
     #[test]

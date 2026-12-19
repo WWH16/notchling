@@ -167,6 +167,24 @@ export struct ServerView {
     project: string,
 }
 
+// Where an agent's session stands: in its turn, waiting on the user in the middle of one,
+// or with its turn over, finished or cut short.
+export enum SessionStatus { working, waiting, finished, stopped }
+
+// An agent's session; Rust formats the texts.
+export struct SessionView {
+    id: string,
+    provider: Provider,
+    project: string,
+    status: SessionStatus,
+    // "Editing main.rs", "Needs your input" or "Finished".
+    doing: string,
+    // "3m" into its turn, or "4m ago" once that is over.
+    time: string,
+    // Whether a click can bring its window to the front.
+    opens: bool,
+}
+
 component Label inherits Text {
     color: Theme.muted;
     font-family: Theme.font;
@@ -1199,13 +1217,14 @@ enum BadgeMark { question, tick, cross }
 // denied.
 component Badge inherits Rectangle {
     in property <BadgeMark> mark;
-    private property <color> ink: Contrast.on ? Theme.on-fill : #141416;
+    in property <color> halo: Theme.surface;
+    private property <color> ink: Contrast.on || Theme.light-panel ? Theme.on-fill : #141416;
     width: 18px * Theme.text-scale;
     height: self.width;
     // A wider disc in the card's colour sets it off from the ring. Two discs, since the
     // software renderer breaks up a thin round border.
     border-radius: self.width / 2;
-    background: Theme.surface;
+    background: self.halo;
     accessible-role: none;
 
     Rectangle {
@@ -1540,6 +1559,170 @@ component ServerList inherits VerticalLayout {
     }
 }
 
+// One of the two halves of a `PanelTabs`.
+component PanelTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> current;
+    callback clicked();
+    height: 24px * Theme.text-scale;
+    border-radius: 7px * Theme.text-scale;
+    background: self.current ? (Contrast.on ? Contrast.highlight : Theme.press)
+        : touch.has-hover ? Theme.track : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-checkable: true;
+    accessible-checked: self.current;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Text {
+        text: root.label;
+        color: root.current ? (Contrast.on ? Contrast.highlight-ink : Theme.text) : Theme.muted;
+        font-family: Theme.font;
+        font-size: Theme.size-label;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    KeyTarget {
+        radius: root.border-radius;
+        gap: -2px;
+        acted => {
+            root.clicked();
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// What the panel shows under its header: the limits, or the sessions.
+component PanelTabs inherits Rectangle {
+    in-out property <bool> on-sessions;
+    private property <length> half: (self.width - 4px * Theme.text-scale) / 2;
+    height: 28px * Theme.text-scale;
+    border-radius: 9px * Theme.text-scale;
+    background: Theme.chip;
+
+    HorizontalLayout {
+        padding: 2px * Theme.text-scale;
+        PanelTab {
+            width: root.half;
+            label: "Limits";
+            current: !root.on-sessions;
+            clicked => {
+                root.on-sessions = false;
+            }
+        }
+        PanelTab {
+            width: root.half;
+            label: "Sessions";
+            current: root.on-sessions;
+            clicked => {
+                root.on-sessions = true;
+            }
+        }
+    }
+}
+
+// An agent's session: how it stands, its project over what it is doing, and for how long.
+// A click brings its window to the front.
+component SessionRow inherits Rectangle {
+    in property <SessionView> session;
+    in property <bool> animate-rays;
+    callback opened();
+    min-height: line.preferred-height + 8px * Theme.text-scale;
+    accessible-role: button;
+    accessible-label: "\{self.session.project}: \{self.session.doing}, \{self.session.time}";
+    accessible-enabled: self.session.opens;
+    accessible-action-default => {
+        root.opened();
+    }
+
+    // Reaches into the panel's padding, so the text lines up with the tabs above.
+    Rectangle {
+        x: -8px;
+        width: parent.width + 16px;
+        border-radius: 10px;
+        background: touch.pressed ? Theme.press : touch.has-hover ? Theme.track : transparent;
+        animate background { duration: Theme.quick; }
+    }
+    if root.session.opens: KeyTarget {
+        radius: 8px;
+        acted => {
+            root.opened();
+        }
+    }
+    touch := TouchArea {
+        enabled: root.session.opens;
+        clicked => {
+            root.opened();
+        }
+    }
+    line := HorizontalLayout {
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        spacing: 10px * Theme.text-scale;
+        Rectangle {
+            width: 18px * Theme.text-scale;
+            private property <bool> working: root.session.status == SessionStatus.working;
+            private property <bool> stopped: root.session.status == SessionStatus.stopped;
+            if self.working && root.session.provider == Provider.claude: WorkingLogo {
+                x: (parent.width - self.width) / 2;
+                mark-size: 16px * Theme.text-scale;
+                animate-rays: root.animate-rays;
+            }
+            if self.stopped || (self.working && root.session.provider != Provider.claude): Logo {
+                x: (parent.width - self.width) / 2;
+                size: 16px * Theme.text-scale;
+                provider: root.session.provider;
+                fill: parent.stopped ? Theme.muted : Theme.brand(root.session.provider);
+            }
+            if !self.working && !self.stopped: Badge {
+                y: (parent.height - self.height) / 2;
+                halo: transparent;
+                mark: root.session.status == SessionStatus.waiting ? BadgeMark.question : BadgeMark.tick;
+            }
+        }
+        VerticalLayout {
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Value {
+                text: root.session.project;
+                overflow: elide;
+            }
+            Label {
+                text: root.session.doing;
+                overflow: elide;
+            }
+        }
+        Label {
+            text: root.session.time;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The sessions of every agent, under the panel's tabs.
+component SessionList inherits VerticalLayout {
+    in property <[SessionView]> sessions;
+    in property <bool> animate-rays;
+    callback opened(string);
+    spacing: 2px;
+
+    for session in root.sessions: SessionRow {
+        session: session;
+        animate-rays: root.animate-rays;
+        opened => {
+            root.opened(session.id);
+        }
+    }
+}
+
 export component Notch inherits Window {
     // Loads as fractions in 0..1; text values are formatted by Rust.
     in property <float> cpu;
@@ -1555,6 +1738,18 @@ export component Notch inherits Window {
     // one opens its first port in the browser, by port; its button stops it, by pid.
     in property <[ServerView]> servers;
     callback server-opened(int);
+    // Every agent's session, those in a turn first, and how many of them are. A click on
+    // one brings its window to the front, by id.
+    in property <[SessionView]> sessions;
+    in property <int> sessions-running;
+    callback session-opened(string);
+    // Which half of the panel shows. It opens on the sessions when more than one runs.
+    private property <bool> on-sessions;
+    // On a side edge, on the cards of the agents whose sessions are known.
+    private property <bool> session-tabs: self.sessions.length > 0 && (!self.vertical
+        || (self.popover-system ? !self.show-usage
+            : self.usage-provider != Provider.chatgpt || self.provider-rings.length <= 1));
+    private property <bool> sessions-open: self.session-tabs && self.on-sessions;
     callback server-stopped(int);
 
     // AI usage of the selected provider; texts are formatted by Rust. Shares are
@@ -1920,7 +2115,7 @@ export component Notch inherits Window {
     /// Opens the detail panel and keeps it pinned until the user closes it.
     public function pin-panel() {
         self.dismissed = false;
-        self.expanded = true;
+        self.open-panel();
         self.pinned = true;
     }
 
@@ -1952,6 +2147,7 @@ export component Notch inherits Window {
             self.provider-picked(self.alert-provider);
             self.popover-target = -2;
             self.pin-panel();
+            self.on-sessions = false;
         }
         if self.alert-kind == AlertKind.server-up {
             self.server-opened(self.alert-server.port);
@@ -2136,7 +2332,7 @@ export component Notch inherits Window {
             self.dismissed = false;
         } else if !self.dismissed && self.tuck && self.vertical {
             // A tucked sliver is aimed at, and opens in one move.
-            self.expanded = true;
+            self.open-panel();
         }
         if self.hovered && self.has-request && self.request-kind == RequestKind.reply {
             self.reply-touched = true;
@@ -2154,7 +2350,7 @@ export component Notch inherits Window {
         interval: 250ms;
         running: root.hovered && !root.expanded && !root.dismissed && !hover.pressed && !root.floating;
         triggered => {
-            root.expanded = true;
+            root.open-panel();
         }
     }
     Timer {
@@ -2245,9 +2441,15 @@ export component Notch inherits Window {
         if self.pinned {
             self.close-panel();
         } else {
-            self.expanded = true;
+            self.open-panel();
             self.pinned = true;
         }
+    }
+    function open-panel() {
+        if !self.expanded {
+            self.on-sessions = self.sessions-running > 1;
+        }
+        self.expanded = true;
     }
 
     private property <length> target-width: self.has-request ? request-width
@@ -3028,78 +3230,93 @@ export component Notch inherits Window {
                         // Nothing on the notch asks before a tool runs, so the panel says so first.
                         if root.auto-accept: AutoNotice { }
 
-                        // What Claude is doing, which the pill has room only to hint at.
-                        if root.working: WorkingRow {
-                            status: root.activity-status;
-                            time: root.activity-long;
+                        if root.session-tabs: PanelTabs {
+                            on-sessions <=> root.on-sessions;
+                        }
+                        if root.sessions-open: SessionList {
+                            sessions: root.sessions;
                             animate-rays: root.animate-agent;
+                            opened(id) => {
+                                root.session-opened(id);
+                            }
                         }
 
-                        if root.show-usage: VerticalLayout {
+                        if !root.sessions-open: VerticalLayout {
                             spacing: 14px;
 
-                            if root.provider-rings.length > 1: HorizontalLayout {
-                                alignment: start;
-                                spacing: 6px;
-                                for ring in root.provider-rings: ProviderRingChip {
-                                    ring: ring;
-                                    clicked => {
-                                        root.provider-picked(ring.provider);
+                            // What Claude is doing, which the pill has room only to hint at.
+                            if root.working: WorkingRow {
+                                status: root.activity-status;
+                                time: root.activity-long;
+                                animate-rays: root.animate-agent;
+                            }
+
+                            if root.show-usage: VerticalLayout {
+                                spacing: 14px;
+
+                                if root.provider-rings.length > 1: HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 6px;
+                                    for ring in root.provider-rings: ProviderRingChip {
+                                        ring: ring;
+                                        clicked => {
+                                            root.provider-picked(ring.provider);
+                                        }
                                     }
+                                }
+
+                                for limit-line in root.wide-lines: LimitRow {
+                                    line: limit-line;
                                 }
                             }
 
-                            for limit-line in root.wide-lines: LimitRow {
-                                line: limit-line;
+                            if !root.show-usage && !root.show-cpu && !root.show-gpu && root.servers.length == 0: Label {
+                                text: "Nothing to show. Turn on a provider or the system readings in Settings.";
+                                wrap: word-wrap;
                             }
-                        }
 
-                        if !root.show-usage && !root.show-cpu && !root.show-gpu && root.servers.length == 0: Label {
-                            text: "Nothing to show. Turn on a provider or the system readings in Settings.";
-                            wrap: word-wrap;
-                        }
+                            if root.show-usage && (root.show-cpu || root.show-gpu): Rectangle {
+                                height: 1px;
+                                background: Theme.rule;
+                            }
 
-                        if root.show-usage && (root.show-cpu || root.show-gpu): Rectangle {
-                            height: 1px;
-                            background: Theme.rule;
-                        }
+                            // In line with the columns of limits above.
+                            if root.show-cpu || root.show-gpu: HorizontalLayout {
+                                spacing: 16px;
+                                if root.show-cpu: Stat {
+                                    label: "CPU";
+                                    value: "\{round(root.cpu * 100)}%";
+                                    fraction: root.cpu;
+                                }
+                                if root.show-gpu: Stat {
+                                    label: "GPU";
+                                    value: "\{round(root.gpu * 100)}%";
+                                    fraction: root.gpu;
+                                }
+                                if root.show-cpu: Stat {
+                                    label: "RAM";
+                                    value: root.ram-text;
+                                    fraction: root.ram;
+                                }
+                                if root.show-gpu: Stat {
+                                    label: "VRAM";
+                                    value: root.vram-text;
+                                    fraction: root.vram;
+                                }
+                            }
 
-                        // In line with the columns of limits above.
-                        if root.show-cpu || root.show-gpu: HorizontalLayout {
-                            spacing: 16px;
-                            if root.show-cpu: Stat {
-                                label: "CPU";
-                                value: "\{round(root.cpu * 100)}%";
-                                fraction: root.cpu;
+                            if root.servers.length > 0 && (root.show-usage || root.show-cpu || root.show-gpu): Rectangle {
+                                height: 1px;
+                                background: Theme.rule;
                             }
-                            if root.show-gpu: Stat {
-                                label: "GPU";
-                                value: "\{round(root.gpu * 100)}%";
-                                fraction: root.gpu;
-                            }
-                            if root.show-cpu: Stat {
-                                label: "RAM";
-                                value: root.ram-text;
-                                fraction: root.ram;
-                            }
-                            if root.show-gpu: Stat {
-                                label: "VRAM";
-                                value: root.vram-text;
-                                fraction: root.vram;
-                            }
-                        }
-
-                        if root.servers.length > 0 && (root.show-usage || root.show-cpu || root.show-gpu): Rectangle {
-                            height: 1px;
-                            background: Theme.rule;
-                        }
-                        if root.servers.length > 0: ServerList {
-                            servers: root.servers;
-                            opened(port) => {
-                                root.server-opened(port);
-                            }
-                            stopped(pid) => {
-                                root.server-stopped(pid);
+                            if root.servers.length > 0: ServerList {
+                                servers: root.servers;
+                                opened(port) => {
+                                    root.server-opened(port);
+                                }
+                                stopped(pid) => {
+                                    root.server-stopped(pid);
+                                }
                             }
                         }
                     }
@@ -3924,55 +4141,70 @@ export component Notch inherits Window {
                     // On the cards of the agents it answers for.
                     if !root.popover-system && root.auto-accept && root.usage-provider != Provider.chatgpt: AutoNotice { }
 
-                    if !root.popover-system && root.working && root.usage-provider == Provider.claude: WorkingRow {
-                        status: root.activity-status;
-                        time: root.popover-time;
+                    if root.session-tabs: PanelTabs {
+                        on-sessions <=> root.on-sessions;
+                    }
+                    if root.sessions-open: SessionList {
+                        sessions: root.sessions;
                         animate-rays: root.animate-agent;
+                        opened(id) => {
+                            root.session-opened(id);
+                        }
                     }
 
-                    if !root.popover-system: VerticalLayout {
+                    if !root.sessions-open: VerticalLayout {
                         spacing: 12px * Theme.text-scale;
-                        for limit-line in root.tall-lines: LimitRow {
-                            line: limit-line;
-                        }
-                    }
 
-                    if root.popover-system && root.show-cpu: Stat {
-                        label: "CPU";
-                        value: "\{round(root.cpu * 100)}%";
-                        fraction: root.cpu;
-                    }
-                    if root.popover-system && root.show-gpu: Stat {
-                        label: "GPU";
-                        value: "\{round(root.gpu * 100)}%";
-                        fraction: root.gpu;
-                    }
-                    if root.popover-system && root.show-cpu: Stat {
-                        label: "RAM";
-                        value: root.ram-text;
-                        fraction: root.ram;
-                    }
-                    if root.popover-system && root.show-gpu: Stat {
-                        label: "VRAM";
-                        value: root.vram-text;
-                        fraction: root.vram;
-                    }
-                    if root.popover-system && (root.show-cpu || root.show-gpu) && root.servers.length > 0: Rectangle {
-                        height: 1px;
-                        background: Theme.rule;
-                    }
-                    if root.popover-system && root.servers.length > 0: ServerList {
-                        servers: root.servers;
-                        opened(port) => {
-                            root.server-opened(port);
+                        if !root.popover-system && root.working && root.usage-provider == Provider.claude: WorkingRow {
+                            status: root.activity-status;
+                            time: root.popover-time;
+                            animate-rays: root.animate-agent;
                         }
-                        stopped(pid) => {
-                            root.server-stopped(pid);
+
+                        if !root.popover-system: VerticalLayout {
+                            spacing: 12px * Theme.text-scale;
+                            for limit-line in root.tall-lines: LimitRow {
+                                line: limit-line;
+                            }
                         }
-                    }
-                    if root.popover-system && !root.show-cpu && !root.show-gpu && root.servers.length == 0: Label {
-                        text: "Nothing to show. Turn on a provider or the system readings in Settings.";
-                        wrap: word-wrap;
+
+                        if root.popover-system && root.show-cpu: Stat {
+                            label: "CPU";
+                            value: "\{round(root.cpu * 100)}%";
+                            fraction: root.cpu;
+                        }
+                        if root.popover-system && root.show-gpu: Stat {
+                            label: "GPU";
+                            value: "\{round(root.gpu * 100)}%";
+                            fraction: root.gpu;
+                        }
+                        if root.popover-system && root.show-cpu: Stat {
+                            label: "RAM";
+                            value: root.ram-text;
+                            fraction: root.ram;
+                        }
+                        if root.popover-system && root.show-gpu: Stat {
+                            label: "VRAM";
+                            value: root.vram-text;
+                            fraction: root.vram;
+                        }
+                        if root.popover-system && (root.show-cpu || root.show-gpu) && root.servers.length > 0: Rectangle {
+                            height: 1px;
+                            background: Theme.rule;
+                        }
+                        if root.popover-system && root.servers.length > 0: ServerList {
+                            servers: root.servers;
+                            opened(port) => {
+                                root.server-opened(port);
+                            }
+                            stopped(pid) => {
+                                root.server-stopped(pid);
+                            }
+                        }
+                        if root.popover-system && !root.show-cpu && !root.show-gpu && root.servers.length == 0: Label {
+                            text: "Nothing to show. Turn on a provider or the system readings in Settings.";
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }

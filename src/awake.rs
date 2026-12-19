@@ -29,6 +29,14 @@ struct Work {
     transcript: Option<PathBuf>,
 }
 
+/// What a session in the middle of a turn is at, and since when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Working(Instant),
+    /// It waits on the user.
+    Waiting(Instant),
+}
+
 /// Sessions currently working, and whether sleep is being blocked for them.
 #[derive(Debug, Default)]
 pub struct KeepAwake {
@@ -36,8 +44,6 @@ pub struct KeepAwake {
     /// When each session last stopped, kept for [`STRAGGLER_WINDOW`].
     stopped: HashMap<String, Instant>,
     /// Sessions that asked for the user, and when.
-    // ponytail: no hook says a session was closed, so one closed while it waits is
-    // forgotten only after SAFETY_RELEASE; watch its process if that bites.
     waiting: HashMap<String, Instant>,
     holding: bool,
 }
@@ -100,6 +106,15 @@ impl KeepAwake {
     pub fn needs_input(&mut self, session_id: &str, now: Instant) {
         self.stopped(session_id, now);
         self.waiting.insert(session_id.to_owned(), now);
+    }
+
+    /// What the session is at; `None` while it rests or is not known.
+    #[must_use]
+    pub fn phase(&self, session_id: &str) -> Option<Phase> {
+        let working = self.working.get(session_id);
+        working
+            .map(|work| Phase::Working(work.since))
+            .or_else(|| self.waiting.get(session_id).copied().map(Phase::Waiting))
     }
 
     /// Whether any session waits on the user.

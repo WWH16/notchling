@@ -955,6 +955,14 @@ Each one had five designs, drawn on all four edges.
   49152 up, which Windows hands to throwaway servers. It never takes the place of another
   alert. Checked offscreen on all four edges, with clicks on both buttons. Commit
   `feat: say when a dev server comes up`.
+- [x] **20.5** Two tabs in the panel and in the card beside a side-edge notch, "Limits" and
+  "Sessions"; it opens on the sessions when more than one runs. A row has the session's
+  state (Claude's working mark, an amber "?", a green tick, or a grey mark once
+  interrupted), its project over what it is doing, and for how long; a click brings its
+  window to the front. Sessions in a turn come first, then those that ended within the
+  hour. A new `SessionEnd` hook takes a closed session off the list, so the hooks have to
+  be added once more. Checked offscreen on all four edges, in light mode, with large text
+  and in a contrast theme. Commit `feat: list every session in the panel`.
 
 ## Deviations from SPEC.md
 

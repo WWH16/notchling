@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::config::{Config, HOOK_ENTRY_MARGIN_SECS};
 
 /// Hook events the notch listens to.
-const EVENTS: [&str; 8] = [
+const EVENTS: [&str; 9] = [
     "PermissionRequest",
     "PreToolUse",
     "Notification",
@@ -23,6 +23,7 @@ const EVENTS: [&str; 8] = [
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionDenied",
+    "SessionEnd",
 ];
 
 /// Gemini CLI events notchling uses for tool approvals and end-of-turn replies.

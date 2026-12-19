@@ -111,6 +111,8 @@ pub enum Event {
         #[serde(default)]
         command: String,
     },
+    /// The session was closed, or its window went on to another one.
+    SessionEnded { origin: Origin },
 }
 
 impl Event {
@@ -125,7 +127,8 @@ impl Event {
             | Self::TaskDone { origin, .. }
             | Self::PromptSubmitted { origin }
             | Self::ToolSettled { origin, .. }
-            | Self::ToolStarted { origin, .. } => Some(origin),
+            | Self::ToolStarted { origin, .. }
+            | Self::SessionEnded { origin } => Some(origin),
         }
     }
 

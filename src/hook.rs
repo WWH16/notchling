@@ -264,6 +264,7 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
         "UserPromptSubmit" => Some(Event::PromptSubmitted {
             origin: with_window(origin),
         }),
+        "SessionEnd" => Some(Event::SessionEnded { origin }),
         // Claude Code does not cancel a waiting PermissionRequest hook when the user
         // answers in its own dialog; these tell the notch the call was settled.
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => Some(Event::ToolSettled {

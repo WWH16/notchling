@@ -974,6 +974,13 @@ Each one had five designs, drawn on all four edges.
   four edges, with clicks and keys, with large text and in a contrast theme; not yet with
   a live plan. Commit `feat: approve a plan step by step`.
 
+## Phase 21: What the six features left open
+
+- [x] **21.1** With several sessions at work, the notch and the panel say what the one whose
+  time they show is doing: the one at it the longest. Until now the latest event of any
+  session won, so the status jumped between them. `sessions.rs` keeps each session's
+  tool. Commit `fix: say what the session on the clock is doing`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

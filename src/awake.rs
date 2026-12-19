@@ -159,6 +159,16 @@ impl KeepAwake {
         Some((self.working.len(), longest))
     }
 
+    /// The session that has been working the longest, whose time the notch shows.
+    #[must_use]
+    pub fn longest_working(&self) -> Option<&str> {
+        self.working
+            .iter()
+            // Ids settle a tie, so the notch does not swap between two sessions.
+            .min_by_key(|(id, work)| (work.since, id.as_str()))
+            .map(|(id, _)| id.as_str())
+    }
+
     /// Forgets sessions not heard from for longer than [`SAFETY_RELEASE`].
     pub fn expire(&mut self, now: Instant) {
         self.working
@@ -244,12 +254,15 @@ mod tests {
         let start = Instant::now();
         let mut awake = KeepAwake::default();
         assert_eq!(awake.activity(start), None);
+        assert_eq!(awake.longest_working(), None);
         awake.started("a".to_owned(), None, start);
         awake.started("b".to_owned(), None, start + Duration::from_secs(60));
         let later = start + Duration::from_secs(300);
         assert_eq!(awake.activity(later), Some((2, Duration::from_secs(300))));
+        assert_eq!(awake.longest_working(), Some("a"));
         awake.stopped("a", later);
         assert_eq!(awake.activity(later), Some((1, Duration::from_secs(240))));
+        assert_eq!(awake.longest_working(), Some("b"));
     }
 
     #[test]

@@ -13,6 +13,15 @@ const ENDED_KEPT: Duration = Duration::from_secs(60 * 60);
 /// What a session does between its tool calls.
 const THINKING: &str = "Thinking";
 
+/// A tool call, in the words the notch has for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tool {
+    /// Such as "Editing main.rs".
+    pub activity: String,
+    /// The shell command it runs, such as "npm test"; empty for any other tool.
+    pub command: String,
+}
+
 /// One session, as its hook events tell it.
 #[derive(Debug)]
 struct Session {
@@ -23,8 +32,8 @@ struct Session {
     ancestors: Vec<u32>,
     first_heard: Instant,
     heard: Instant,
-    /// What it is doing, such as "Editing main.rs".
-    doing: String,
+    /// The tool it runs; `None` between two.
+    tool: Option<Tool>,
     /// When it finished its last turn; `None` from the next one on.
     finished: Option<Instant>,
 }
@@ -79,7 +88,7 @@ impl Sessions {
                 ancestors: Vec::new(),
                 first_heard: now,
                 heard: now,
-                doing: THINKING.to_owned(),
+                tool: None,
                 finished: None,
             });
         session.heard = now;
@@ -89,11 +98,16 @@ impl Sessions {
         }
         match event {
             Event::PromptSubmitted { .. } => session.think(),
-            Event::ToolStarted { activity, .. } => {
-                session.doing.clone_from(activity);
+            Event::ToolStarted {
+                activity, command, ..
+            } => {
+                session.tool = Some(Tool {
+                    activity: activity.clone(),
+                    command: command.clone(),
+                });
                 session.finished = None;
             }
-            Event::ToolSettled { .. } => THINKING.clone_into(&mut session.doing),
+            Event::ToolSettled { .. } => session.tool = None,
             Event::TaskDone { .. } => session.finished = Some(now),
             _ => {}
         }
@@ -110,6 +124,12 @@ impl Sessions {
     /// Forgets session `id`, such as once its window is gone.
     pub fn forget(&mut self, id: &str) {
         self.0.remove(id);
+    }
+
+    /// The tool session `id` runs; `None` between two, or when the session is unknown.
+    #[must_use]
+    pub fn tool(&self, id: &str) -> Option<&Tool> {
+        self.0.get(id)?.tool.as_ref()
     }
 
     /// The processes above session `id`; empty when unknown.
@@ -148,7 +168,10 @@ impl Sessions {
                 provider: session.provider,
                 project: &session.project,
                 status,
-                doing: &session.doing,
+                doing: session
+                    .tool
+                    .as_ref()
+                    .map_or(THINKING, |tool| tool.activity.as_str()),
                 time,
                 has_process: !session.ancestors.is_empty(),
             };
@@ -172,7 +195,7 @@ impl Sessions {
 impl Session {
     /// A turn starts: nothing is known yet of what it will do.
     fn think(&mut self) {
-        THINKING.clone_into(&mut self.doing);
+        self.tool = None;
         self.finished = None;
     }
 }
@@ -291,6 +314,25 @@ mod tests {
             .collect();
         assert_eq!(ids, ["works", "waits", "early"]);
         assert_eq!(sessions.listed(&awake, now)[2].doing, THINKING);
+    }
+
+    #[test]
+    fn each_session_keeps_its_own_tool() {
+        let now = Instant::now();
+        let mut sessions = Sessions::default();
+        sessions.take(&tool("a", "Editing main.rs"), now);
+        sessions.take(&tool("b", "Running npm test"), now);
+        let activity = |sessions: &Sessions, id| sessions.tool(id).map(|t| t.activity.clone());
+        assert_eq!(activity(&sessions, "a").as_deref(), Some("Editing main.rs"));
+        let settled = Event::ToolSettled {
+            origin: origin("b", Agent::Claude, &[]),
+            tool: "Bash".to_owned(),
+            detail: String::new(),
+            step: None,
+        };
+        sessions.take(&settled, now);
+        assert_eq!(activity(&sessions, "b"), None, "between tools");
+        assert_eq!(activity(&sessions, "a").as_deref(), Some("Editing main.rs"));
     }
 
     #[test]

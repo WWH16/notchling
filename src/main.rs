@@ -1846,32 +1846,16 @@ fn serve_hooks(
                 );
                 show_alert(&notch, &alert, notice);
             }
-            // Between tools the panel says what the notch does.
-            // ponytail: the latest event of any session wins; keep a status per session
-            // if two working at once ever show the wrong one for long.
             Update::Session(Event::PromptSubmitted { origin }) => {
                 let mut awake = lock_awake(&awake);
                 awake.started(origin.session_id, origin.transcript, Instant::now());
                 show_activity(&notch, &awake, &sessions);
-                notch.set_activity_status(notch.get_activity_verb());
-                notch.set_activity_command(SharedString::default());
             }
-            Update::Session(Event::ToolSettled { origin, .. }) => {
+            Update::Session(
+                Event::ToolStarted { origin, .. } | Event::ToolSettled { origin, .. },
+            ) => {
                 let mut awake = lock_awake(&awake);
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
-                show_activity(&notch, &awake, &sessions);
-                notch.set_activity_status(notch.get_activity_verb());
-                notch.set_activity_command(SharedString::default());
-            }
-            Update::Session(Event::ToolStarted {
-                origin,
-                activity,
-                command,
-            }) => {
-                let mut awake = lock_awake(&awake);
-                awake.active(&origin.session_id, origin.transcript, Instant::now());
-                notch.set_activity_status(activity.into());
-                notch.set_activity_command(command.into());
                 show_activity(&notch, &awake, &sessions);
             }
             Update::Session(Event::SessionEnded { origin }) => {
@@ -1897,7 +1881,8 @@ fn lock_awake(awake: &Mutex<KeepAwake>) -> std::sync::MutexGuard<'_, KeepAwake> 
 
 /// Shows how long Claude has been working on the idle notch, or nothing while it rests,
 /// whether a session waits on the user, and what each session is at. Each time Claude
-/// starts, the notch picks a new spinner verb.
+/// starts, the notch picks a new spinner verb, which it says between tools. Of several
+/// sessions at work, the notch says what the one whose time it shows is doing.
 fn show_activity(notch: &Notch, awake: &KeepAwake, all: &Mutex<Sessions>) {
     let now = Instant::now();
     let (sessions, time, clock) = awake
@@ -1914,7 +1899,15 @@ fn show_activity(notch: &Notch, awake: &KeepAwake, all: &Mutex<Sessions>) {
     notch.set_activity(time.into());
     notch.set_activity_sessions(i32::try_from(sessions).unwrap_or(i32::MAX));
     notch.set_waiting(awake.any_waiting());
-    show_sessions(notch, &lock_sessions(all).listed(awake, now));
+    let all = lock_sessions(all);
+    let tool = awake.longest_working().and_then(|id| all.tool(id));
+    let (status, command) = tool.map_or_else(
+        || (notch.get_activity_verb(), SharedString::default()),
+        |tool| (tool.activity.as_str().into(), tool.command.as_str().into()),
+    );
+    notch.set_activity_status(status);
+    notch.set_activity_command(command);
+    show_sessions(notch, &all.listed(awake, now));
 }
 
 /// `shown` with `views` put into its rows one by one. A row that changes so keeps its place

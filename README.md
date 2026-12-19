@@ -112,8 +112,9 @@ screen edge as it fades in.
   provider has, each as a bar in the same green, amber and red, with how much is used
   and left and the clock time it resets ("Resets at 10:59 PM", "Resets Fri 6:59 AM"),
   on a 12 or 24-hour clock as set in Windows.
-  With more than one provider tracked, a ring for each sits at the top; click one to
-  switch. Claude shows
+  It is the same panel on every edge. With more than one provider tracked, a ring for
+  each sits at the top; click one to switch. On the left or right edge, pointing at a
+  provider's ring opens the panel on that one. Claude shows
   its current session and weekly limits; ChatGPT its Codex windows (5-hour, weekly or
   monthly, as your plan has them); Gemini, through Antigravity, each model group's
   5-hour and weekly limits. Below them: tokens, burn rate, any incident on the status

@@ -991,6 +991,15 @@ Each one had five designs, drawn on all four edges.
   with codex-cli 0.173.0 in a home of its own against a local stand-in for the model:
   allowed, denied, unanswered, replied to, interrupted and closed. Commit
   `feat: answer Codex on the notch`.
+- [x] **21.4** Pointing at a side-edge notch opens the panel of the top and bottom edges,
+  grown out of the tab, instead of a smaller card beside it with one provider's numbers.
+  From a ring it opens on that provider. The card, its tail, its place in the window
+  region and the tab's "Dev" count, which stood in for a card, are gone. The panel now
+  comes up right under the pointer there, so until a double-click's time has passed a
+  click on it counts as one on the notch, and cannot stop a server by accident. Checked
+  offscreen: the panel is pixel for pixel the same on all four edges, and 288 quick
+  double-clicks on a side tab pressed nothing. Commit
+  `fix: open the same panel on every edge`.
 
 ## Deviations from SPEC.md
 
@@ -1023,9 +1032,8 @@ Each one had five designs, drawn on all four edges.
   when a hook gives no answer, so the Gemini hook denies a tool call it cannot settle.
 - Right-click menu is a native Win32 popup: a Slint popup would be clipped by the
   window region.
-- Side edges (Phases 17 and 19) follow codenotch instead of the spec's upright panel: a
-  ring per provider in a 38 px tab drawn as the top edge is, and a card beside it for the ring under the pointer. Pointing
-  at a ring selects that provider, as a click on its chip did. The card stays dark in
-  Light mode, the colour of the tab it hangs from.
+- Side edges (Phases 17, 19 and 21) follow codenotch instead of the spec's upright panel:
+  a ring per provider in a 38 px tab drawn as the top edge is. It opens into the panel of
+  the top and bottom edges; pointing at a ring opens it on that provider.
 - Dev servers (Phase 18) are not in the spec: the panel lists the user's dev servers
   listening on this PC and stops them.

@@ -507,8 +507,7 @@ fn hide_during_fullscreen(
 fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
     let weak = notch.as_weak();
     // Both the size the shape heads to and the size it has now, against its edge: when
-    // the notch sticks to another edge, the morph starts from the old size. The card
-    // beside a side-edge notch keeps its room until it has faded out.
+    // the notch sticks to another edge, the morph starts from the old size.
     let target = Rc::new(move || {
         let notch = weak.upgrade()?;
         let scale = notch.window().scale_factor();
@@ -522,31 +521,18 @@ fn clip_to_shape(notch: &Notch, native: Rc<NotchWindow>) -> Rc<dyn Fn()> {
                 Edge::from(notch.get_edge()),
             )
         };
-        let card = || {
-            window::outward(
-                slint::LogicalPosition::new(notch.get_popover_x(), notch.get_popover_y()),
-                slint::LogicalSize::new(notch.get_popover_width(), notch.get_popover_height()),
-                scale,
-            )
-        };
-        let heading = Outline {
-            card: notch.get_popover_shown().then(card),
-            ..outline(
-                notch.get_shape_width(),
-                notch.get_shape_height(),
-                notch.get_target_shoulder_reach(),
-                notch.get_target_shoulder(),
-            )
-        };
-        let drawn = Outline {
-            card: notch.get_popover_drawn().then(card),
-            ..outline(
-                notch.get_drawn_width(),
-                notch.get_drawn_height(),
-                notch.get_shoulder_reach(),
-                notch.get_shoulder(),
-            )
-        };
+        let heading = outline(
+            notch.get_shape_width(),
+            notch.get_shape_height(),
+            notch.get_target_shoulder_reach(),
+            notch.get_target_shoulder(),
+        );
+        let drawn = outline(
+            notch.get_drawn_width(),
+            notch.get_drawn_height(),
+            notch.get_shoulder_reach(),
+            notch.get_shoulder(),
+        );
         Some((heading, heading.union(drawn)))
     });
     let applied = Rc::new(Cell::new(None));
@@ -1439,11 +1425,10 @@ fn panel_limits(provider: Provider, usage: Option<&Usage>) -> Vec<usage::Limit> 
     }
 }
 
-/// The panel's lines: each model group's title on a line of its own, then its limits
-/// `per_line` at a time.
+/// The panel's lines: each model group's title on a line of its own, then its limits two
+/// at a time.
 fn limit_lines(
     limits: &[usage::Limit],
-    per_line: usize,
     no_data: bool,
     now: &DateTime<Local>,
     clock: usage::Clock,
@@ -1481,12 +1466,11 @@ fn limit_lines(
                 ..ui::LimitLine::default()
             });
         }
-        for chunk in group.chunks(per_line) {
+        for chunk in group.chunks(2) {
             lines.push(ui::LimitLine {
                 left: view(&chunk[0]),
                 right: chunk.get(1).map(view).unwrap_or_default(),
                 paired: chunk.len() > 1,
-                half: per_line > 1 && chunk.len() == 1,
                 ..ui::LimitLine::default()
             });
         }
@@ -1554,12 +1538,8 @@ fn show_usage(
     set_usage_freshness(notch, provider, last_success);
     let limits = panel_limits(provider, usage);
     let (now, clock) = (Local::now(), window::clock());
-    let lines = |per_line| {
-        let lines = limit_lines(&limits, per_line, usage.is_none(), &now, clock);
-        ModelRc::new(VecModel::from(lines))
-    };
-    notch.set_wide_lines(lines(2));
-    notch.set_tall_lines(lines(1));
+    let lines = limit_lines(&limits, usage.is_none(), &now, clock);
+    notch.set_limit_lines(ModelRc::new(VecModel::from(lines)));
     let Some(usage) = usage else {
         notch.set_usage_fraction(-1.0);
         // An unknown share leaves the pill's reading out rather than showing a dash.
@@ -2596,7 +2576,7 @@ mod tests {
     }
 
     /// Each line as text: a group's title, or its limits' names joined by "|", with "_"
-    /// for the empty half of a wide line.
+    /// for the empty half of a line.
     fn layout(lines: &[ui::LimitLine]) -> Vec<String> {
         lines
             .iter()
@@ -2608,7 +2588,7 @@ mod tests {
                 if line.paired {
                     names.push(line.right.name.to_string());
                 }
-                if line.half {
+                if !line.paired {
                     names.push("_".to_owned());
                 }
                 names.join("|")
@@ -2617,7 +2597,7 @@ mod tests {
     }
 
     #[test]
-    fn grouped_limits_get_titles_and_pair_up_when_wide() {
+    fn grouped_limits_get_titles_and_pair_up() {
         let limits = [
             limit(Some("Gemini Models"), "5-hour limit", 0.6),
             limit(Some("Gemini Models"), "Weekly limit", 0.2),
@@ -2625,34 +2605,12 @@ mod tests {
         ];
         let now = Local::now();
         assert_eq!(
-            layout(&limit_lines(
-                &limits,
-                2,
-                false,
-                &now,
-                usage::Clock::TwelveHour
-            )),
+            layout(&limit_lines(&limits, false, &now, usage::Clock::TwelveHour)),
             [
                 "# Gemini Models",
                 "5-hour limit|Weekly limit",
                 "# Gemini 4 Argon",
                 "Weekly limit|_"
-            ]
-        );
-        assert_eq!(
-            layout(&limit_lines(
-                &limits,
-                1,
-                false,
-                &now,
-                usage::Clock::TwelveHour
-            )),
-            [
-                "# Gemini Models",
-                "5-hour limit",
-                "Weekly limit",
-                "# Gemini 4 Argon",
-                "Weekly limit"
             ]
         );
     }
@@ -2710,7 +2668,7 @@ mod tests {
             limit(None, "Current session", 1.0),
             limit(None, "Weekly (all models)", 0.23),
         ];
-        let lines = limit_lines(&limits, 2, false, &Local::now(), usage::Clock::TwelveHour);
+        let lines = limit_lines(&limits, false, &Local::now(), usage::Clock::TwelveHour);
         assert_eq!(layout(&lines), ["Current session|Weekly (all models)"]);
         assert_eq!(
             (
@@ -2756,7 +2714,7 @@ mod tests {
         };
         assert_eq!(short_text(Some(&idle)).as_deref(), Some("Ready"));
         let now = Local::now();
-        let lines = limit_lines(&idle.limits, 1, false, &now, usage::Clock::TwelveHour);
+        let lines = limit_lines(&idle.limits, false, &now, usage::Clock::TwelveHour);
         assert_eq!(lines[0].left.used_text, "Not started");
         assert_eq!(lines[0].left.left_text, "");
         assert_eq!(lines[0].left.reset, "Starts with your next message");

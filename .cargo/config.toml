@@ -1,0 +1,4 @@
+# Puts the C runtime inside the exe, so it starts on a Windows without the Visual C++
+# runtime (VCRUNTIME140.dll).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

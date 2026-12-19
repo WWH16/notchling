@@ -329,7 +329,7 @@ The exe:
 - [x] **9.2** Icon and file details: a `notchling.ico` (256×256), embedded with
   `winresource` in `build.rs` along with product name, version and copyright. Commit
   `feat: app icon and file details`.
-- [ ] **9.3** Link the C runtime statically (`.cargo/config.toml`,
+- [x] **9.3** Link the C runtime statically (`.cargo/config.toml`,
   `target-feature=+crt-static`), so the exe starts on a fresh Windows without the Visual
   C++ runtime. Commit `build: static c runtime`.
 - [ ] **9.4** README: say that Windows SmartScreen warns about the unsigned exe and how to

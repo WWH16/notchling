@@ -164,14 +164,12 @@ export struct ProviderRing {
 // A dev server listening on this PC; Rust formats the texts.
 export struct ServerView {
     pid: int,
-    // The first port, which a click opens in the browser.
+    // The first port, which "Open" shows in the browser.
     port: int,
-    // "5173", or "3000, 9229" for a server on several ports.
-    ports: string,
-    // What it runs, such as "vite".
-    name: string,
-    // Its working folder's name; empty when unknown.
-    project: string,
+    // "localhost:5173", or "localhost:3000, 9229" for a server on several ports.
+    address: string,
+    // What it runs and its working folder, as in "Vite in shop-api".
+    detail: string,
 }
 
 // Where an agent's session stands: in its turn, waiting on the user in the middle of one,
@@ -1066,9 +1064,11 @@ component PillButton inherits Rectangle {
     in property <bool> armed: true;
     in property <float> progress: 0.6;
     out property <bool> has-hover: touch.has-hover;
+    // For a row of a list.
+    in property <bool> small;
     callback clicked();
-    width: max(76px * Theme.text-scale, content.preferred-width + 32px);
-    height: 30px * Theme.text-scale;
+    width: max((self.small ? 54px : 76px) * Theme.text-scale, content.preferred-width + (self.small ? 24px : 32px));
+    height: (self.small ? 26px : 30px) * Theme.text-scale;
     border-radius: self.height / 2;
     // A filled button's rim catches a little light; a secondary one's is a neutral hairline,
     // so a coloured ink does not ring the button in its own colour.
@@ -1095,7 +1095,7 @@ component PillButton inherits Rectangle {
             text: root.label;
             color: root.ink;
             font-family: Theme.font;
-            font-size: Theme.size-value;
+            font-size: root.small ? Theme.size-label : Theme.size-value;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -1346,7 +1346,7 @@ component Globe inherits Rectangle {
         viewbox-width: 16;
         viewbox-height: 16;
         stroke: Contrast.on ? Theme.on-fill : #141416;
-        stroke-width: 2px * Theme.text-scale;
+        stroke-width: root.width / 13;
         commands: "M8 3.2 A4.8 4.8 0 1 0 8 12.8 A4.8 4.8 0 1 0 8 3.2 M3.2 8 H12.8 M8 3.2 C5.4 6.2 5.4 9.8 8 12.8 M8 3.2 C10.6 6.2 10.6 9.8 8 12.8";
     }
 }
@@ -1557,78 +1557,67 @@ component ProviderRingChip inherits Rectangle {
     }
 }
 
-// One dev server: its ports, what it runs and its project. A click opens it in the
-// browser; its button stops it.
-component ServerRow inherits Rectangle {
+// One dev server: its address over what runs there, and the buttons of its alert.
+component ServerRow inherits HorizontalLayout {
     in property <ServerView> server;
     callback opened();
     callback stopped();
-    min-height: max(24px * Theme.text-scale, line.preferred-height);
-    accessible-role: button;
-    accessible-label: "Open \{self.server.name} on port \{self.server.ports} \{self.server.project}";
-    accessible-action-default => {
-        root.opened();
-    }
+    spacing: 10px * Theme.text-scale;
+    accessible-role: groupbox;
+    accessible-label: "\{self.server.address}, \{self.server.detail}";
 
-    // Reaches into the panel's padding, so the text lines up with the readings above.
-    Rectangle {
-        x: -6px;
-        width: parent.width + 6px;
-        border-radius: 8px;
-        background: touch.pressed ? Theme.press : touch.has-hover ? Theme.track : transparent;
-        animate background { duration: Theme.quick; }
-    }
-    KeyTarget {
-        radius: 8px;
-        acted => {
-            root.opened();
+    VerticalLayout {
+        alignment: center;
+        Globe {
+            width: 18px * Theme.text-scale;
         }
     }
-    touch := TouchArea {
-        clicked => {
-            root.opened();
-        }
-    }
-    line := HorizontalLayout {
-        spacing: 8px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 1px;
         Value {
-            text: root.server.ports;
-        }
-        Text {
-            text: root.server.name;
-            color: Theme.text;
-            font-family: Theme.font;
-            font-size: Theme.size-value;
-            vertical-alignment: center;
+            text: root.server.address;
             overflow: elide;
         }
         Label {
-            text: root.server.project;
-            horizontal-alignment: right;
-            horizontal-stretch: 1;
+            text: root.server.detail;
             overflow: elide;
         }
-        IconButton {
-            // A cross.
-            icon: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5";
-            label: "Stop \{root.server.name} on port \{root.server.ports}";
-            clicked => {
-                root.stopped();
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 8px * Theme.text-scale;
+            PillButton {
+                label: "Open";
+                accessible-label: "Open \{root.server.address}";
+                small: true;
+                primary: true;
+                clicked => {
+                    root.opened();
+                }
+            }
+            PillButton {
+                label: "Stop";
+                accessible-label: "Stop \{root.server.address}";
+                small: true;
+                ink: Theme.bad;
+                clicked => {
+                    root.stopped();
+                }
             }
         }
     }
 }
 
-// The dev servers listening on this PC, under a heading.
+// The dev servers listening on this PC.
 component ServerList inherits VerticalLayout {
     in property <[ServerView]> servers;
     callback opened(int);
     callback stopped(int);
-    spacing: 4px * Theme.text-scale;
+    spacing: 9px * Theme.text-scale;
 
-    Label {
-        text: "Dev servers";
-    }
     for server in root.servers: ServerRow {
         server: server;
         opened => {

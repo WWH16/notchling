@@ -1040,13 +1040,13 @@ fn show_servers(notch: &Notch, servers: &[Server]) {
 
 fn server_view(server: &Server) -> ui::ServerView {
     let ports: Vec<String> = server.ports.iter().map(u16::to_string).collect();
+    let ports = ports.join(", ");
     ui::ServerView {
         // Windows' process ids fit; one that did not would stop nothing.
         pid: i32::try_from(server.pid).unwrap_or(-1),
         port: server.ports.first().map_or(0, |&port| i32::from(port)),
-        ports: ports.join(", ").into(),
-        name: server.name.as_str().into(),
-        project: server.project.as_str().into(),
+        address: format!("localhost:{ports}").into(),
+        detail: server_text(&server.name, &server.project).into(),
     }
 }
 
@@ -2052,7 +2052,7 @@ impl Notice {
     fn server_up(server: &Server) -> Self {
         let view = server_view(server);
         let title = format!("localhost:{} is up", view.port);
-        let detail = server_text(&server.name, &server.project);
+        let detail = view.detail.to_string();
         Self {
             kind: AlertKind::ServerUp,
             // An alert has a provider, but this one's picture is a globe.

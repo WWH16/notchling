@@ -1019,6 +1019,11 @@ Each one had five designs, drawn on all four edges.
   which lists the server anyway. Checked offscreen: 88 trials of pointing, clicking,
   right-clicking, double-clicking and dragging on all four edges. Commit
   `fix: let the panel take an alert's place`.
+- [x] **22.2** A dev server's row in the panel looks like its alert: the globe, the address
+  over "Vite in shop-api", and Open and Stop, so both are there for as long as it runs and
+  not only as it comes up. A click on the row no longer opens the browser, and the cross
+  is gone. Checked offscreen: every button on all four edges, long names, light, a
+  contrast theme and large text. Commit `feat: open or stop a dev server from its row`.
 
 ## Deviations from SPEC.md
 

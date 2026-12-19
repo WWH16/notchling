@@ -141,7 +141,8 @@ screen edge as it fades in.
 - A dev server that starts listening comes up as an alert, such as "localhost:3000 is up"
   over "Vite in shop-api": **Open** shows it in your browser, **Stop** ends it. It goes
   after 5 seconds. One that only restarts, as on each save, or that listens on a random
-  port, as in a test run, stays quiet; the panel lists them all.
+  port, as in a test run, stays quiet. The panel lists them all for as long as they run,
+  each with its own **Open** and **Stop**.
 - **Open** on a "Needs your input" alert, or a click anywhere on it, brings that Claude
   Code window to the front. **Details** on a usage alert opens the panel on its provider.
 - An alert never holds the notch: rest the pointer on it, beside its buttons, and the

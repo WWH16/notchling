@@ -394,9 +394,12 @@ Answering requests:
   the suggestion; a suggestion of a shape it does not know offers nothing. No shortcut
   yet. Checked with tests and offscreen; the live check is still open. Commit
   `feat: always allow from the request card`.
-- [ ] **10.4** Show the outcome: after Allow, Deny, a timeout or an answer in the
-  terminal, the pill shows "Allowed" or "Denied" with a green or red mark for about
-  1.5 s, then goes back to idle.
+- [x] **10.4** Show the outcome: after a click or shortcut on the card, the notch shows
+  "Allowed" or "Denied" for 1.5 s over the command, or the tool's name, beside the
+  agent's ring with a green tick or a red cross. It is an alert without a button, so it
+  sits on all four edges as alerts do. A card or an alert that was waiting goes first. A
+  timeout or an answer in the terminal says nothing: that user is not on the notch.
+  Picked from four designs. Commit `feat: say allowed or denied after an answer`.
 - [ ] **10.5** Live command in the pill: the running tool and a short argument ("npm test",
   "Edit LoginForm.tsx") from `PreToolUse` and `PostToolUse`, beside the timer.
 - [ ] **10.6** Coloured command in the code box: command, flags and quoted strings each
@@ -457,7 +460,7 @@ Motion (each follows Windows "Show animations", and the agent motion has its own
 - [x] **10.13** Card transitions: the pill grows into the request card and shrinks back
   into the outcome pill (10.4) with one spring-like motion instead of a cut. Commit
   `feat: spring transitions for the request card`.
-  It shrinks back to the idle pill until 10.4 exists.
+  It shrinks into the outcome since 10.4.
 
 Suggested UI polish:
 

@@ -52,7 +52,7 @@ use config::Config;
 use gpu::GpuLoad;
 use pipe::Listener;
 use protocol::{Agent, Decision, Event, Question};
-use requests::{Answering, Ask, Pending, RequestId, Requests};
+use requests::{Answering, Ask, Pending, Request, RequestId, Requests};
 use server::Update;
 use servers::{Server, Servers};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
@@ -109,6 +109,9 @@ const NEEDS_INPUT_ALERT: Duration = Duration::from_secs(15);
 
 /// How long a usage alert stays on the notch.
 const USAGE_ALERT: Duration = Duration::from_secs(10);
+
+/// How long "Allowed" or "Denied" stays after a click: long enough to read one word.
+const ANSWER_ALERT: Duration = Duration::from_millis(1500);
 
 /// How often silent sessions are checked against the keep-awake safety window and for an
 /// interrupt, and the working time on the notch ticks; it shows seconds.
@@ -1465,13 +1468,25 @@ fn serve_hooks(notch: &Notch, listener: Listener, alert: &Arc<Mutex<Alert>>) -> 
 
     let weak = notch.as_weak();
     let decided = Arc::clone(&requests);
+    let outcome = Arc::clone(alert);
     notch.on_decide(move |id, choice| {
         let Some(notch) = weak.upgrade() else {
             return;
         };
+        let id = RequestId::from_ui(id);
         let mut requests = decided.lock().expect("requests lock poisoned");
-        requests.decide(RequestId::from_ui(id), Decision::from(choice));
+        let front = requests.front().filter(|front| front.id == id);
+        let answer = front.and_then(|front| Notice::answer(choice, &front.request));
+        let decided = requests.decide(id, Decision::from(choice));
         show_requests(&notch, &mut requests);
+        // The next card, or an alert that waited under this one, says more.
+        if let Some(answer) = answer
+            && decided
+            && requests.front().is_none()
+            && !notch.get_alert_active()
+        {
+            show_alert(&notch, &outcome, answer);
+        }
     });
 
     let weak = notch.as_weak();
@@ -1768,6 +1783,32 @@ impl Notice {
         }
     }
 
+    /// What the user just answered `request` on its card, such as "Allowed" over
+    /// "npm test"; `None` for a choice or a request with no such answer.
+    fn answer(choice: Choice, request: &Request) -> Option<Self> {
+        let (kind, title) = match choice {
+            Choice::Allow | Choice::AllowAlways => (AlertKind::Allowed, "Allowed"),
+            Choice::Deny => (AlertKind::Denied, "Denied"),
+            Choice::AskInApp => return None,
+        };
+        let Ask::Permission { tool, detail, .. } = &request.ask else {
+            return None;
+        };
+        // Only a shell command says in one line what it does; the rest go by their tool.
+        let what = match detail.lines().find(|line| !line.trim().is_empty()) {
+            Some(command) if hook::is_shell(tool) => command.trim(),
+            _ => tool,
+        };
+        Some(Self {
+            kind,
+            provider: request.agent.into(),
+            text: format!("{title}: {what}"),
+            title: title.to_owned(),
+            detail: what.to_owned(),
+            ancestors: Vec::new(),
+        })
+    }
+
     /// A limit of `provider` that runs out. Its text reads "Claude at 82%, resets 2:20 PM".
     fn usage(kind: AlertKind, provider: Provider, usage: &Usage) -> Self {
         let used = usage.used.unwrap_or(0.0) * 100.0;
@@ -1798,8 +1839,11 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     let serial = {
         let mut current = alert.lock().expect("alert lock poisoned");
         if current.hidden {
-            // A toast that fails to show is lost; the notch has nowhere to put it either.
-            let _ = toast::show(&notice.text);
+            // What the user just did is no news to them, even where they cannot see it.
+            if !matches!(notice.kind, AlertKind::Allowed | AlertKind::Denied) {
+                // A toast that fails to show is lost; the notch has nowhere to put it either.
+                let _ = toast::show(&notice.text);
+            }
             return;
         }
         current.serial += 1;
@@ -1810,6 +1854,7 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
         AlertKind::Done => DONE_ALERT,
         AlertKind::NeedsInput => NEEDS_INPUT_ALERT,
         AlertKind::UsageHigh | AlertKind::UsageCritical => USAGE_ALERT,
+        AlertKind::Allowed | AlertKind::Denied => ANSWER_ALERT,
     };
     notch.set_alert_kind(notice.kind);
     notch.set_alert_provider(notice.provider.into());
@@ -2322,6 +2367,49 @@ mod tests {
             assert_eq!(notice.text, text, "{project:?}");
             assert_eq!(notice.ancestors, [7]);
         }
+    }
+
+    #[test]
+    fn an_answer_names_the_command_or_else_the_tool() {
+        let request = |tool: &str, detail: &str| Request {
+            agent: Agent::Claude,
+            session_id: "s1".to_owned(),
+            project: "notchling".to_owned(),
+            ancestors: vec![7],
+            ask: Ask::Permission {
+                tool: tool.to_owned(),
+                description: String::new(),
+                detail: detail.to_owned(),
+                always: String::new(),
+            },
+        };
+        let cases = [
+            (
+                Choice::Allow,
+                "Bash",
+                "\n npm test\nnpm run lint",
+                "Allowed: npm test",
+            ),
+            (
+                Choice::AllowAlways,
+                "PowerShell",
+                "Get-Date",
+                "Allowed: Get-Date",
+            ),
+            (
+                Choice::Deny,
+                "Edit",
+                "C:/work/site/main.rs\n\n- a",
+                "Denied: Edit",
+            ),
+            (Choice::Deny, "Bash", "", "Denied: Bash"),
+        ];
+        for (choice, tool, detail, text) in cases {
+            let notice = Notice::answer(choice, &request(tool, detail)).expect("an answer");
+            assert_eq!(notice.text, text);
+            assert!(notice.ancestors.is_empty(), "nothing to open");
+        }
+        assert!(Notice::answer(Choice::AskInApp, &request("Bash", "npm test")).is_none());
     }
 
     #[test]

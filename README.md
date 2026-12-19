@@ -203,6 +203,9 @@ How a permission request works:
   notch is not running, if you do not answer within the permission wait (120 s by
   default), or if anything goes wrong, Claude Code shows its normal dialog. The card
   counts down the time left.
+- After you answer, the notch says "Allowed" or "Denied" over the command, or the tool,
+  for a second and a half. Not when another card or an alert is waiting, and not for an
+  answer given in Claude Code.
 - Requests from several sessions queue up on the notch.
 - While a session's window is already in front, its cards come without the chime and its
   "Needs your input" alerts and toasts stay away, since you are looking at it. The

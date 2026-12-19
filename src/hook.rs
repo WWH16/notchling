@@ -293,6 +293,11 @@ pub(crate) fn tool_description(tool_input: &Value) -> String {
         .to_owned()
 }
 
+/// Whether `tool` runs a shell command, in Claude Code or Gemini CLI.
+pub(crate) fn is_shell(tool: &str) -> bool {
+    matches!(tool, "Bash" | "PowerShell" | "run_shell_command")
+}
+
 /// What a call would do, for its card: a shell command as it is, an edit as the lines it
 /// takes out and puts in, a file as it would be written, and any other tool's whole input
 /// as indented JSON. Equal inputs give equal text, by which a settled call finds its card.

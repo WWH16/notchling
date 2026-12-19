@@ -110,8 +110,8 @@ export enum Health { unknown, operational, degraded, down }
 // The screen edge the notch sticks to; Rust picks the nearest one when it is dropped.
 export enum NotchEdge { top, bottom, left, right }
 
-// Why the notch is asking for attention.
-export enum AlertKind { done, needs-input, usage-high, usage-critical }
+// Why the notch is asking for attention, or how the user just answered a request.
+export enum AlertKind { done, needs-input, usage-high, usage-critical, allowed, denied }
 
 // What the card on screen asks: allow a tool, answer a question, or reply to Claude.
 export enum RequestKind { permission, question, reply }
@@ -1192,10 +1192,13 @@ component QueueDots inherits HorizontalLayout {
     }
 }
 
+enum BadgeMark { question, tick, cross }
+
 // What a card wants, on the corner of its ring: an amber "?" for an answer, a green tick
-// for a finished turn.
+// for a finished turn. Once a request is answered, a tick for allowed or a red cross for
+// denied.
 component Badge inherits Rectangle {
-    in property <bool> finished;
+    in property <BadgeMark> mark;
     private property <color> ink: Contrast.on ? Theme.on-fill : #141416;
     width: 18px * Theme.text-scale;
     height: self.width;
@@ -1209,8 +1212,9 @@ component Badge inherits Rectangle {
         width: 14px * Theme.text-scale;
         height: self.width;
         border-radius: self.width / 2;
-        background: root.finished ? Theme.good : Theme.warn;
-        if !root.finished: Text {
+        background: root.mark == BadgeMark.question ? Theme.warn
+            : root.mark == BadgeMark.tick ? Theme.good : Theme.bad;
+        if root.mark == BadgeMark.question: Text {
             text: "?";
             color: root.ink;
             font-family: Theme.font;
@@ -1219,12 +1223,13 @@ component Badge inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
-        if root.finished: Path {
+        if root.mark != BadgeMark.question: Path {
             viewbox-width: 16;
             viewbox-height: 16;
             stroke: root.ink;
             stroke-width: 2px * Theme.text-scale;
-            commands: "M4.5 8.5 L7 11 L11.5 5.5";
+            commands: root.mark == BadgeMark.tick ? "M4.5 8.5 L7 11 L11.5 5.5"
+                : "M5.2 5.2 L10.8 10.8 M10.8 5.2 L5.2 10.8";
         }
     }
 }
@@ -1256,7 +1261,7 @@ component CardHead inherits HorizontalLayout {
         Badge {
             x: ring.width - self.width + 6px * Theme.text-scale;
             y: ring.y - 5px * Theme.text-scale;
-            finished: root.finished;
+            mark: root.finished ? BadgeMark.tick : BadgeMark.question;
         }
     }
     VerticalLayout {
@@ -1901,6 +1906,9 @@ export component Notch inherits Window {
     }
     private property <bool> usage-alert: self.alert-kind == AlertKind.usage-high
         || self.alert-kind == AlertKind.usage-critical;
+    // Only says what the user just did, so it has a badge and nothing to open.
+    private property <bool> answer-alert: self.alert-kind == AlertKind.allowed
+        || self.alert-kind == AlertKind.denied;
     // Two pulses on the usage ring when a usage alert fires and when it settles.
     private property <bool> ring-pulsing;
     private property <duration> ring-pulse-duration: 1200ms;
@@ -2316,10 +2324,12 @@ export component Notch inherits Window {
         easing: spring(0.2);
     }
     // An alert is as wide as its message, up to the window less its shoulders, or less on
-    // a side edge, where it reaches into the screen; past that the message elides.
+    // a side edge, where it reaches into the screen, and for an answer the user already
+    // knows; past that the message elides.
     private property <length> alert-pad: (self.vertical ? 14px : 16px) * Theme.text-scale;
     private property <length> alert-width: clamp(alert-row.preferred-width + 2 * self.alert-pad,
-        160px * Theme.text-scale, (self.vertical ? 300px : 460px) * Theme.text-scale);
+        160px * Theme.text-scale,
+        (self.vertical || self.answer-alert ? 300px : 460px) * Theme.text-scale);
     private property <length> alert-height: alert-view.preferred-height;
 
     // The shoulders: concave curves where the notch flows out of its edge. They fold away
@@ -3426,6 +3436,7 @@ export component Notch inherits Window {
 
         // The provider's ring, what happened over where, and a button that opens it: beside
         // them, or under them on a side edge, so the alert reaches less far into the screen.
+        // An answer just given has a badge on the ring and no button.
         alert-view := VerticalLayout {
             opacity: 0;
             visible: self.opacity > 0;
@@ -3443,14 +3454,25 @@ export component Notch inherits Window {
 
             alert-row := HorizontalLayout {
                 spacing: 11px * Theme.text-scale;
-                MarkRing {
-                    size: 32px * Theme.text-scale;
-                    provider: root.alert-provider;
-                    fraction: root.used-by(root.alert-provider);
-                    level: Theme.level(self.fraction);
-                    mark: Theme.brand(root.alert-provider);
-                    pulse: root.ring-pulse;
-                    pulse-color: root.ring-pulse-color;
+                Rectangle {
+                    width: alert-ring.size;
+                    min-height: alert-ring.size;
+                    alert-ring := MarkRing {
+                        y: (parent.height - self.height) / 2;
+                        height: self.size;
+                        size: 32px * Theme.text-scale;
+                        provider: root.alert-provider;
+                        fraction: root.used-by(root.alert-provider);
+                        level: Theme.level(self.fraction);
+                        mark: Theme.brand(root.alert-provider);
+                        pulse: root.ring-pulse;
+                        pulse-color: root.ring-pulse-color;
+                    }
+                    if root.answer-alert: Badge {
+                        x: alert-ring.width - self.width + 6px * Theme.text-scale;
+                        y: alert-ring.y - 5px * Theme.text-scale;
+                        mark: root.alert-kind == AlertKind.allowed ? BadgeMark.tick : BadgeMark.cross;
+                    }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -3465,7 +3487,7 @@ export component Notch inherits Window {
                         overflow: elide;
                     }
                 }
-                if !root.vertical: VerticalLayout {
+                if !root.vertical && !root.answer-alert: VerticalLayout {
                     alignment: center;
                     padding-left: 8px * Theme.text-scale;
                     PillButton {
@@ -3477,7 +3499,7 @@ export component Notch inherits Window {
                     }
                 }
             }
-            if root.vertical: PillButton {
+            if root.vertical && !root.answer-alert: PillButton {
                 width: root.alert-width - 2 * root.alert-pad;
                 label: root.alert-button;
                 primary: true;

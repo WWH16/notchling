@@ -139,11 +139,13 @@ screen edge as it fades in.
   item becomes "Resume alerts" with the minutes left. While notchling runs, its button also appears
   on the Windows taskbar, where you can pin it for quick access.
 - A dev server that starts listening comes up as an alert, such as "localhost:3000 is up"
-  over "Vite in shop-api": **Open** shows it in your browser, **Stop** ends it. One that
-  only restarts, as on each save, or that listens on a random port, as in a test run,
-  stays quiet; the panel lists them all.
+  over "Vite in shop-api": **Open** shows it in your browser, **Stop** ends it. It goes
+  after 5 seconds. One that only restarts, as on each save, or that listens on a random
+  port, as in a test run, stays quiet; the panel lists them all.
 - **Open** on a "Needs your input" alert, or a click anywhere on it, brings that Claude
   Code window to the front. **Details** on a usage alert opens the panel on its provider.
+- An alert never holds the notch: rest the pointer on it, beside its buttons, and the
+  panel opens in its place. Right-click and dragging work as always.
 
 The keyboard works too. With the panel shortcut turned on in the settings, Ctrl+Alt+P
 moves it to the notch and opens the panel; Ctrl+Alt+P or Escape gives it back. There, Tab

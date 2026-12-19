@@ -1065,6 +1065,7 @@ component PillButton inherits Rectangle {
     // reaching full strength as it arms. One that waits on something else rests dimmed.
     in property <bool> armed: true;
     in property <float> progress: 0.6;
+    out property <bool> has-hover: touch.has-hover;
     callback clicked();
     width: max(76px * Theme.text-scale, content.preferred-width + 32px);
     height: 30px * Theme.text-scale;
@@ -2013,6 +2014,7 @@ export component Notch inherits Window {
     // release the keys.
     callback request-shown-changed();
     changed has-request => {
+        self.alert-under-hand = self.hovered;
         if self.has-request {
             if self.animate-agent {
                 self.request-pulsing = true;
@@ -2160,7 +2162,7 @@ export component Notch inherits Window {
         }
         if event.text == Key.Space || event.text == Key.Return {
             if !event.repeat && !self.has-request {
-                if self.alert-active {
+                if self.alert-leads {
                     self.open-alert();
                 } else {
                     self.toggle-panel();
@@ -2216,9 +2218,10 @@ export component Notch inherits Window {
         self.pinned = true;
     }
 
-    // A short attention message; Rust sets and clears it. Its ring is that of the provider
-    // it is about: the session's agent, or whose limit runs out.
-    in property <bool> alert-active;
+    // A short attention message; Rust sets and clears it, and the panel takes its place.
+    // Its ring is that of the provider it is about: the session's agent, or whose limit
+    // runs out.
+    in-out property <bool> alert-active;
     in property <AlertKind> alert-kind;
     in property <Provider> alert-provider;
     // All of it as one sentence, for screen readers.
@@ -2237,13 +2240,20 @@ export component Notch inherits Window {
         : "Open";
     private property <bool> alert-opens-panel: self.usage-alert
         || (self.alert-kind == AlertKind.limit-back && !self.alert-session);
-    // What the alert's button does, as does a click anywhere on it: a limit's opens the
-    // panel on its provider, and Rust brings a session's window to the front.
+    // Whether the pointer is on one of the alert's buttons. The alert then stays: the panel
+    // does not open in its place, and Rust lets it outlive its time.
+    out property <bool> alert-held;
+    // Whether the alert came up under a pointer that was on the notch already, which then
+    // does not point at it until it leaves and comes back.
+    private property <bool> alert-under-hand;
+    // Whether a click beside the alert's buttons does what the first one does. A dev server
+    // opens in the browser only by its button, so there it is a click on the notch.
+    private property <bool> alert-leads: self.alert-active && self.alert-kind != AlertKind.server-up;
+    // What the alert's button does: a limit's opens the panel on its provider, and Rust
+    // brings a session's window to the front.
     function open-alert() {
         if self.alert-opens-panel {
             self.pin-panel();
-            self.provider-picked(self.alert-provider);
-            self.on-sessions = false;
         }
         if self.alert-kind == AlertKind.server-up {
             self.server-opened(self.alert-server.port);
@@ -2269,6 +2279,8 @@ export component Notch inherits Window {
         ? mod(clamp((animation-tick() - self.ring-pulse-from) / self.ring-pulse-duration, 0, 1) * 2, 1)
         : 0;
     changed alert-active => {
+        self.alert-held = false;
+        self.alert-under-hand = self.hovered;
         if !Theme.reduce-motion && self.usage-alert {
             self.ring-pulse-color = self.alert-kind == AlertKind.usage-critical ? Theme.bad : Theme.warn;
             self.ring-pulsing = true;
@@ -2395,7 +2407,7 @@ export component Notch inherits Window {
     // closes it until the pointer leaves.
     private property <bool> expanded;
     // An open panel keeps its palette through a request's pulse, since it is still shown.
-    private property <bool> panel-open: self.expanded && (!self.has-request || self.request-pulsing)
+    out property <bool> panel-open: self.expanded && (!self.has-request || self.request-pulsing)
         && !self.alert-active;
     private property <color> pill-surface: Contrast.on ? Contrast.page
         : self.panel-open && Theme.light ? #f5f5f7 : #0b0b0d;
@@ -2426,7 +2438,8 @@ export component Notch inherits Window {
     changed hovered => {
         if !self.hovered {
             self.dismissed = false;
-        } else if !self.dismissed && self.tuck && self.vertical {
+            self.alert-under-hand = false;
+        } else if !self.dismissed && self.tuck && self.vertical && !self.alert-active {
             // A tucked sliver is aimed at, and opens in one move.
             self.open-panel();
         }
@@ -2438,13 +2451,18 @@ export component Notch inherits Window {
     // its pill.
     changed floating => {
         if self.floating {
+            self.alert-active = false;
             self.expanded = false;
             self.pinned = false;
         }
     }
+    // Pointing at an alert opens the panel in its place, a little later, so the pointer can
+    // cross it on the way to its buttons. One that waits under a card is not pointed at.
     Timer {
-        interval: 250ms;
-        running: root.hovered && !root.expanded && !root.dismissed && !hover.pressed && !root.floating;
+        interval: root.alert-active ? 400ms : 250ms;
+        running: root.hovered
+            && (root.alert-active ? !root.has-request && !root.alert-under-hand : !root.expanded)
+            && !root.dismissed && !hover.pressed && !root.floating;
         triggered => {
             root.open-panel();
         }
@@ -2473,7 +2491,7 @@ export component Notch inherits Window {
         self.dismissed = self.hovered;
     }
     function toggle-panel() {
-        if self.pinned {
+        if self.pinned && !self.alert-active {
             self.close-panel();
         } else {
             self.open-panel();
@@ -2495,11 +2513,19 @@ export component Notch inherits Window {
         }
     }
     function open-panel() {
-        if !self.expanded {
+        if self.alert-active || !self.expanded {
             panel-guard.stop();
             panel-guard.start();
-            self.on-sessions = self.sessions-running > 1;
-            if self.vertical && self.pointed-ring >= 0 && self.pointed-ring < self.provider-rings.length
+            // In an alert's place it opens where its news is: limits and dev servers share
+            // a tab.
+            self.on-sessions = self.sessions-running > 1 && !(self.alert-active
+                && (self.alert-opens-panel || self.alert-kind == AlertKind.server-up));
+            if self.alert-active {
+                if self.alert-opens-panel {
+                    self.provider-picked(self.alert-provider);
+                }
+                self.alert-active = false;
+            } else if self.vertical && self.pointed-ring >= 0 && self.pointed-ring < self.provider-rings.length
                     && self.provider-rings[self.pointed-ring].provider != self.usage-provider {
                 self.provider-picked(self.provider-rings[self.pointed-ring].provider);
             }
@@ -2889,7 +2915,9 @@ export component Notch inherits Window {
                 if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
                     // Rust sets `floating` once the pointer moves far enough to drag, so
                     // a release without it is a click.
-                    if !root.floating && !root.has-request && !root.alert-active {
+                    if !root.floating && !root.has-request && root.alert-leads {
+                        root.open-alert();
+                    } else if !root.floating && !root.has-request {
                         if self.clicked-at >= 0ms && animation-tick() - self.clicked-at < root.double-click {
                             self.clicked-at = -1ms;
                             root.close-panel();
@@ -3949,15 +3977,6 @@ export component Notch inherits Window {
             }
         }
 
-        // A click anywhere on an alert does what its button does. Above the hover area, and
-        // under the button, which shows when it is pointed at.
-        TouchArea {
-            enabled: root.alert-active && !root.has-request;
-            clicked => {
-                root.open-alert();
-            }
-        }
-
         // The provider's ring, what happened over where, and a button that opens it: beside
         // them, or under them on a side edge, so the alert reaches less far into the screen.
         // An answer just given has a badge on the ring and no button.
@@ -4024,6 +4043,9 @@ export component Notch inherits Window {
                         PillButton {
                             label: root.alert-button;
                             primary: true;
+                            changed has-hover => {
+                                root.alert-held = self.has-hover;
+                            }
                             clicked => {
                                 root.open-alert();
                             }
@@ -4031,6 +4053,9 @@ export component Notch inherits Window {
                         if root.alert-kind == AlertKind.server-up: PillButton {
                             label: "Stop";
                             ink: Theme.bad;
+                            changed has-hover => {
+                                root.alert-held = self.has-hover;
+                            }
                             clicked => {
                                 root.stop-alert-server();
                             }
@@ -4044,6 +4069,9 @@ export component Notch inherits Window {
                     width: root.alert-button-width;
                     label: root.alert-button;
                     primary: true;
+                    changed has-hover => {
+                        root.alert-held = self.has-hover;
+                    }
                     clicked => {
                         root.open-alert();
                     }
@@ -4052,6 +4080,9 @@ export component Notch inherits Window {
                     width: root.alert-button-width;
                     label: "Stop";
                     ink: Theme.bad;
+                    changed has-hover => {
+                        root.alert-held = self.has-hover;
+                    }
                     clicked => {
                         root.stop-alert-server();
                     }

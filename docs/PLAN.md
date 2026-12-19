@@ -1007,6 +1007,19 @@ Each one had five designs, drawn on all four edges.
   reason for the denial, and each takes back Claude Code's own prompt. No code changed.
   Commit `docs: record the plan card's live trial`.
 
+## Phase 22: Alerts that leave the notch usable
+
+- [x] **22.1** An alert no longer takes the notch over. Resting the pointer on it, beside its
+  buttons, opens the panel in its place, on the tab and provider its news is about;
+  right-click and dragging work; and a dev server opens in the browser only by its Open
+  button, not by a click anywhere. Until now a layer over the whole alert took every
+  click, for up to 15 seconds. An alert stays while a button of it is pointed at, even
+  past its time, and one that comes up under a resting pointer can be read first. A dev
+  server's alert lasts 5 seconds instead of 10, and stays away while the panel is open,
+  which lists the server anyway. Checked offscreen: 88 trials of pointing, clicking,
+  right-clicking, double-clicking and dragging on all four edges. Commit
+  `fix: let the panel take an alert's place`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

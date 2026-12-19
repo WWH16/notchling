@@ -123,8 +123,11 @@ const USAGE_ALERT: Duration = Duration::from_secs(10);
 /// How long the menu's "Pause alerts" keeps them quiet.
 const ALERT_PAUSE: Duration = Duration::from_secs(60 * 60);
 
-/// How long a dev server that came up stays on the notch.
-const SERVER_ALERT: Duration = Duration::from_secs(10);
+/// How long a dev server that came up stays on the notch. The panel lists it afterwards.
+const SERVER_ALERT: Duration = Duration::from_secs(5);
+
+/// How soon after its time an alert goes once the pointer leaves its buttons.
+const HELD_ALERT: Duration = Duration::from_secs(1);
 
 /// How long "Allowed" or "Denied" stays after a click: long enough to read one word.
 const ANSWER_ALERT: Duration = Duration::from_millis(1500);
@@ -2158,11 +2161,11 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     if notice.kind != AlertKind::LimitBack && process::window_in_front(&notice.ancestors) {
         return;
     }
-    // A server that came up can wait in the panel; what is on the notch may not.
-    if notice.kind == AlertKind::ServerUp
-        && notch.get_alert_active()
-        && notch.get_alert_kind() != AlertKind::ServerUp
-    {
+    // A server that came up can wait in the panel; what is on the notch may not, be it
+    // another alert or that panel.
+    let is_busy = notch.get_panel_open()
+        || (notch.get_alert_active() && notch.get_alert_kind() != AlertKind::ServerUp);
+    if notice.kind == AlertKind::ServerUp && is_busy {
         return;
     }
     let is_answer = matches!(notice.kind, AlertKind::Allowed | AlertKind::Denied);
@@ -2200,13 +2203,24 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     notch.set_alert_title(notice.title.into());
     notch.set_alert_detail(notice.detail.into());
     notch.set_alert_active(true);
+    end_alert(notch.as_weak(), Arc::clone(alert), serial, duration);
+}
 
-    let weak = notch.as_weak();
-    let alert = Arc::clone(alert);
-    Timer::single_shot(duration, move || {
-        let still_current = lock_alert(&alert).serial == serial;
-        if let (true, Some(notch)) = (still_current, weak.upgrade()) {
-            notch.set_alert_active(false);
+/// Takes the alert `serial` off the notch after `delay`, unless a newer one took its place.
+/// One whose button is pointed at stays until the pointer leaves it, so it never goes from
+/// under a click.
+fn end_alert(notch: slint::Weak<Notch>, alert: Arc<Mutex<Alert>>, serial: u64, delay: Duration) {
+    Timer::single_shot(delay, move || {
+        let Some(shown) = notch.upgrade() else {
+            return;
+        };
+        if lock_alert(&alert).serial != serial {
+            return;
+        }
+        if shown.get_alert_active() && shown.get_alert_held() {
+            end_alert(notch, alert, serial, HELD_ALERT);
+        } else {
+            shown.set_alert_active(false);
         }
     });
 }

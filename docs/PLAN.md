@@ -971,8 +971,8 @@ Each one had five designs, drawn on all four edges.
   shown whole. It comes through the `PermissionRequest` hook that is there already, since
   naming `ExitPlanMode` in a matcher would turn off Claude Code's `/plan` sidebar. Steps
   change in place, so the keyboard stays on the one just ticked. Checked offscreen on all
-  four edges, with clicks and keys, with large text and in a contrast theme; not yet with
-  a live plan. Commit `feat: approve a plan step by step`.
+  four edges, with clicks and keys, with large text and in a contrast theme. Commit
+  `feat: approve a plan step by step`.
 
 ## Phase 21: What the six features left open
 
@@ -1000,6 +1000,12 @@ Each one had five designs, drawn on all four edges.
   offscreen: the panel is pixel for pixel the same on all four edges, and 288 quick
   double-clicks on a side tab pressed nothing. Commit
   `fix: open the same panel on every edge`.
+- [x] **21.5** The plan card (20.6) with real plans: Claude Code 2.1.341 in plan mode, in a
+  home of its own against a local stand-in for the model, on the running notch. Its
+  `PermissionRequest` payload holds the plan's Markdown as `plan.rs` reads it. Approve
+  ends plan mode; "Send back without step 4" and "Keep planning" reach Claude as the
+  reason for the denial, and each takes back Claude Code's own prompt. No code changed.
+  Commit `docs: record the plan card's live trial`.
 
 ## Deviations from SPEC.md
 

@@ -430,6 +430,8 @@ component Stepper inherits Rectangle {
                 horizontal-alignment: right;
                 single-line: true;
                 input-type: number;
+                // The stepper around it already says the number.
+                accessible-role: none;
                 selection-background-color: Look.text.with-alpha(0.25);
                 selection-foreground-color: Look.text;
                 edited => {

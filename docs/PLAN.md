@@ -909,6 +909,10 @@ Chosen from ten live motions drawn side by side on the top and side notch.
   sit at its foot, and the reply card shows up to 200 px of the message, since it wraps
   sooner. Checked offscreen on all four edges. Commit `feat: match the question and reply
   cards to the permission card`.
+- [x] **19.5** Packages updated, Slint from 1.18 to 1.19 among them. Every card, alert and
+  working notch on all four edges was drawn with both: the same sizes and clicks, and
+  only the round corners differ, a little smoother. Slint's new accessibility check found
+  that a stepper in Settings said its number twice. Commit `build: update dependencies`.
 
 ## Deviations from SPEC.md
 

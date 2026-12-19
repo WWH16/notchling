@@ -980,6 +980,9 @@ Each one had five designs, drawn on all four edges.
   time they show is doing: the one at it the longest. Until now the latest event of any
   session won, so the status jumped between them. `sessions.rs` keeps each session's
   tool. Commit `fix: say what the session on the clock is doing`.
+- [x] **21.2** A question on screen when a fullscreen app comes to the front goes back to
+  Claude Code at once, like one that arrives meanwhile, instead of holding Claude until
+  the hook gives up. Commit `fix: hand a question back when the notch hides`.
 
 ## Deviations from SPEC.md
 

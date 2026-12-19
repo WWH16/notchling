@@ -261,6 +261,8 @@ fn main() -> anyhow::Result<()> {
     let fullscreen_check = Rc::new(Timer::default());
     let fullscreen_timer = Rc::clone(&fullscreen_check);
     let fullscreen_alert = Arc::clone(&alert);
+    let requests = Arc::new(Mutex::new(Requests::default()));
+    let fullscreen_requests = Arc::clone(&requests);
     let paused_alert = Arc::clone(&alert);
     on_native_window(
         notch.as_weak(),
@@ -273,6 +275,7 @@ fn main() -> anyhow::Result<()> {
                 notch.as_weak(),
                 Rc::clone(&native),
                 fullscreen_alert,
+                fullscreen_requests,
             );
 
             let clip = clip_to_shape(&notch, Rc::clone(&native));
@@ -391,7 +394,7 @@ fn main() -> anyhow::Result<()> {
     );
     let _usage_freshness =
         start_usage_freshness(&notch, &usages, &settings, &history, &history_enabled);
-    let _awake_check = serve_hooks(&notch, listener, &alert, &sessions);
+    let _awake_check = serve_hooks(&notch, listener, &requests, &alert, &sessions);
 
     slint::run_event_loop()?;
     Ok(())
@@ -439,13 +442,14 @@ fn report_settings_change(product: &str, verb: &str, outcome: anyhow::Result<ins
 }
 
 /// Hides the notch while a fullscreen app, game or presentation is in front, checking
-/// until `timer` is dropped. Meanwhile alerts become toasts, and the request shortcuts
-/// go back to the app in front.
+/// until `timer` is dropped. Meanwhile alerts become toasts, the questions on its cards
+/// go back to their agents, and the request shortcuts to the app in front.
 fn hide_during_fullscreen(
     timer: &Timer,
     notch: Weak<Notch>,
     native: Rc<NotchWindow>,
     alert: Arc<Mutex<Alert>>,
+    requests: Arc<Mutex<Requests>>,
 ) {
     let hidden = Cell::new(false);
     let check = move || {
@@ -458,6 +462,11 @@ fn hide_during_fullscreen(
                 native.show();
             }
             if let Some(notch) = notch.upgrade() {
+                if hide {
+                    let mut requests = requests.lock().expect("requests lock poisoned");
+                    hand_back_unseen(&notch, &mut requests, &alert);
+                    show_requests(&notch, &mut requests);
+                }
                 notch.invoke_request_shown_changed();
             }
         }
@@ -1596,15 +1605,15 @@ fn format_usage_age(age: Duration) -> String {
 fn serve_hooks(
     notch: &Notch,
     listener: Listener,
+    requests: &Arc<Mutex<Requests>>,
     alert: &Arc<Mutex<Alert>>,
     sessions: &Arc<Mutex<Sessions>>,
 ) -> Timer {
-    let requests = Arc::new(Mutex::new(Requests::default()));
     // Only ever locked on the UI thread, which owns the Windows power request.
     let awake = Arc::new(Mutex::new(KeepAwake::default()));
 
     let weak = notch.as_weak();
-    let decided = Arc::clone(&requests);
+    let decided = Arc::clone(requests);
     let outcome = Arc::clone(alert);
     notch.on_decide(move |id, choice| {
         let Some(notch) = weak.upgrade() else {
@@ -1627,14 +1636,14 @@ fn serve_hooks(
     });
 
     let weak = notch.as_weak();
-    let picked = Arc::clone(&requests);
+    let picked = Arc::clone(requests);
     notch.on_option_picked(move |id, option| {
         if let (Some(notch), Ok(option)) = (weak.upgrade(), usize::try_from(option)) {
             answer_question(&notch, &picked, RequestId::from_ui(id), Some(option));
         }
     });
     let weak = notch.as_weak();
-    let confirmed = Arc::clone(&requests);
+    let confirmed = Arc::clone(requests);
     notch.on_question_confirmed(move |id| {
         if let Some(notch) = weak.upgrade() {
             answer_question(&notch, &confirmed, RequestId::from_ui(id), None);
@@ -1642,7 +1651,7 @@ fn serve_hooks(
     });
 
     let weak = notch.as_weak();
-    let planned = Arc::clone(&requests);
+    let planned = Arc::clone(requests);
     notch.on_step_toggled(move |id, step| {
         let (Some(notch), Ok(step)) = (weak.upgrade(), usize::try_from(step)) else {
             return;
@@ -1654,7 +1663,7 @@ fn serve_hooks(
         show_requests(&notch, &mut requests);
     });
     let weak = notch.as_weak();
-    let planned = Arc::clone(&requests);
+    let planned = Arc::clone(requests);
     notch.on_plan_answered(move |id| {
         let Some(notch) = weak.upgrade() else {
             return;
@@ -1668,7 +1677,7 @@ fn serve_hooks(
     });
 
     let weak = notch.as_weak();
-    let replied = Arc::clone(&requests);
+    let replied = Arc::clone(requests);
     let working = Arc::clone(&awake);
     let replied_to = Arc::clone(sessions);
     notch.on_reply_sent(move |id, text| {
@@ -1698,7 +1707,7 @@ fn serve_hooks(
         show_requests(&notch, &mut requests);
     });
     let weak = notch.as_weak();
-    let opened = Arc::clone(&requests);
+    let opened = Arc::clone(requests);
     notch.on_reply_opened(move |id| {
         let Some(notch) = weak.upgrade() else {
             return;
@@ -1741,7 +1750,7 @@ fn serve_hooks(
     let awake_check = Timer::default();
     let expiring = Arc::clone(&awake);
     let timed = Arc::clone(sessions);
-    let waiting = Arc::clone(&requests);
+    let waiting = Arc::clone(requests);
     let resuming = Arc::clone(alert);
     let weak = notch.as_weak();
     awake_check.start(TimerMode::Repeated, AWAKE_CHECK, move || {
@@ -1761,10 +1770,10 @@ fn serve_hooks(
     });
 
     let weak = notch.as_weak();
-    let shown = Arc::clone(&requests);
+    let shown = Arc::clone(requests);
     let alert = Arc::clone(alert);
     let sessions = Arc::clone(sessions);
-    server::spawn(listener, requests, move |update| {
+    server::spawn(listener, Arc::clone(requests), move |update| {
         if let Update::Session(event) = &update {
             lock_sessions(&sessions).take(event, Instant::now());
         }
@@ -1781,11 +1790,6 @@ fn serve_hooks(
             }
             Update::Requests => {
                 let mut requests = requests.lock().expect("requests lock poisoned");
-                // A question holds its agent until the hook returns. Behind a
-                // fullscreen app nobody sees the card, so hand questions back to the
-                // agent's own UI and settle them. Permission requests get a toast.
-                // ponytail: only when the card arrives; one already showing when the
-                // notch hides waits out the hook. Hand it back on hide if that bites.
                 let hidden = lock_alert(&alert).hidden;
                 // A finished turn is news, not a request, so a pause lets Claude stop
                 // without a card.
@@ -1794,23 +1798,7 @@ fn serve_hooks(
                     requests.settle_replies(notch.get_has_request().then_some(shown));
                 }
                 if hidden {
-                    // Nobody sees a permission card there, so a toast says which
-                    // agent is asking, once per request.
-                    if !notch.get_paused()
-                        && let Some(text) = unseen_permission_text(&notch, &requests)
-                    {
-                        // A toast that fails to show is lost; the card still waits.
-                        let _ = toast::show(&text);
-                    }
-                    for question in requests.settle_questions() {
-                        let notice = Notice::session(
-                            AlertKind::NeedsInput,
-                            Provider::Claude,
-                            question.project,
-                            question.ancestors,
-                        );
-                        show_alert(&notch, &alert, notice);
-                    }
+                    hand_back_unseen(&notch, &mut requests, &alert);
                 }
                 show_requests(&notch, &mut requests);
             }
@@ -2215,6 +2203,28 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
             notch.set_alert_active(false);
         }
     });
+}
+
+/// Deals with the cards nobody sees behind a fullscreen app. A question holds its agent
+/// until the hook returns, so every question goes back to the agent's own UI, with an
+/// alert. A permission request stays, since the agent's own dialog asks too; a toast says
+/// which agent is asking, once per request.
+fn hand_back_unseen(notch: &Notch, requests: &mut Requests, alert: &Arc<Mutex<Alert>>) {
+    for question in requests.settle_questions() {
+        let notice = Notice::session(
+            AlertKind::NeedsInput,
+            question.agent.into(),
+            question.project,
+            question.ancestors,
+        );
+        show_alert(notch, alert, notice);
+    }
+    if !notch.get_paused()
+        && let Some(text) = unseen_permission_text(notch, requests)
+    {
+        // A toast that fails to show is lost; the card still waits.
+        let _ = toast::show(&text);
+    }
 }
 
 /// "Claude wants to use Bash in notchling", when the front request is a permission the

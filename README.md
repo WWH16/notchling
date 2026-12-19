@@ -88,7 +88,8 @@ off its edge, whichever it is on, and floats just clear of it as an island. On t
 bottom edge it also grows ears, like an iPhone's island for a live activity: Claude's
 mark twinkles, each ray in its own time, a short light runs along the used part of its
 ring, and one of Claude Code's spinner verbs and the working time, such as "Pondering 12m", with "×2"
-when two sessions are working, sit at the far end. Each turn gets a verb at random; Claude
+when two sessions are working, sit at the far end; time, verb and command are those of the
+session that has been at it the longest. Each turn gets a verb at random; Claude
 Code does not say which one its own spinner shows. While a shell command runs, "Running"
 and the command take the verb's place, from its first real command on, so a `cd` or a
 variable before it is left out. One done within 0.4 seconds is not shown, and a side edge
@@ -155,7 +156,8 @@ With Windows' "Show animations" turned off (Settings, Accessibility, Visual effe
 the notch changes shape at once instead of morphing and gliding.
 
 The notch hides while a fullscreen app, game or presentation is in front. Alerts
-then arrive as Windows notifications instead.
+then arrive as Windows notifications instead. A question from Claude goes back to Claude
+Code, where you can answer it, also when its card was already showing.
 
 To start it when you sign in, tick **Start notchling when you sign in to Windows** in
 Settings. That adds the running exe to your user's `Run` key; untick it to remove it.

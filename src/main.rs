@@ -1256,7 +1256,11 @@ fn connection_rows(
                     .get(&provider)
                     .map(|(_, at)| format_usage_age(at.elapsed()))
                     .unwrap_or_else(|| "unknown".to_owned());
-                format!("{source}{estimated} · checked {checked}")
+                let failed = usage
+                    .failed
+                    .as_deref()
+                    .map_or_else(String::new, |why| format!(" · no new limits: {why}"));
+                format!("{source}{estimated} · checked {checked}{failed}")
             } else {
                 "Waiting for the first reading".to_owned()
             };

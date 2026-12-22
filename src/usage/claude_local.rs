@@ -244,6 +244,7 @@ fn current_window(messages: &[&Message], now: DateTime<Utc>) -> Usage {
         burn_rate,
         estimated: true,
         read_at: None,
+        failed: None,
     }
 }
 

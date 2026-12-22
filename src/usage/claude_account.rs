@@ -97,7 +97,8 @@ impl ClaudeAccount {
         let now = Utc::now();
         let token = match self.desktop.access_token(now) {
             Ok(token) => token,
-            Err(_) => self.access_token(now)?,
+            // Both reasons, since which login was meant to work is not known here.
+            Err(desktop) => self.access_token(now).context(desktop)?,
         };
         let mut response = self
             .agent

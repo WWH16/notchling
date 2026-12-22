@@ -83,6 +83,8 @@ pub struct Usage {
     pub estimated: bool,
     /// When the provider gave these numbers, if that was before this reading.
     pub read_at: Option<DateTime<Utc>>,
+    /// Why the provider gave no new numbers, when these are older or estimated instead.
+    pub failed: Option<String>,
 }
 
 impl Usage {

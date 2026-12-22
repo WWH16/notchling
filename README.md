@@ -338,6 +338,7 @@ About the Claude account source:
 - When it fails, the last numbers stay, with their age beside them, until their session
   resets. Without any, the notch falls back to the local logs: the ring stays empty,
   tokens and burn rate still show, and "estimated" appears beside the provider's name.
+  Either way, **Connections** in the settings says why the endpoint gave no new limits.
 - You can turn this source off in the settings.
 
 When a limit you ran out of is back, the notch says so once, such as "Claude limit is

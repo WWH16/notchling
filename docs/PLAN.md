@@ -1054,6 +1054,9 @@ Each one had five designs, drawn on all four edges.
   and leaves it alone for as long as a 429 asks, up to an hour. Meanwhile the last numbers
   stay, with their true age, until their session resets. Commit
   `fix: keep claude's numbers when its endpoint is busy`.
+- [x] **25.2** "Connections" in Settings says why Claude gave no new limits, such as "the
+  usage endpoint was asked too often" or a login that expired. The reason used to be
+  dropped. Commit `feat: say why claude gave no new limits`.
 
 ## Deviations from SPEC.md
 

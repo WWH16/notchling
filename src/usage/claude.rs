@@ -41,12 +41,16 @@ struct AccountCheck {
     wait: Duration,
     /// The account's latest numbers: this answer, or an earlier one when it failed.
     usage: Option<Usage>,
+    /// Why this request failed, if it did.
+    failed: Option<String>,
 }
 
 impl AccountCheck {
     /// Takes in what the endpoint said just now. A failed request keeps the numbers from
     /// `before`, if they are the same account's and their window had opened.
     fn new(before: Option<Self>, signed_in: Option<String>, answer: anyhow::Result<Usage>) -> Self {
+        // No error of the account source holds a token, so all of it can be shown.
+        let failed = answer.as_ref().err().map(|err| format!("{err:#}"));
         let (usage, wait) = match answer {
             Ok(usage) => (Some(usage), ACCOUNT_INTERVAL),
             Err(err) => {
@@ -62,6 +66,7 @@ impl AccountCheck {
             signed_in,
             wait,
             usage,
+            failed,
         }
     }
 
@@ -125,7 +130,12 @@ impl Source for Claude {
 
     fn read(&mut self) -> anyhow::Result<Usage> {
         let local = self.local.read();
-        merge(self.account(), local)
+        let usage = merge(self.account(), local)?;
+        let checked = self.account_checked.as_ref();
+        Ok(Usage {
+            failed: checked.and_then(|checked| checked.failed.clone()),
+            ..usage
+        })
     }
 }
 
@@ -168,6 +178,7 @@ mod tests {
             burn_rate: Some(35.0),
             estimated: true,
             read_at: None,
+            failed: None,
         }
     }
 
@@ -219,6 +230,17 @@ mod tests {
         assert_eq!(wait(busy(86_400)), LONGEST_WAIT);
         assert_eq!(wait(Busy { retry_after: None }.into()), ACCOUNT_INTERVAL);
         assert_eq!(wait(anyhow::anyhow!("no network")), ACCOUNT_INTERVAL);
+    }
+
+    #[test]
+    fn a_failed_request_says_why() {
+        let err = anyhow::anyhow!("no network").context("asking the usage endpoint");
+        assert_eq!(
+            check(None, Err(err)).failed.as_deref(),
+            Some("asking the usage endpoint: no network")
+        );
+        let answered = check(Some(check(None, Err(busy(0)))), Ok(account()));
+        assert_eq!(answered.failed, None, "the next answer clears it");
     }
 
     #[test]

@@ -72,6 +72,9 @@ pub struct Servers {
     user: Option<Uid>,
     installed: Vec<PathBuf>,
     temp: Option<PathBuf>,
+    /// The sockets of the last scan, by process id and port, and the servers behind them.
+    sockets: Vec<(u32, u16)>,
+    found: Vec<Server>,
 }
 
 impl Servers {
@@ -91,15 +94,36 @@ impl Servers {
                 .map(PathBuf::from)
                 .collect(),
             temp: env::var_os("TEMP").map(PathBuf::from),
+            sockets: Vec::new(),
+            found: Vec::new(),
         }
     }
 
     /// The dev servers listening now, ordered by port. Empty when the socket table
     /// cannot be read.
     #[must_use]
-    pub fn scan(&self) -> Vec<Server> {
+    pub fn scan(&mut self) -> Vec<Server> {
+        self.behind(listeners())
+    }
+
+    /// The dev servers behind `sockets`, given by process id and port. Looking processes
+    /// up lists every process on the PC, by far the costlier part, so while the same
+    /// sockets listen the last scan's servers stand.
+    fn behind(&mut self, mut sockets: Vec<(u32, u16)>) -> Vec<Server> {
+        // Windows gives them in no set order.
+        sockets.sort_unstable();
+        // A server can end and leave its socket to a process it started.
+        let runs = |server: &Server| created(server.pid) == Some(server.started);
+        if sockets != self.sockets || !self.found.iter().all(runs) {
+            self.found = self.look_up(&sockets);
+            self.sockets = sockets;
+        }
+        self.found.clone()
+    }
+
+    fn look_up(&self, sockets: &[(u32, u16)]) -> Vec<Server> {
         let mut ports: BTreeMap<u32, BTreeSet<u16>> = BTreeMap::new();
-        for (pid, port) in listeners() {
+        for &(pid, port) in sockets {
             ports.entry(pid).or_default().insert(port);
         }
         let pids: Vec<Pid> = ports.keys().map(|&pid| Pid::from_u32(pid)).collect();
@@ -597,13 +621,56 @@ mod tests {
     }
 
     #[test]
-    fn finds_a_listener_of_this_process() {
+    fn finds_a_listener_of_this_process_until_it_closes() {
+        let mut servers = Servers::new();
+        // Neither this scan nor the next may stand for one after a port opens or closes.
+        let _ = servers.scan();
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
         let port = listener.local_addr().expect("bound").port();
-        let servers = Servers::new().scan();
-        let found = servers.iter().find(|server| server.pid == process::id());
-        let found = found.unwrap_or_else(|| panic!("this test is not listed: {servers:?}"));
+        let listed = servers.scan();
+        let found = listed.iter().find(|server| server.pid == process::id());
+        let found = found.unwrap_or_else(|| panic!("this test is not listed: {listed:?}"));
         assert!(found.ports.contains(&port), "{found:?} lacks {port}");
+
+        drop(listener);
+        let waited = Instant::now();
+        while servers.scan().iter().any(|s| s.ports.contains(&port)) {
+            assert!(
+                waited.elapsed() < Duration::from_secs(5),
+                "{port} stays listed"
+            );
+        }
+    }
+
+    #[test]
+    fn processes_are_looked_up_again_only_for_other_sockets() {
+        // With nothing installed, any program counts as a dev server's.
+        let mut servers = Servers {
+            installed: Vec::new(),
+            temp: None,
+            ..Servers::new()
+        };
+        let one = vec![(process::id(), 5173)];
+        let found = servers.behind(one.clone());
+        assert_eq!(found.len(), 1, "{found:?}");
+        // With every folder an install folder, none does once it is looked up again.
+        servers.installed = vec![PathBuf::new()];
+        assert_eq!(servers.behind(one), found);
+        let other = vec![(process::id(), 3000)];
+        assert_eq!(servers.behind(other), Vec::new());
+    }
+
+    #[test]
+    fn a_server_that_ended_is_not_kept_for_the_socket_it_left() {
+        let mut servers = Servers {
+            installed: Vec::new(),
+            ..Servers::new()
+        };
+        let socket = vec![(process::id(), 5173)];
+        let found = servers.behind(socket.clone());
+        // As if this process had taken the id of the server that was listed.
+        servers.found[0].started -= 1;
+        assert_eq!(servers.behind(socket), found);
     }
 
     /// What a scan would list for process `pid`, listening nowhere.

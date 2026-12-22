@@ -1075,6 +1075,10 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   clicks, and keeps its taskbar button. Its animation and the system readings stop
   meanwhile. The UI thread went from 8.1 ms and 125 wake-ups to 0.8 ms and 4. Commit
   `perf: let a hidden notch rest`.
+- [x] **26.2** The dev-server scan looks processes up only once a listening port opens or
+  closes, or a listed server ends. It used to list every process on the PC every 3 s. The
+  notch's background threads went from 5.4 ms to 0.2 ms. Commit
+  `perf: look up dev servers only when ports change`.
 
 ## Deviations from SPEC.md
 

@@ -983,7 +983,7 @@ fn start_servers(notch: &Notch, alert: &Arc<Mutex<Alert>>) {
     let weak = notch.as_weak();
     let alert = Arc::clone(alert);
     thread::spawn(move || {
-        let servers = Servers::new();
+        let mut servers = Servers::new();
         let mut arrivals = Arrivals::default();
         loop {
             let found = servers.scan();

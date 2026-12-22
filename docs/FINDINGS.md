@@ -132,6 +132,9 @@ for now.
   43200-minute (30-day) primary window and no secondary window.
 - Latest session on this machine: 2026-10-15. The notch shows the last known value
   with its age.
+- Codex holds a session's log open until the session ends
+  (`codex-rs/rollout/src/recorder.rs`), and Windows updates the time and size in a
+  folder's listing only when a file is closed. They can be old; ask the file itself.
 - Codex 0.173 hands a hook's command to PowerShell (`-NoProfile -Command`), not to `cmd`:
   a quoted path needs an `&` in front, or the hook fails without running. Standard input
   and output pass through byte for byte. Trust is kept per place in the list, so a hook

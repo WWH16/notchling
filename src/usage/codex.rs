@@ -4,13 +4,14 @@
 //! exact as of the last Codex turn on this PC.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use anyhow::Context;
+use anyhow::{Context, ensure};
 use chrono::{DateTime, Utc};
 use ruzstd::decoding::StreamingDecoder;
 use serde::Deserialize;
@@ -25,13 +26,17 @@ const WEEK_MINUTES: u64 = 7 * DAY_MINUTES;
 /// Length of the ChatGPT Go plan's only window, as Codex reports it (FINDINGS V2).
 const MONTH_MINUTES: u64 = 30 * DAY_MINUTES;
 
+/// How many of the newest sessions may still be open. Asking a file when it last changed
+/// takes 20 times as long as reading that in its folder's listing.
+const MAYBE_OPEN: usize = 50;
+
 /// Reads the rate limits from the newest Codex session that logged any.
 #[derive(Debug)]
 pub struct Codex {
     sessions: PathBuf,
-    /// The newest session file when last read, and the limits found then, so an
-    /// unchanged file is not decompressed again.
-    latest: Option<(PathBuf, SystemTime, RateLimits)>,
+    /// When each session file read so far had last changed, and the limits it had logged,
+    /// so an unchanged file is not decompressed again.
+    read: HashMap<PathBuf, (SystemTime, Option<RateLimits>)>,
 }
 
 impl Codex {
@@ -48,33 +53,44 @@ impl Codex {
     fn at(sessions: PathBuf) -> Self {
         Self {
             sessions,
-            latest: None,
+            read: HashMap::new(),
         }
     }
 
-    /// The limits from the newest session that logged any, reading files only when the
-    /// newest one changed since the last call.
-    fn limits(&mut self) -> anyhow::Result<&RateLimits> {
+    /// The limits from the newest session that logged any.
+    fn limits(&mut self) -> anyhow::Result<RateLimits> {
         let mut files = Vec::new();
         find_sessions(&self.sessions, &mut files)
             .with_context(|| format!("listing {}", self.sessions.display()))?;
+        ensure!(!files.is_empty(), "Codex has no sessions yet");
         files.sort_by_key(|(_, modified)| Reverse(*modified));
-        let (newest, modified) = files.first().context("Codex has no sessions yet")?;
-
-        let unchanged = self
-            .latest
-            .as_ref()
-            .is_some_and(|(path, at, _)| path == newest && at == modified);
-        if !unchanged {
-            // A session that has not finished a turn yet has no limits; look further back.
-            let limits = files
-                .iter()
-                .find_map(|(path, _)| read_limits(path).ok().flatten())
-                .context("no Codex session has logged rate limits")?;
-            self.latest = Some((newest.clone(), *modified, limits));
+        // Windows brings a folder's listing up to date only when a file is closed, and
+        // Codex holds its log open for the whole session, so ask the files themselves.
+        for (path, modified) in files.iter_mut().take(MAYBE_OPEN) {
+            if let Ok(changed) = fs::metadata(path).and_then(|meta| meta.modified()) {
+                *modified = changed;
+            }
         }
-        let (_, _, limits) = self.latest.as_ref().expect("set just above");
-        Ok(limits)
+        files.sort_by_key(|(_, modified)| Reverse(*modified));
+        // A session that has not finished a turn yet has no limits; look further back.
+        files
+            .into_iter()
+            .find_map(|(path, modified)| self.limits_in(path, modified))
+            .context("no Codex session has logged rate limits")
+    }
+
+    /// The last limits logged in the session file `path`, which last changed at
+    /// `modified`; it is read only if it changed since the last call.
+    fn limits_in(&mut self, path: PathBuf, modified: SystemTime) -> Option<RateLimits> {
+        if let Some((at, limits)) = self.read.get(&path)
+            && *at == modified
+        {
+            return limits.clone();
+        }
+        // A file that cannot be read now is tried again on the next call.
+        let limits = read_limits(&path).ok()?;
+        self.read.insert(path, (modified, limits.clone()));
+        limits
     }
 }
 
@@ -85,7 +101,7 @@ impl Source for Codex {
 
     fn read(&mut self) -> anyhow::Result<Usage> {
         let now = Utc::now();
-        Ok(usage(self.limits()?, now))
+        Ok(usage(&self.limits()?, now))
     }
 }
 
@@ -225,7 +241,9 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
-    use std::process;
+    use std::io::Write;
+    use std::time::Duration;
+    use std::{process, thread};
 
     use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
@@ -298,21 +316,76 @@ mod tests {
         assert_eq!(names(2 * DAY_MINUTES, 0), ["2-day limit", "Plan limit"]);
     }
 
+    /// An empty folder for one test's sessions.
+    fn sessions_dir(test: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("notchling-codex-{test}-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp dir is writable");
+        dir
+    }
+
+    /// Writes a session log last changed at `modified`.
+    fn write_log(path: &Path, bytes: &[u8], modified: SystemTime) {
+        fs::write(path, bytes).expect("temp file is writable");
+        File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(modified))
+            .expect("mtime can be set");
+    }
+
+    /// The share used of the primary window; `None` when no session logged any.
+    fn used(source: &mut Codex) -> Option<f32> {
+        let limits = source.limits().ok()?;
+        limits.primary.as_ref().map(|window| window.used_percent)
+    }
+
+    #[test]
+    fn limits_follow_a_session_that_stays_open() {
+        let dir = sessions_dir("open");
+        // Codex holds its log open for the whole session.
+        let mut log = File::create(dir.join("rollout-open.jsonl")).expect("temp dir is writable");
+        let mut turn = |used: &str| {
+            // Longer than the clock behind file times takes to move on.
+            thread::sleep(Duration::from_millis(20));
+            let lines = FIXTURE.replace("\"used_percent\":10.0", used);
+            log.write_all(lines.as_bytes())
+                .expect("temp file is writable");
+        };
+        let mut source = Codex::at(dir.clone());
+        turn("\"used_percent\":10.0");
+        for check in 0..3 {
+            assert_eq!(used(&mut source), Some(10.0), "check {check}");
+        }
+        turn("\"used_percent\":55.0");
+        assert_eq!(used(&mut source), Some(55.0));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_session_without_limits_is_read_only_once_it_changes() {
+        let dir = sessions_dir("none-logged");
+        let path = dir.join("rollout-started.jsonl");
+        let started = SystemTime::now() - Duration::from_secs(60);
+        write_log(&path, b"{\"type\":\"session_meta\"}\n", started);
+        let mut source = Codex::at(dir.clone());
+        assert_eq!(used(&mut source), None);
+        // Only a file that is read again shows limits its time does not tell of.
+        write_log(&path, FIXTURE.as_bytes(), started);
+        assert_eq!(used(&mut source), None);
+        write_log(&path, FIXTURE.as_bytes(), SystemTime::now());
+        assert_eq!(used(&mut source), Some(10.0));
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn newest_session_wins_and_compressed_logs_are_read() {
-        let dir = env::temp_dir().join(format!("notchling-codex-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = sessions_dir("newest");
         let day = dir.join("2026").join("10").join("15");
         fs::create_dir_all(&day).expect("temp dir is writable");
         let write = |name: &str, bytes: &[u8], age_secs: u64| {
-            let path = day.join(name);
-            fs::write(&path, bytes).expect("temp file is writable");
-            let modified = SystemTime::now() - std::time::Duration::from_secs(age_secs);
-            File::options()
-                .write(true)
-                .open(&path)
-                .and_then(|file| file.set_modified(modified))
-                .expect("mtime can be set");
+            let modified = SystemTime::now() - Duration::from_secs(age_secs);
+            write_log(&day.join(name), bytes, modified);
         };
         let newer = FIXTURE.replace("\"used_percent\":10.0", "\"used_percent\":55.0");
         write("rollout-old.jsonl", FIXTURE.as_bytes(), 3600);
@@ -321,17 +394,13 @@ mod tests {
         // Newest of all, but it has not finished a turn yet.
         write("rollout-started.jsonl", b"{\"type\":\"session_meta\"}\n", 0);
 
-        let mut source = Codex::at(dir.clone());
-        let limits = source.limits().expect("sessions exist");
-        assert_eq!(limits.primary.as_ref().map(|w| w.used_percent), Some(55.0));
+        assert_eq!(used(&mut Codex::at(dir.clone())), Some(55.0));
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
     fn no_sessions_is_an_error() {
-        let dir = env::temp_dir().join(format!("notchling-codex-none-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp dir is writable");
+        let dir = sessions_dir("none");
         assert!(Codex::at(dir.clone()).read().is_err());
         let _ = fs::remove_dir_all(dir);
     }

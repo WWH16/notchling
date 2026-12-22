@@ -1079,6 +1079,12 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   closes, or a listed server ends. It used to list every process on the PC every 3 s. The
   notch's background threads went from 5.4 ms to 0.2 ms. Commit
   `perf: look up dev servers only when ports change`.
+- [x] **26.3** Codex's limits keep up with a session that stays open. Windows brings a
+  folder's listing up to date only when a file is closed, so after a pause in a session
+  its limits stood still until Codex quit. Now the 50 newest sessions are asked for their
+  own last change. A session without limits is read again only once it changes: with 1,020
+  of them, 60 KB each, a check takes 8 ms instead of 119. Commit
+  `fix: follow codex's limits while a session stays open`.
 
 ## Deviations from SPEC.md
 

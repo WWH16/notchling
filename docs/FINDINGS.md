@@ -212,6 +212,16 @@ for now.
   three read the usage endpoint. With the user's approval, notchling reads this login
   first and never refreshes or writes it. Claude Code also copies the account into
   `~/.claude.json` (`oauthAccount`) when the desktop app starts a session.
+- Asked too often (2026-12-22): the endpoint allows a login only a few requests, shared
+  with Claude Code's own `/usage`, then answers 429 with a `Retry-After` of 15 minutes to
+  over an hour
+  ([claude-code#30930](https://github.com/anthropics/claude-code/issues/30930),
+  [dms-claudecode#50](https://github.com/titeya/dms-claudecode/pull/50)). Claude Code
+  waits that long, at most an hour, and shows its last numbers meanwhile
+  ([bb#6669](https://github.com/get-bb/bb/issues/6669)). These are other projects'
+  reports. notchling asked every minute while tokens were spent and dropped its numbers on
+  the first failure, which fits a panel that showed the estimate while claude.ai knew the
+  share, but the answer it got then was not recorded.
 
 ## Status pages (checked at step 6.1, 2026-10-27)
 

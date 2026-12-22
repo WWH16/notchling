@@ -9,7 +9,7 @@ mod codex;
 mod gemini;
 mod ran_out;
 
-pub use claude::Claude;
+pub use claude::{ACCOUNT_INTERVAL as CLAUDE_ACCOUNT_INTERVAL, Claude};
 pub use codex::Codex;
 pub use gemini::Gemini;
 pub use ran_out::RanOut;
@@ -81,6 +81,8 @@ pub struct Usage {
     pub burn_rate: Option<f32>,
     /// `used` was worked out locally instead of reported by the provider.
     pub estimated: bool,
+    /// When the provider gave these numbers, if that was before this reading.
+    pub read_at: Option<DateTime<Utc>>,
 }
 
 impl Usage {

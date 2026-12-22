@@ -333,9 +333,11 @@ About the Claude account source:
 - If the CLI refreshes at the very same moment, the CLI may ask you to sign in once
   (`claude /login`). The desktop app is not affected.
 - Tokens are never logged or shown in errors.
-- The endpoint is unofficial and may change. When it fails, the notch falls back to
-  the local logs: the ring stays empty, tokens and burn rate still show, and
-  "estimated" appears beside the provider's name.
+- The endpoint is unofficial and may change. It is asked every 5 minutes: asked more
+  often, it turns your login away for up to an hour, and Claude Code's `/usage` with it.
+- When it fails, the last numbers stay, with their age beside them, until their session
+  resets. Without any, the notch falls back to the local logs: the ring stays empty,
+  tokens and burn rate still show, and "estimated" appears beside the provider's name.
 - You can turn this source off in the settings.
 
 When a limit you ran out of is back, the notch says so once, such as "Claude limit is

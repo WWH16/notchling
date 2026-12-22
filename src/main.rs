@@ -1133,8 +1133,13 @@ fn start_usage(
                         let notice = Notice::limit_back(reading.provider, &usage, session);
                         show_alert(&notch, &alert, notice);
                     }
+                    // Numbers kept from an earlier answer are as old as that answer.
+                    let age = usage.read_at.and_then(|at| (Utc::now() - at).to_std().ok());
+                    let read = Instant::now()
+                        .checked_sub(age.unwrap_or_default())
+                        .unwrap_or_else(Instant::now);
                     usages.latest.insert(reading.provider, usage);
-                    usages.last_success.insert(reading.provider, Instant::now());
+                    usages.last_success.insert(reading.provider, read);
                 }
                 Err(_) => {
                     usages.latest.remove(&reading.provider);
@@ -1536,7 +1541,7 @@ fn set_usage_freshness(notch: &Notch, provider: Provider, last_success: Option<I
     };
     let age = last_success.elapsed();
     let interval = if provider == Provider::Claude {
-        CLAUDE_INTERVAL
+        usage::CLAUDE_ACCOUNT_INTERVAL
     } else {
         CLI_LOG_INTERVAL
     };

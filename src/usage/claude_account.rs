@@ -11,8 +11,9 @@ use std::env;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use anyhow::{Context, anyhow};
+use anyhow::{Context, anyhow, ensure};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -23,6 +24,9 @@ use super::{Limit, Usage};
 use crate::http;
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
+
+/// HTTP's status for a client that asks too often.
+const TOO_MANY_REQUESTS: u16 = 429;
 
 /// Beta flag the endpoint requires for OAuth logins.
 const OAUTH_BETA: &str = "oauth-2025-04-20";
@@ -35,6 +39,21 @@ const CLAUDE_CODE_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 
 /// A token this close to expiry is refreshed first, so it cannot lapse mid-request.
 pub(super) const REFRESH_MARGIN_MS: i64 = 60_000;
+
+/// The endpoint turned the login away because it was asked too often.
+#[derive(Debug)]
+pub struct Busy {
+    /// How long it asked to be left alone, if it said.
+    pub retry_after: Option<Duration>,
+}
+
+impl fmt::Display for Busy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the usage endpoint was asked too often")
+    }
+}
+
+impl std::error::Error for Busy {}
 
 /// Reads Claude's usage limits from the account endpoint.
 #[derive(Debug)]
@@ -72,24 +91,42 @@ impl ClaudeAccount {
     /// # Errors
     ///
     /// Fails when neither is signed in, when Claude Code's login cannot be refreshed,
-    /// when the request fails, or when the response holds no limits.
+    /// when the request fails, or when the response holds no limits. An endpoint that was
+    /// asked too often fails with [`Busy`].
     pub fn fetch(&self) -> anyhow::Result<Usage> {
         let now = Utc::now();
         let token = match self.desktop.access_token(now) {
             Ok(token) => token,
             Err(_) => self.access_token(now)?,
         };
-        let body = self
+        let mut response = self
             .agent
             .get(USAGE_URL)
             .header("Authorization", &format!("Bearer {}", token.0))
             .header("anthropic-beta", OAUTH_BETA)
+            .config()
+            // As an error a status loses its headers, which say how long to wait.
+            .http_status_as_error(false)
+            .build()
             .call()
-            .context("asking the usage endpoint")?
+            .context("asking the usage endpoint")?;
+        let status = response.status().as_u16();
+        if status == TOO_MANY_REQUESTS {
+            let retry_after = response.headers().get("retry-after");
+            return Err(Busy {
+                retry_after: retry_after.and_then(|value| seconds(value.to_str().ok()?)),
+            }
+            .into());
+        }
+        ensure!(status == 200, "the usage endpoint answered {status}");
+        let body = response
             .body_mut()
             .read_to_string()
             .context("reading the usage response")?;
-        parse_usage(&body)
+        Ok(Usage {
+            read_at: Some(now),
+            ..parse_usage(&body)?
+        })
     }
 
     /// A valid access token of Claude Code's login: the stored one, or a refreshed one
@@ -139,6 +176,11 @@ impl ClaudeAccount {
         serde_json::from_str(&reply)
             .map_err(|_| anyhow!("the refreshed login has an unexpected format"))
     }
+}
+
+/// A `Retry-After` header's seconds; its other form, a date, is not read.
+fn seconds(value: &str) -> Option<Duration> {
+    value.trim().parse().ok().map(Duration::from_secs)
 }
 
 /// An OAuth token. `Debug` hides it, so it never reaches a log or an error.
@@ -418,6 +460,13 @@ mod tests {
             Some(0.23),
             "without a session limit, the first leads"
         );
+    }
+
+    #[test]
+    fn retry_after_is_read_in_seconds() {
+        assert_eq!(seconds(" 1800"), Some(Duration::from_secs(1800)));
+        assert_eq!(seconds("Tue, 22 Dec 2026 11:40:00 GMT"), None);
+        assert_eq!(seconds("-1"), None);
     }
 
     #[test]

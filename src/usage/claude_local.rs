@@ -243,6 +243,7 @@ fn current_window(messages: &[&Message], now: DateTime<Utc>) -> Usage {
         tokens_by_model,
         burn_rate,
         estimated: true,
+        read_at: None,
     }
 }
 

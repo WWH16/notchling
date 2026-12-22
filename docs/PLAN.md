@@ -1047,6 +1047,14 @@ Each one had five designs, drawn on all four edges.
   notch always animates, unless Windows' "Show animations" is off. Commit
   `refactor: drop the motion setting`.
 
+## Phase 25: Claude's own numbers
+
+- [x] **25.1** Claude's limits stay on the panel when its usage endpoint turns the notch
+  away. The notch asks it every 5 minutes, no longer every minute while tokens are spent,
+  and leaves it alone for as long as a 429 asks, up to an hour. Meanwhile the last numbers
+  stay, with their true age, until their session resets. Commit
+  `fix: keep claude's numbers when its endpoint is busy`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

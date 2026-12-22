@@ -1065,6 +1065,17 @@ Each one had five designs, drawn on all four edges.
   be left alone, any other failure its status, and a 200 its body. Commit
   `test: cover a busy usage endpoint`.
 
+## Phase 26: Fixes from the performance audit
+
+Measured with a release build on a 100 Hz display, as CPU time per second.
+
+- [x] **26.1** A notch hidden behind a fullscreen app rests. It used to cost more than one
+  in plain sight: a window hidden with `ShowWindow` never paints, so Slint asked for its
+  next frame at every screen refresh. Now the window is cloaked: it still paints, takes no
+  clicks, and keeps its taskbar button. Its animation and the system readings stop
+  meanwhile. The UI thread went from 8.1 ms and 125 wake-ups to 0.8 ms and 4. Commit
+  `perf: let a hidden notch rest`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

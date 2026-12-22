@@ -13,8 +13,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::Color;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
+    DWM_CLOAKED_APP, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_CLOAKED,
+    DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
+    DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, CombineRgn,
@@ -38,9 +39,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallWindowProcW, CheckMenuRadioItem, CreatePopupMenu, CreateWindowExW,
     DestroyMenu, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, HMENU, IDYES, IsWindowVisible,
-    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MF_BYPOSITION,
-    MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MessageBoxW, PostMessageW, SM_CXDRAG, SM_CYDRAG,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, HMENU, IDYES, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MF_BYPOSITION, MF_SEPARATOR, MF_STRING,
+    MONITORINFOF_PRIMARY, MessageBoxW, PostMessageW, SM_CXDRAG, SM_CYDRAG,
     SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
@@ -275,7 +276,7 @@ fn set_frame_attribute<T>(
     value: &T,
 ) -> windows::core::Result<()> {
     // SAFETY: `value` points to a live `T` for the whole call, and its size is passed,
-    // which is what each of the attributes above reads.
+    // which is what each attribute set in this module reads.
     unsafe {
         DwmSetWindowAttribute(
             hwnd,
@@ -284,6 +285,22 @@ fn set_frame_attribute<T>(
             mem::size_of::<T>() as u32,
         )
     }
+}
+
+/// Whether [`NotchWindow::hide`] hides this window. Windows itself cloaks the windows on
+/// other virtual desktops, which does not count.
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    // SAFETY: `cloaked` is a live u32 for the whole call, which writes at most its size.
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            mem::size_of::<u32>() as u32,
+        )
+    };
+    read.is_ok() && cloaked & DWM_CLOAKED_APP != 0
 }
 
 /// Whether Windows' "Choose your default app mode" is Light. Assumed Dark when unset.
@@ -782,22 +799,24 @@ impl NotchWindow {
 
     /// Hides the window behind Slint's back: hiding Slint's last window would end the
     /// event loop.
+    ///
+    /// Cloaked, it takes no clicks but still paints. A window hidden with `ShowWindow`
+    /// never paints, so Slint would ask for its next frame at every screen refresh.
     pub fn hide(&self) {
-        // SAFETY: `hwnd` is a live window owned by this thread's Slint event loop.
-        let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+        let _ = set_frame_attribute(self.hwnd, DWMWA_CLOAK, &BOOL::from(true));
+        // A cloaked window would keep the keyboard.
+        self.deactivate();
     }
 
     /// Shows the window again after [`NotchWindow::hide`], without taking focus.
     pub fn show(&self) {
-        // SAFETY: `hwnd` is a live window owned by this thread's Slint event loop.
-        let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
+        let _ = set_frame_attribute(self.hwnd, DWMWA_CLOAK, &BOOL::from(false));
     }
 
     /// Whether the window shows, which it does not after [`NotchWindow::hide`].
     #[must_use]
     pub fn is_visible(&self) -> bool {
-        // SAFETY: `hwnd` is a live window owned by this thread's Slint event loop.
-        unsafe { IsWindowVisible(self.hwnd) }.as_bool()
+        !is_cloaked(self.hwnd)
     }
 
     /// Runs `handler` on the UI thread whenever a claimed [`Shortcut`] is pressed while the
@@ -925,10 +944,8 @@ unsafe extern "system" fn notch_procedure(
         // The notch has no frame to paint.
         WM_NCPAINT => LRESULT(0),
         WM_HOTKEY => {
-            // SAFETY: `hwnd` is the live window this procedure belongs to.
-            let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
             // A notch hidden behind a fullscreen app shows no request to answer.
-            if let (true, Some(shortcut)) = (visible, Shortcut::from_id(wparam.0)) {
+            if let (false, Some(shortcut)) = (is_cloaked(hwnd), Shortcut::from_id(wparam.0)) {
                 ON_SHORTCUT.with_borrow(|handler| {
                     if let Some(handler) = handler {
                         handler(shortcut);
@@ -1193,8 +1210,85 @@ impl Outline {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
+    use windows::Win32::Graphics::Gdi::{RDW_INTERNALPAINT, RedrawWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetMenuItemCount, GetMenuItemID, MSG, PM_REMOVE, PeekMessageW, WS_VISIBLE,
+    };
+
     use super::*;
-    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID};
+
+    /// A visible window of one pixel, which Windows destroys with the test's thread.
+    fn popup() -> NotchWindow {
+        // SAFETY: the class is one of Windows' own and every pointer is null.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                PCWSTR::null(),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        NotchWindow {
+            hwnd: hwnd.expect("a popup needs no parent"),
+            came_from: Cell::new(None),
+        }
+    }
+
+    #[test]
+    fn a_hidden_window_still_paints() {
+        let native = popup();
+        assert!(native.is_visible());
+        native.hide();
+        assert!(!native.is_visible());
+        // SAFETY: the window is this thread's, and the message is written to a live value.
+        let paints = unsafe {
+            // What winit does when Slint asks for a frame.
+            let _ = RedrawWindow(Some(native.hwnd), None, None, RDW_INTERNALPAINT);
+            let mut message = MSG::default();
+            PeekMessageW(
+                &mut message,
+                Some(native.hwnd),
+                WM_PAINT,
+                WM_PAINT,
+                PM_REMOVE,
+            )
+        };
+        assert!(
+            paints.as_bool(),
+            "Slint would ask again at every screen refresh"
+        );
+        native.show();
+        assert!(native.is_visible());
+    }
+
+    #[test]
+    fn a_hidden_notch_ignores_its_shortcuts() {
+        let native = popup();
+        let pressed = Rc::new(Cell::new(0));
+        let count = Rc::clone(&pressed);
+        native.on_shortcut(move |_| count.set(count.get() + 1));
+        let press = || {
+            let id = WPARAM(Shortcut::OpenPanel.id() as usize);
+            // SAFETY: the window is this thread's, and WM_HOTKEY carries no pointers.
+            unsafe { notch_procedure(native.hwnd, WM_HOTKEY, id, LPARAM(0)) };
+            pressed.get()
+        };
+        assert_eq!(press(), 1);
+        native.hide();
+        assert_eq!(press(), 1, "a game in front keeps its keys");
+        native.show();
+        assert_eq!(press(), 2);
+    }
 
     #[test]
     fn the_menu_offers_missing_hooks_above_settings() {

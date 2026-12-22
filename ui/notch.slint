@@ -2310,6 +2310,8 @@ export component Notch inherits Window {
     in property <NotchEdge> edge;
     // While it is dragged, the notch is a free pill with every corner round.
     in property <bool> floating;
+    // While a fullscreen app hides the notch, its animations and system readings rest.
+    in property <bool> covered;
     // While Claude works, the idle notch peels off its edge and floats `drift` clear of it
     // as an island: shoulders folded, every corner round. It stays adrift through a
     // request's beat and docks again as a card or an alert grows, or it tucks.
@@ -2323,7 +2325,7 @@ export component Notch inherits Window {
     Timer {
         interval: 33ms;
         running: (root.ears-shown || root.breathing) && root.animate-agent && !root.alert-active
-            && (!root.has-request || root.request-pulsing);
+            && !root.covered && (!root.has-request || root.request-pulsing);
         triggered => {
             Theme.beat += self.interval;
         }

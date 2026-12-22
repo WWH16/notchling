@@ -483,6 +483,7 @@ fn hide_during_fullscreen(
                 native.show();
             }
             if let Some(notch) = notch.upgrade() {
+                notch.set_covered(hide);
                 if hide {
                     let mut requests = requests.lock().expect("requests lock poisoned");
                     hand_back_unseen(&notch, &mut requests, &alert);
@@ -928,7 +929,7 @@ fn start_stats(notch: &Notch) -> Timer {
     let mut gpu = GpuLoad::open().ok();
     let weak = notch.as_weak();
     timer.start(TimerMode::Repeated, STATS_INTERVAL, move || {
-        let Some(notch) = weak.upgrade() else {
+        let Some(notch) = weak.upgrade().filter(|notch| !notch.get_covered()) else {
             return;
         };
         let reading = load.sample();
@@ -2485,7 +2486,55 @@ fn on_native_window(
 
 #[cfg(test)]
 mod tests {
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{self, Platform, WindowAdapter};
+
     use super::*;
+
+    /// Slint without a display, by a clock the test moves on.
+    struct Offscreen {
+        window: Rc<MinimalSoftwareWindow>,
+        clock: Rc<Cell<Duration>>,
+    }
+
+    impl Platform for Offscreen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.window.clone())
+        }
+
+        fn duration_since_start(&self) -> Duration {
+            self.clock.get()
+        }
+    }
+
+    #[test]
+    fn the_notch_rests_while_a_fullscreen_app_hides_it() {
+        let clock = Rc::new(Cell::new(Duration::ZERO));
+        let offscreen = Offscreen {
+            window: MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer),
+            clock: Rc::clone(&clock),
+        };
+        platform::set_platform(Box::new(offscreen)).expect("set once in this thread");
+        let notch = Notch::new().expect("no display is needed");
+        let _stats = start_stats(&notch);
+        notch.set_activity("3s".into());
+        // Whether Claude's mark moves, and whether the readings refresh, in two seconds.
+        let moves = |covered| {
+            notch.set_covered(covered);
+            platform::update_timers_and_animations();
+            notch.set_ram_text(SharedString::default());
+            let beat = notch.global::<ui::Theme>().get_beat();
+            for _ in 0..20 {
+                clock.set(clock.get() + Duration::from_millis(100));
+                platform::update_timers_and_animations();
+            }
+            let moved = notch.global::<ui::Theme>().get_beat() > beat;
+            (moved, !notch.get_ram_text().is_empty())
+        };
+        assert_eq!(moves(false), (true, true));
+        assert_eq!(moves(true), (false, false));
+        assert_eq!(moves(false), (true, true), "once it shows again");
+    }
 
     #[test]
     fn working_time_shows_seconds() {

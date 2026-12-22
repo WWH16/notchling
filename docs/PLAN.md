@@ -1036,6 +1036,9 @@ Each one had five designs, drawn on all four edges.
   config file: an older file with the key still loads, and the next save drops it. The
   alerts come at 80% and 95% until 23.2 removes them. A limit's ring and bars turn amber
   at 80% and red at 95% for good. Commit `refactor: drop the usage alert settings`.
+- [x] **23.2** The alerts at 80% and 95% go, and with them the pulse of the usage ring,
+  which nothing else used. "Claude limit is back" stays as it was, and so do the alerts
+  about sessions, answers and dev servers. Commit `refactor: drop the usage alerts`.
 
 ## Deviations from SPEC.md
 
@@ -1071,5 +1074,7 @@ Each one had five designs, drawn on all four edges.
 - Side edges (Phases 17, 19 and 21) follow codenotch instead of the spec's upright panel:
   a ring per provider in a 38 px tab drawn as the top edge is. It opens into the panel of
   the top and bottom edges; pointing at a ring opens it on that provider.
+- No alerts at 80% and 95% (Phase 23): built in 6.2, then removed. The ring and the bars
+  still turn amber and red there.
 - Dev servers (Phase 18) are not in the spec: the panel lists the user's dev servers
   listening on this PC and stops them.

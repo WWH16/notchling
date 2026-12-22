@@ -144,7 +144,7 @@ screen edge as it fades in.
   port, as in a test run, stays quiet. The panel lists them all for as long as they run,
   each with its own **Open** and **Stop**.
 - **Open** on a "Needs your input" alert, or a click anywhere on it, brings that Claude
-  Code window to the front. **Details** on a usage alert opens the panel on its provider.
+  Code window to the front.
 - An alert never holds the notch: rest the pointer on it, beside its buttons, and the
   panel opens in its place. Right-click and dragging work as always.
 
@@ -337,11 +337,11 @@ About the Claude account source:
   "estimated" appears beside the provider's name.
 - You can turn this source off in the settings.
 
-Usage alerts appear at 80% and 95% of a limit, once per usage window. When a limit you
-ran out of is back, the notch says so once, such as "Claude limit is back", with what is
-used of the session and the week. **Open Claude** brings your last Claude Code session to
-the front; with no session to open, **Details** opens the panel. A weekly limit that is
-still used up holds the alert back, and a limit on a single model has none.
+When a limit you ran out of is back, the notch says so once, such as "Claude limit is
+back", with what is used of the session and the week. **Open Claude** brings your last
+Claude Code session to the front; with no session to open, **Details** opens the panel. A
+weekly limit that is still used up holds the alert back, and a limit on a single model
+has none.
 
 ## Settings
 

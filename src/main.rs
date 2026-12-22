@@ -67,7 +67,7 @@ use slint::{
 use status::Health;
 use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind, SessionStatus};
-use usage::{Claude, Codex, Crossing, Gemini, Provider, RanOut, Reading, Thresholds, Usage};
+use usage::{Claude, Codex, Gemini, Provider, RanOut, Reading, Usage};
 use usage_history::UsageHistory;
 use window::{Edge, MenuChoice, MenuItems, MessageKind, NotchWindow, Outline, Placement, Shortcut};
 use windows::Win32::Foundation::POINT;
@@ -115,11 +115,8 @@ const DONE_ALERT: Duration = Duration::from_secs(5);
 /// How long "needs your input" stays; longer, since it waits on the user.
 const NEEDS_INPUT_ALERT: Duration = Duration::from_secs(15);
 
-/// The shares of a limit, in percent, that raise an alert once per usage window.
-const USAGE_ALERTS: [u32; 2] = [80, 95];
-
-/// How long a usage alert, or that a limit is back, stays on the notch.
-const USAGE_ALERT: Duration = Duration::from_secs(10);
+/// How long "Claude limit is back" stays on the notch.
+const LIMIT_BACK_ALERT: Duration = Duration::from_secs(10);
 
 /// How long the menu's "Pause alerts" keeps them quiet.
 const ALERT_PAUSE: Duration = Duration::from_secs(60 * 60);
@@ -229,11 +226,7 @@ fn main() -> anyhow::Result<()> {
     let shown = config.shown_provider();
     let history_enabled = Arc::new(AtomicBool::new(config.usage_history()));
     let history = Arc::new(Mutex::new(UsageHistory::load()));
-    let usages = Arc::new(Mutex::new(Usages::new(
-        shown,
-        config.providers(),
-        Thresholds::new(&USAGE_ALERTS),
-    )));
+    let usages = Arc::new(Mutex::new(Usages::new(shown, config.providers())));
     // Known before any source runs, so an alert at startup during a game becomes a toast.
     let alert = Arc::new(Mutex::new(Alert {
         hidden: window::fullscreen_app_in_front(),
@@ -1055,7 +1048,7 @@ fn server_text(name: &str, project: &str) -> String {
 }
 
 /// The latest good usage reading of each provider, which one the notch shows, which
-/// ones are tracked, and which usage alerts already fired.
+/// ones are tracked, and whose limit ran out.
 #[derive(Debug)]
 struct Usages {
     /// `None` when no provider is tracked.
@@ -1065,12 +1058,11 @@ struct Usages {
     last_success: HashMap<Provider, Instant>,
     last_attempt: HashMap<Provider, (bool, Instant)>,
     status_check: HashMap<Provider, (Option<Health>, Instant)>,
-    thresholds: Thresholds,
     ran_out: RanOut,
 }
 
 impl Usages {
-    fn new(shown: Option<Provider>, tracked: Vec<Provider>, thresholds: Thresholds) -> Self {
+    fn new(shown: Option<Provider>, tracked: Vec<Provider>) -> Self {
         Self {
             shown,
             tracked,
@@ -1078,7 +1070,6 @@ impl Usages {
             last_success: HashMap::new(),
             last_attempt: HashMap::new(),
             status_check: HashMap::new(),
-            thresholds,
             ran_out: RanOut::default(),
         }
     }
@@ -1134,10 +1125,6 @@ fn start_usage(
             // A failed read drops the old numbers instead of leaving them up as current.
             match reading.usage {
                 Ok(usage) => {
-                    if let Some(crossing) = usages.thresholds.crossed(reading.provider, &usage) {
-                        let notice = Notice::usage(alert_kind(crossing), reading.provider, &usage);
-                        show_alert(&notch, &alert, notice);
-                    }
                     if usages.ran_out.is_back(reading.provider, &usage) {
                         let session = lock_sessions(&sessions)
                             .latest_ancestors(reading.provider)
@@ -1352,13 +1339,6 @@ fn select_provider(
     let _ = Config::update(|config| config.set_provider(provider));
 }
 
-/// "resets 2:20 PM", in the PC's time zone.
-fn reset_text(at: Option<DateTime<Utc>>) -> Option<String> {
-    let at = at?.with_timezone(&Local);
-    let time = usage::reset_time(at, &Local::now(), window::clock());
-    Some(format!("resets {time}"))
-}
-
 /// What the pill and a provider's ring say: "85%", or "Ready" when the limit's window has
 /// not opened, so 0% does not pass for a failed read; `None` when the share is unknown.
 fn short_text(usage: Option<&Usage>) -> Option<String> {
@@ -1505,15 +1485,6 @@ fn main_shares_text(usage: &Usage) -> String {
         first.make_ascii_uppercase();
     }
     text
-}
-
-/// Amber for the lower thresholds, red for the last one.
-fn alert_kind(crossing: Crossing) -> AlertKind {
-    if crossing.last {
-        AlertKind::UsageCritical
-    } else {
-        AlertKind::UsageHigh
-    }
 }
 
 /// Puts a provider's usage on the notch, or "no data" when there is no good reading.
@@ -2025,9 +1996,9 @@ struct Notice {
     provider: Provider,
     /// All of it as one sentence, for a toast and for screen readers.
     text: String,
-    /// What happened, such as "Needs your input" or "Claude at 82%".
+    /// What happened, such as "Needs your input" or "Claude limit is back".
     title: String,
-    /// The project, or "resets 2:20 PM"; empty when unknown.
+    /// The project, or "Session 0%, week 62%"; empty when unknown.
     detail: String,
     /// The processes above a Claude Code hook. A click focuses the first window among them.
     ancestors: Vec<u32>,
@@ -2118,26 +2089,6 @@ impl Notice {
             server: None,
         }
     }
-
-    /// A limit of `provider` that runs out. Its text reads "Claude at 82%, resets 2:20 PM".
-    fn usage(kind: AlertKind, provider: Provider, usage: &Usage) -> Self {
-        let used = usage.used.unwrap_or(0.0) * 100.0;
-        let title = format!("{} at {used:.0}%", provider.name());
-        let detail = reset_text(usage.resets_at).unwrap_or_default();
-        Self {
-            kind,
-            provider,
-            text: if detail.is_empty() {
-                title.clone()
-            } else {
-                format!("{title}, {detail}")
-            },
-            title,
-            detail,
-            ancestors: Vec::new(),
-            server: None,
-        }
-    }
 }
 
 /// Shows an attention message until it times out or is clicked. While the notch hides
@@ -2178,7 +2129,7 @@ fn show_alert(notch: &Notch, alert: &Arc<Mutex<Alert>>, notice: Notice) {
     let duration = match notice.kind {
         AlertKind::Done => DONE_ALERT,
         AlertKind::NeedsInput => NEEDS_INPUT_ALERT,
-        AlertKind::UsageHigh | AlertKind::UsageCritical | AlertKind::LimitBack => USAGE_ALERT,
+        AlertKind::LimitBack => LIMIT_BACK_ALERT,
         AlertKind::ServerUp => SERVER_ALERT,
         AlertKind::Allowed | AlertKind::Denied => ANSWER_ALERT,
     };
@@ -2736,7 +2687,6 @@ mod tests {
         let mut usages = Usages::new(
             Some(Provider::ChatGpt),
             vec![Provider::Claude, Provider::ChatGpt],
-            Thresholds::new(&[]),
         );
         usages.latest.insert(
             Provider::Claude,
@@ -2835,22 +2785,5 @@ mod tests {
             assert!(notice.ancestors.is_empty(), "nothing to open");
         }
         assert!(Notice::answer(Choice::AskInApp, &request("Bash", "npm test")).is_none());
-    }
-
-    #[test]
-    fn usage_alerts_drop_an_unknown_reset() {
-        let mut usage = Usage {
-            used: Some(0.82),
-            ..Usage::default()
-        };
-        let notice = Notice::usage(AlertKind::UsageHigh, Provider::ChatGpt, &usage);
-        assert_eq!(notice.title, "ChatGPT at 82%");
-        assert_eq!(notice.detail, "");
-        assert_eq!(notice.text, "ChatGPT at 82%");
-
-        usage.resets_at = Some(Utc::now() + chrono::TimeDelta::hours(1));
-        let notice = Notice::usage(AlertKind::UsageHigh, Provider::ChatGpt, &usage);
-        assert!(notice.detail.starts_with("resets "), "{}", notice.detail);
-        assert_eq!(notice.text, format!("{}, {}", notice.title, notice.detail));
     }
 }

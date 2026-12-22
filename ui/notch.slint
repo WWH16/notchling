@@ -108,7 +108,7 @@ export enum Health { unknown, operational, degraded, down }
 export enum NotchEdge { top, bottom, left, right }
 
 // Why the notch is asking for attention, or how the user just answered a request.
-export enum AlertKind { done, needs-input, usage-high, usage-critical, limit-back, server-up, allowed, denied }
+export enum AlertKind { done, needs-input, limit-back, server-up, allowed, denied }
 
 // What the card on screen asks: allow a tool, answer a question, approve a plan, or reply
 // to Claude.
@@ -305,7 +305,7 @@ component Ring inherits Rectangle {
     in property <float> fraction;
     in property <color> fill;
     in property <bool> running;
-    in property <length> thickness: 2px;
+    private property <length> thickness: 2px;
     width: 14px * Theme.text-scale;
     height: self.width;
 
@@ -418,9 +418,6 @@ component MarkRing inherits Rectangle {
     in property <length> size: 24px * Theme.text-scale;
     // The mark's share of the ring, large enough to read at a glance.
     private property <float> mark-share: 0.64;
-    // From 0 to 1 during a usage-alert pulse; 0 when still.
-    in property <float> pulse;
-    in property <color> pulse-color: self.level;
     // While Claude works, Claude's mark in the ring twinkles and a light runs along the
     // share used; `burst` as in `WorkingLogo`.
     in property <bool> working;
@@ -432,24 +429,11 @@ component MarkRing inherits Rectangle {
     width: self.size;
     min-height: self.size;
 
-    if root.pulse > 0.01: Rectangle {
-        // Eased out: the halo leaves the ring fast and slows as it fades.
-        private property <length> halo: root.size + 6px * Theme.text-scale * (1 - pow(1 - root.pulse, 3));
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: self.halo;
-        height: self.halo;
-        background: transparent;
-        border-radius: self.width / 2;
-        border-width: 1.5px;
-        border-color: root.pulse-color.with-alpha(0.65 * (1 - root.pulse));
-    }
     Ring {
         y: (parent.height - self.height) / 2;
         width: root.size;
         fraction: root.fraction;
-        fill: root.pulse > 0.01 ? root.pulse-color : root.level;
-        thickness: 2px + 0.8px * sin(root.pulse * 180deg);
+        fill: root.level;
         running: root.claude-working && root.animate-rays;
     }
     // Fades to 30% and back every 1.6 s; with motion off it holds still, at full. A
@@ -2206,14 +2190,14 @@ export component Notch inherits Window {
 
     // A short attention message; Rust sets and clears it, and the panel takes its place.
     // Its ring is that of the provider it is about: the session's agent, or whose limit
-    // runs out.
+    // is back.
     in-out property <bool> alert-active;
     in property <AlertKind> alert-kind;
     in property <Provider> alert-provider;
     // All of it as one sentence, for screen readers.
     in property <string> alert-text;
-    // What happened, such as "Needs your input" or "Claude at 82%", and under it the
-    // project or when the limit resets; empty when unknown.
+    // What happened, such as "Needs your input" or "Claude limit is back", and under it
+    // the project or what is used of the limits; empty when unknown.
     in property <string> alert-title;
     in property <string> alert-detail;
     // Whether a session's window stands behind the alert, for a click to bring up.
@@ -2224,8 +2208,7 @@ export component Notch inherits Window {
     private property <string> alert-button: self.alert-opens-panel ? "Details"
         : self.alert-kind == AlertKind.limit-back ? "Open \{self.agent-name(self.alert-provider)}"
         : "Open";
-    private property <bool> alert-opens-panel: self.usage-alert
-        || (self.alert-kind == AlertKind.limit-back && !self.alert-session);
+    private property <bool> alert-opens-panel: self.alert-kind == AlertKind.limit-back && !self.alert-session;
     // Whether the pointer is on one of the alert's buttons. The alert then stays: the panel
     // does not open in its place, and Rust lets it outlive its time.
     out property <bool> alert-held;
@@ -2251,37 +2234,12 @@ export component Notch inherits Window {
         self.server-stopped(self.alert-server.pid);
         self.alert-clicked();
     }
-    private property <bool> usage-alert: self.alert-kind == AlertKind.usage-high
-        || self.alert-kind == AlertKind.usage-critical;
     // Only says what the user just did, so it has a badge and nothing to open.
     private property <bool> answer-alert: self.alert-kind == AlertKind.allowed
         || self.alert-kind == AlertKind.denied;
-    // Two pulses on the usage ring when a usage alert fires and when it settles.
-    private property <bool> ring-pulsing;
-    private property <duration> ring-pulse-duration: 1200ms;
-    private property <duration> ring-pulse-from;
-    private property <color> ring-pulse-color: Theme.warn;
-    private property <float> ring-pulse: self.ring-pulsing
-        ? mod(clamp((animation-tick() - self.ring-pulse-from) / self.ring-pulse-duration, 0, 1) * 2, 1)
-        : 0;
     changed alert-active => {
         self.alert-held = false;
         self.alert-under-hand = self.hovered;
-        if !Theme.reduce-motion && self.usage-alert {
-            self.ring-pulse-color = self.alert-kind == AlertKind.usage-critical ? Theme.bad : Theme.warn;
-            self.ring-pulsing = true;
-            self.ring-pulse-from = animation-tick();
-            ring-pulse-timer.stop();
-            ring-pulse-timer.start();
-        }
-    }
-    ring-pulse-timer := Timer {
-        interval: root.ring-pulse-duration;
-        running: false;
-        triggered => {
-            root.ring-pulsing = false;
-            self.stop();
-        }
     }
 
     // The size the shape is heading to, shoulders included, with room for the request
@@ -2961,8 +2919,6 @@ export component Notch inherits Window {
                             fraction: root.usage-fraction;
                             level: Theme.level(root.usage-fraction);
                             mark: root.accent;
-                            pulse: root.ring-pulse;
-                            pulse-color: root.ring-pulse-color;
                             working: root.ears-shown && root.mark-in-ring;
                             animate-rays: root.animate-agent;
                             burst: root.burst;
@@ -3999,8 +3955,6 @@ export component Notch inherits Window {
                         fraction: root.used-by(root.alert-provider);
                         level: Theme.level(self.fraction);
                         mark: Theme.brand(root.alert-provider);
-                        pulse: root.ring-pulse;
-                        pulse-color: root.ring-pulse-color;
                     }
                     if root.answer-alert || root.alert-kind == AlertKind.limit-back: Badge {
                         x: alert-ring.width - self.width + 6px * Theme.text-scale;

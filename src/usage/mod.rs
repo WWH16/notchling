@@ -7,12 +7,12 @@ mod claude_desktop;
 mod claude_local;
 mod codex;
 mod gemini;
-mod thresholds;
+mod ran_out;
 
 pub use claude::Claude;
 pub use codex::Codex;
 pub use gemini::Gemini;
-pub use thresholds::{Crossing, RanOut, Thresholds};
+pub use ran_out::RanOut;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -63,7 +63,7 @@ pub struct Limit {
 /// How much of a provider's limit is in use. Each source fills in what it knows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Usage {
-    /// Share of the limit the pill and the alerts follow, from 0 to 1, when it is known.
+    /// Share of the limit the pill follows, from 0 to 1, when it is known.
     pub used: Option<f32>,
     /// When that limit's window resets.
     pub resets_at: Option<DateTime<Utc>>,
@@ -204,7 +204,7 @@ where
 /// 7:00 AM" within the coming week, "Nov 14" after that. Rounded to the nearest minute,
 /// since providers report resets a fraction of a second off the minute.
 #[must_use]
-pub fn reset_time<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>, clock: Clock) -> String
+fn reset_time<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>, clock: Clock) -> String
 where
     Tz::Offset: fmt::Display,
 {

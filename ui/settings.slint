@@ -736,8 +736,6 @@ export component Settings inherits Window {
 
     in property <[string]> monitors;
     in-out property <int> monitor-index;
-    in-out property <int> first-alert;
-    in-out property <int> second-alert;
     in-out property <int> permission-wait;
     in-out property <int> reply-wait;
     in-out property <int> gemini-limit;
@@ -934,27 +932,6 @@ export component Settings inherits Window {
                             title: "Gemini";
                             dot: Look.gemini;
                             checked <=> root.track-gemini;
-                        }
-                        Row {
-                            title: "First alert";
-                            hint: "0 turns an alert off.";
-                            Stepper {
-                                label: "First usage alert, in percent";
-                                maximum: 100;
-                                step: 5;
-                                unit: "%";
-                                value <=> root.first-alert;
-                            }
-                        }
-                        Row {
-                            title: "Second alert";
-                            Stepper {
-                                label: "Second usage alert, in percent";
-                                maximum: 100;
-                                step: 5;
-                                unit: "%";
-                                value <=> root.second-alert;
-                            }
                         }
                         Row {
                             title: "Gemini requests per day";

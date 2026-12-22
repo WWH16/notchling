@@ -41,8 +41,10 @@ pub struct Config {
     /// The providers whose usage is read and offered in the menu. The others are never
     /// read, so their CLIs and logs are left alone.
     providers: Vec<Provider>,
-    /// Usage percentages that raise an alert, each once per usage window.
-    usage_alerts: Vec<u32>,
+    /// A key from when alerts at two shares of a limit could be set. It is accepted so
+    /// older files still load, and never written again.
+    #[serde(skip_serializing)]
+    usage_alerts: Option<Vec<u32>>,
     /// Windows' device name of the display the notch sits on; the primary display
     /// when missing or disconnected.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -100,7 +102,7 @@ impl Default for Config {
             gemini_daily_requests: 1000,
             provider: Provider::Claude,
             providers: Provider::ALL.to_vec(),
-            usage_alerts: vec![80, 95],
+            usage_alerts: None,
             monitor: None,
             claude_account: None,
             request_shortcuts: false,
@@ -203,16 +205,6 @@ impl Config {
             .skip(chosen)
             .take(Provider::ALL.len())
             .find(|&provider| self.tracks(provider))
-    }
-
-    /// Usage percentages that raise an alert.
-    #[must_use]
-    pub fn usage_alerts(&self) -> &[u32] {
-        &self.usage_alerts
-    }
-
-    pub fn set_usage_alerts(&mut self, percents: Vec<u32>) {
-        self.usage_alerts = percents;
     }
 
     pub fn set_hook_timeout_secs(&mut self, secs: u64) {
@@ -439,9 +431,6 @@ mod tests {
         assert_eq!(config.shown_provider(), Some(Provider::ChatGpt));
         assert_eq!(Config::default().shown_provider(), Some(Provider::Claude));
         assert!(Config::parse("provider = \"copilot\"").is_err());
-        assert_eq!(Config::default().usage_alerts(), [80, 95]);
-        let alerts = Config::parse("usage_alerts = [50, 90]").expect("valid TOML");
-        assert_eq!(alerts.usage_alerts(), [50, 90]);
     }
 
     #[test]
@@ -581,6 +570,13 @@ mod tests {
         let config = Config::parse("claude_account = false").expect("older files still load");
         let text = toml::to_string(&config).expect("config serializes");
         assert!(!text.contains("claude_account"), "{text}");
+    }
+
+    #[test]
+    fn the_old_usage_alerts_key_still_loads_and_is_dropped() {
+        let config = Config::parse("usage_alerts = [50, 90]").expect("older files still load");
+        let text = toml::to_string(&config).expect("config serializes");
+        assert!(!text.contains("usage_alerts"), "{text}");
     }
 
     #[test]

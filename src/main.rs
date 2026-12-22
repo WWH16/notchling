@@ -67,9 +67,7 @@ use slint::{
 use status::Health;
 use system::SystemLoad;
 use ui::{AlertKind, Choice, Notch, RequestKind, SessionStatus};
-use usage::{
-    Claude, Codex, ColourSteps, Crossing, Gemini, Provider, RanOut, Reading, Thresholds, Usage,
-};
+use usage::{Claude, Codex, Crossing, Gemini, Provider, RanOut, Reading, Thresholds, Usage};
 use usage_history::UsageHistory;
 use window::{Edge, MenuChoice, MenuItems, MessageKind, NotchWindow, Outline, Placement, Shortcut};
 use windows::Win32::Foundation::POINT;
@@ -116,6 +114,9 @@ const DONE_ALERT: Duration = Duration::from_secs(5);
 
 /// How long "needs your input" stays; longer, since it waits on the user.
 const NEEDS_INPUT_ALERT: Duration = Duration::from_secs(15);
+
+/// The shares of a limit, in percent, that raise an alert once per usage window.
+const USAGE_ALERTS: [u32; 2] = [80, 95];
 
 /// How long a usage alert, or that a limit is back, stays on the notch.
 const USAGE_ALERT: Duration = Duration::from_secs(10);
@@ -231,7 +232,7 @@ fn main() -> anyhow::Result<()> {
     let usages = Arc::new(Mutex::new(Usages::new(
         shown,
         config.providers(),
-        Thresholds::new(config.usage_alerts()),
+        Thresholds::new(&USAGE_ALERTS),
     )));
     // Known before any source runs, so an alert at startup during a game becomes a toast.
     let alert = Arc::new(Mutex::new(Alert {
@@ -255,7 +256,6 @@ fn main() -> anyhow::Result<()> {
         .apply(notch.window(), window_size(&notch))?;
     show_placement(&notch, &placement.borrow());
     show_preferences(&notch, &config);
-    show_colour_steps(&notch, lock_usages(&usages).thresholds.colour_steps());
     if let Some(provider) = shown {
         show_usage(&notch, provider, None, None);
     }
@@ -830,8 +830,8 @@ fn glide_window(
 }
 
 /// Applies saved settings to the running notch: its display, tucking, the readings it
-/// shows, the tracked providers and the usage alerts. The usage sources and hook mode
-/// read the rest from the config file themselves.
+/// shows and the tracked providers. The usage sources and hook mode read the rest from the
+/// config file themselves.
 fn apply_settings(
     notch: &Notch,
     usages: &Arc<Mutex<Usages>>,
@@ -852,7 +852,6 @@ fn apply_settings(
         history_enabled.store(config.usage_history(), Ordering::Relaxed);
         let shown = {
             let mut usages = lock_usages(&usages);
-            usages.thresholds.set_percents(config.usage_alerts());
             usages.tracked = config.providers();
             // An untracked provider's last numbers would go stale, so they go.
             usages.latest.retain(|&provider, _| config.tracks(provider));
@@ -866,7 +865,6 @@ fn apply_settings(
         };
         native.set_panel_shortcut(config.panel_shortcut());
         show_preferences(&notch, config);
-        show_colour_steps(&notch, lock_usages(&usages).thresholds.colour_steps());
         let next = config.shown_provider();
         if next != shown {
             select_provider(&notch, &usages, &status_switch, next);
@@ -916,16 +914,6 @@ fn follow_system_settings(notch: &Notch, settings: &Rc<RefCell<Option<ui::Settin
         }
     });
     timer
-}
-
-/// Turns the rings and bars amber and red where the usage alerts fire.
-fn show_colour_steps(notch: &Notch, steps: ColourSteps) {
-    // A step that is off sits past any share, so no limit reaches it. Percents are at
-    // most 100, so the conversion is exact.
-    let from = |percent: Option<u32>| percent.map_or(2.0, |percent| percent as f32 / 100.0);
-    let theme = notch.global::<ui::Theme>();
-    theme.set_amber_from(from(steps.amber));
-    theme.set_red_from(from(steps.red));
 }
 
 /// Applies the settings the notch reads directly: tucking, agent motion, which readings

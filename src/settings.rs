@@ -42,12 +42,8 @@ pub fn open(
         .unwrap_or(0);
     // The notch's display, where the window opens.
     let work = monitors.get(selected).map(|monitor| monitor.work);
-    let alerts = config.usage_alerts();
-    let alert = |index: usize| alerts.get(index).map_or(0, |&percent| int(percent));
     settings.set_monitors(ModelRc::new(VecModel::from(labels)));
     settings.set_monitor_index(int(selected));
-    settings.set_first_alert(alert(0));
-    settings.set_second_alert(alert(1));
     settings.set_permission_wait(int(config.hook_timeout().as_secs()));
     settings.set_reply_wait(int(config.reply_wait_secs()));
     settings.set_gemini_limit(int(config.gemini_daily_requests()));
@@ -112,11 +108,6 @@ pub fn open(
             .ok()
             .and_then(|index| monitors.get(index))
             .map(|monitor| monitor.device.clone());
-        let alerts: Vec<u32> = [settings.get_first_alert(), settings.get_second_alert()]
-            .into_iter()
-            .filter_map(|percent| u32::try_from(percent).ok())
-            .filter(|&percent| percent > 0)
-            .collect();
         let wait = u64::try_from(settings.get_permission_wait()).unwrap_or(0);
         let reply_wait = u32::try_from(settings.get_reply_wait()).unwrap_or(0);
         let gemini = u32::try_from(settings.get_gemini_limit()).unwrap_or(1);
@@ -148,7 +139,6 @@ pub fn open(
             .collect();
         let updated = Config::update(|config| {
             config.set_monitor(monitor);
-            config.set_usage_alerts(alerts);
             config.set_hook_timeout_secs(wait);
             config.set_reply_wait_secs(reply_wait);
             config.set_gemini_daily_requests(gemini);

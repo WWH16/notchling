@@ -1030,6 +1030,13 @@ Each one had five designs, drawn on all four edges.
   the connection handler now takes the config instead of loading it. Commit
   `test: cover automatic tool approval`.
 
+## Phase 23: No alerts on the way to a limit
+
+- [x] **23.1** "First alert" and "Second alert" leave Settings, and `usage_alerts` the
+  config file: an older file with the key still loads, and the next save drops it. The
+  alerts come at 80% and 95% until 23.2 removes them. A limit's ring and bars turn amber
+  at 80% and red at 95% for good. Commit `refactor: drop the usage alert settings`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

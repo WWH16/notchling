@@ -352,7 +352,6 @@ Right-click the notch and choose **Settings…**, or edit
 |---|---|---|
 | `provider` | `"claude"` | Usage shown on the notch: `"claude"`, `"chatgpt"` or `"gemini"` |
 | `providers` | `["claude", "chatgpt", "gemini"]` | Providers whose usage is read and offered in the menu. The others are never read; with none, the ring and limits leave the notch |
-| `usage_alerts` | `[80, 95]` | Percentages that raise an alert |
 | `usage_history` | `false` | Keep sanitized usage snapshots locally for up to seven days |
 | `hook_timeout_secs` | `120` | How long a permission request waits for you (5 to 580) |
 | `reply_wait_secs` | `8` | How long a reply card nobody touches stays; `0` keeps it as long as a request waits |

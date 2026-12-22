@@ -1040,6 +1040,13 @@ Each one had five designs, drawn on all four edges.
   which nothing else used. "Claude limit is back" stays as it was, and so do the alerts
   about sessions, answers and dev servers. Commit `refactor: drop the usage alerts`.
 
+## Phase 24: Motion without a switch
+
+- [x] **24.1** "Motion for activity and requests" leaves Settings, and `agent_motion` the
+  config file: an older file with the key still loads, and the next save drops it. The
+  notch always animates, unless Windows' "Show animations" is off. Commit
+  `refactor: drop the motion setting`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.
@@ -1060,9 +1067,8 @@ Each one had five designs, drawn on all four edges.
   interruptible spring with a slight overshoot when it grows, the request card with
   `spring(0.2)`, Claude's mark bursts before a card, and while Claude works the notch
   grows ears with its twinkling mark and working time. Windows "Show animations" off
-  stops all of it; `agent_motion` off stops the card's spring and the twinkling mark. The
-  500 ms arming delay starts after the spring's start,
-  so the buttons have settled before they take a click.
+  stops all of it. The 500 ms arming delay starts after the spring's start, so the buttons
+  have settled before they take a click.
 - Slint software renderer instead of OpenGL (femtovg): same look, a third of the RAM.
 - Taskbar button (11.7): the notch uses `WS_EX_APPWINDOW` instead of
   `WS_EX_TOOLWINDOW`, so it shows on the taskbar and in Alt+Tab. A second launch opens

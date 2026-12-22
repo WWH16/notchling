@@ -159,7 +159,8 @@ or Dark app mode (Settings, Personalization, Colors). With a Windows contrast th
 (Settings, Accessibility, Contrast themes), both take its colours.
 
 With Windows' "Show animations" turned off (Settings, Accessibility, Visual effects),
-the notch changes shape at once instead of morphing and gliding.
+the notch changes shape at once instead of morphing and gliding, and Claude's working mark
+rests still.
 
 The notch hides while a fullscreen app, game or presentation is in front. Alerts
 then arrive as Windows notifications instead. A question from Claude goes back to Claude
@@ -363,7 +364,6 @@ Right-click the notch and choose **Settings…**, or edit
 | `tuck` | `false` | On the left or right edge, the notch waits as a thin sliver until you point at it |
 | `show_cpu` | `true` | Show CPU load on the pill, and RAM in the panel |
 | `show_gpu` | `true` | Show GPU load on the pill, and VRAM in the panel |
-| `agent_motion` | `true` | Animate the notch while Claude works and when a request arrives; the bubble appears and the mark rests still when off |
 | `edge` | `"top"` | The screen edge the notch sticks to: `"top"`, `"bottom"`, `"left"` or `"right"`; set by dragging |
 | `position` | `0.5` | Where along that edge it sits, from 0 to 1 (left to right, or top to bottom on a side edge); set by dragging |
 | `offer_hooks` | `true` | Ask at start to add the Claude Code hooks when they are missing; turned off when you answer No |

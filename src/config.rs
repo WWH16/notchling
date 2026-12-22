@@ -72,9 +72,10 @@ pub struct Config {
     show_cpu: bool,
     /// Whether the notch shows GPU load, and VRAM in its panel.
     show_gpu: bool,
-    /// Whether the notch animates while an agent works and when a request arrives.
-    /// Follows Windows' "Show animations" setting too.
-    agent_motion: bool,
+    /// A key from when the notch's motion could be turned off. It is accepted so older
+    /// files still load, and never written again.
+    #[serde(skip_serializing)]
+    agent_motion: Option<bool>,
     /// The screen edge the notch sticks to; set by dragging it.
     edge: Option<Edge>,
     /// Where along that edge the notch sits, from 0 to 1: left to right on the top and
@@ -113,7 +114,7 @@ impl Default for Config {
             tuck: false,
             show_cpu: true,
             show_gpu: true,
-            agent_motion: true,
+            agent_motion: None,
             edge: None,
             position: 0.5,
             position_y: None,
@@ -315,16 +316,6 @@ impl Config {
         self.show_gpu = shown;
     }
 
-    /// Whether the notch animates while an agent works and when a request arrives.
-    #[must_use]
-    pub fn agent_motion(&self) -> bool {
-        self.agent_motion
-    }
-
-    pub fn set_agent_motion(&mut self, enabled: bool) {
-        self.agent_motion = enabled;
-    }
-
     /// The screen edge the notch sticks to.
     #[must_use]
     pub fn edge(&self) -> Edge {
@@ -519,8 +510,6 @@ mod tests {
             "both show by default"
         );
         config.set_show_gpu(false);
-        assert!(config.agent_motion(), "agent motion is on by default");
-        config.set_agent_motion(false);
         config.set_providers(vec![Provider::Gemini]);
         let text = toml::to_string(&config).expect("config serializes");
         assert_eq!(Config::parse(&text), Ok(config));
@@ -577,6 +566,13 @@ mod tests {
         let config = Config::parse("usage_alerts = [50, 90]").expect("older files still load");
         let text = toml::to_string(&config).expect("config serializes");
         assert!(!text.contains("usage_alerts"), "{text}");
+    }
+
+    #[test]
+    fn the_old_agent_motion_key_still_loads_and_is_dropped() {
+        let config = Config::parse("agent_motion = false").expect("older files still load");
+        let text = toml::to_string(&config).expect("config serializes");
+        assert!(!text.contains("agent_motion"), "{text}");
     }
 
     #[test]

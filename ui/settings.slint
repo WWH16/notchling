@@ -750,7 +750,6 @@ export component Settings inherits Window {
     callback add-to-start-menu();
     in-out property <bool> show-cpu;
     in-out property <bool> show-gpu;
-    in-out property <bool> agent-motion: true;
     in-out property <bool> track-claude;
     in-out property <bool> track-chatgpt;
     in-out property <bool> track-gemini;
@@ -854,11 +853,6 @@ export component Settings inherits Window {
                             title: "Tuck away at a side edge";
                             hint: "On the left or right edge, the idle notch waits as a thin sliver until you point at it.";
                             checked <=> root.tuck;
-                        }
-                        ToggleRow {
-                            title: "Motion for activity and requests";
-                            hint: "The working mark twinkles and request cards spring open. Windows' own animation setting still applies.";
-                            checked <=> root.agent-motion;
                         }
                     }
 

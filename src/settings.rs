@@ -57,7 +57,6 @@ pub fn open(
     settings.set_in_start_menu(start_menu::listed());
     settings.set_show_cpu(config.show_cpu());
     settings.set_show_gpu(config.show_gpu());
-    settings.set_agent_motion(config.agent_motion());
     settings.set_track_claude(config.tracks(Provider::Claude));
     settings.set_track_chatgpt(config.tracks(Provider::ChatGpt));
     settings.set_track_gemini(config.tracks(Provider::Gemini));
@@ -118,7 +117,6 @@ pub fn open(
         let usage_history = settings.get_usage_history();
         let tuck = settings.get_tuck();
         let (show_cpu, show_gpu) = (settings.get_show_cpu(), settings.get_show_gpu());
-        let agent_motion = settings.get_agent_motion();
         // Not in the config: the Run key is the only record of it.
         let start_with_windows = settings.get_start_with_windows();
         if start_with_windows != autostart::enabled()
@@ -150,7 +148,6 @@ pub fn open(
             config.set_tuck(tuck);
             config.set_show_cpu(show_cpu);
             config.set_show_gpu(show_gpu);
-            config.set_agent_motion(agent_motion);
             config.set_providers(providers);
         });
         match updated {

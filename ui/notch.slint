@@ -2246,8 +2246,7 @@ export component Notch inherits Window {
     // card's spring. Rust clips the window to it, growing the region at once and
     // shrinking it after the animation, so clicks elsewhere pass through.
     private property <length> spring-room: Theme.reduce-motion ? 0
-        : (self.has-request && self.animate-agent ? 16px
-            : self.expanded || self.alert-active ? 8px : 0) * Theme.text-scale;
+        : (self.has-request ? 16px : self.expanded || self.alert-active ? 8px : 0) * Theme.text-scale;
     // ponytail: a floating notch's region keeps the strip between it and the edge, so
     // clicks there stay on the notch; cut it out of the region if that ever matters.
     out property <length> shape-width: min(self.fixed-width,
@@ -2336,9 +2335,9 @@ export component Notch inherits Window {
     }
     // On a side edge, the idle notch tucks into a thin sliver until the pointer reaches it.
     in property <bool> tuck;
-    // Whether the notch animates while an agent works and when a request arrives.
-    in property <bool> agent-motion: true;
-    private property <bool> animate-agent: self.agent-motion && !Theme.reduce-motion;
+    // The notch animates while an agent works and when a request arrives, unless Windows'
+    // "Show animations" is off.
+    private property <bool> animate-agent: !Theme.reduce-motion;
     callback drag-started();
     callback dragged();
     callback drag-ended();

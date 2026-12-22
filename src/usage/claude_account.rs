@@ -101,30 +101,7 @@ impl ClaudeAccount {
             // Both reasons, since which login was meant to work is not known here.
             Err(desktop) => self.access_token(now).context(desktop)?,
         };
-        let mut response = self
-            .agent
-            .get(USAGE_URL)
-            .header("Authorization", &format!("Bearer {}", token.0))
-            .header("anthropic-beta", OAUTH_BETA)
-            .config()
-            // As an error a status loses its headers, which say how long to wait.
-            .http_status_as_error(false)
-            .build()
-            .call()
-            .context("asking the usage endpoint")?;
-        let status = response.status().as_u16();
-        if status == TOO_MANY_REQUESTS {
-            let retry_after = response.headers().get("retry-after");
-            return Err(Busy {
-                retry_after: retry_after.and_then(|value| seconds(value.to_str().ok()?)),
-            }
-            .into());
-        }
-        ensure!(status == 200, "the usage endpoint answered {status}");
-        let body = response
-            .body_mut()
-            .read_to_string()
-            .context("reading the usage response")?;
+        let body = ask(&self.agent, USAGE_URL, &token)?;
         Ok(Usage {
             read_at: Some(now),
             ..parse_usage(&body)?
@@ -178,6 +155,33 @@ impl ClaudeAccount {
         serde_json::from_str(&reply)
             .map_err(|_| anyhow!("the refreshed login has an unexpected format"))
     }
+}
+
+/// What the usage endpoint at `url` answers, or [`Busy`] when it was asked too often.
+fn ask(agent: &Agent, url: &str, token: &Secret) -> anyhow::Result<String> {
+    let mut response = agent
+        .get(url)
+        .header("Authorization", &format!("Bearer {}", token.0))
+        .header("anthropic-beta", OAUTH_BETA)
+        .config()
+        // As an error a status loses its headers, which say how long to wait.
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .context("asking the usage endpoint")?;
+    let status = response.status().as_u16();
+    if status == TOO_MANY_REQUESTS {
+        let retry_after = response.headers().get("retry-after");
+        return Err(Busy {
+            retry_after: retry_after.and_then(|value| seconds(value.to_str().ok()?)),
+        }
+        .into());
+    }
+    ensure!(status == 200, "the usage endpoint answered {status}");
+    response
+        .body_mut()
+        .read_to_string()
+        .context("reading the usage response")
 }
 
 /// A `Retry-After` header's seconds; its other form, a date, is not read.
@@ -400,6 +404,10 @@ fn limit_name(kind: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
     use super::*;
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/usage/claude_oauth_usage.json");
@@ -474,6 +482,41 @@ mod tests {
             Some(0.23),
             "without a session limit, the first leads"
         );
+    }
+
+    /// What [`ask`] makes of an endpoint on this PC that answers with `reply`.
+    fn asked(reply: &'static str) -> anyhow::Result<String> {
+        let server = TcpListener::bind("127.0.0.1:0").expect("a port is free");
+        let url = format!("http://{}", server.local_addr().expect("the port is known"));
+        let served = thread::spawn(move || {
+            let (mut stream, _) = server.accept().expect("the request arrives");
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request).expect("the request is read");
+            stream
+                .write_all(reply.as_bytes())
+                .expect("the reply is sent");
+        });
+        let token = Secret("synthetic-token".to_owned());
+        let answer = ask(&Agent::new_with_defaults(), &url, &token);
+        served.join().expect("the endpoint answered");
+        answer
+    }
+
+    #[test]
+    fn an_endpoint_asked_too_often_says_how_long_to_wait() {
+        let err = asked(
+            "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1800\r\nContent-Length: 0\r\n\r\n",
+        )
+        .expect_err("a 429 is an error");
+        let busy = err.downcast_ref::<Busy>().expect("the endpoint is busy");
+        assert_eq!(busy.retry_after, Some(Duration::from_secs(1800)));
+
+        let err = asked("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+            .expect_err("a 401 is an error");
+        assert_eq!(err.to_string(), "the usage endpoint answered 401");
+
+        let body = asked("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        assert_eq!(body.expect("a 200 is an answer"), "{}");
     }
 
     #[test]

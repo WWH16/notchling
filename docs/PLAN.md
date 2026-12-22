@@ -1061,6 +1061,9 @@ Each one had five designs, drawn on all four edges.
   5 hours or 7 days have run, on the bar and in words under it, "Now: 4 hr 2 min of 5 hr"
   or "Now: day 5 of 7". It is worked out from the reset time Claude gives, so an estimate
   from the logs has none. Commit `feat: mark how far a claude limit's time has run`.
+- [x] **25.4** A test asks a stand-in endpoint on this PC: a 429 gives how long it asks to
+  be left alone, any other failure its status, and a 200 its body. Commit
+  `test: cover a busy usage endpoint`.
 
 ## Deviations from SPEC.md
 

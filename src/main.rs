@@ -1400,6 +1400,7 @@ fn panel_limits(provider: Provider, usage: Option<&Usage>) -> Vec<usage::Limit> 
             name: window_label(provider).to_owned(),
             used: usage.and_then(|usage| usage.used).unwrap_or(-1.0),
             resets_at: usage.and_then(|usage| usage.resets_at),
+            window: None,
         }],
     }
 }
@@ -1429,12 +1430,15 @@ fn limit_lines(
                 .map(|at| usage::reset_label(at.with_timezone(&Local), now, clock))
                 .unwrap_or_default()
         };
+        let (elapsed, elapsed_text) = limit.elapsed(now.to_utc()).unwrap_or_default();
         ui::LimitView {
             name: limit.name.as_str().into(),
             used: limit.used,
             reset: reset.into(),
             used_text: used_text.into(),
             left_text: left_text.into(),
+            elapsed,
+            elapsed_text: elapsed_text.into(),
         }
     };
     let mut lines = Vec::new();
@@ -2533,6 +2537,7 @@ mod tests {
             name: name.to_owned(),
             used,
             resets_at: None,
+            window: None,
         }
     }
 

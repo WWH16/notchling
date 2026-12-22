@@ -124,6 +124,10 @@ export struct LimitView {
     // "23% used" and "77% left", or an empty used text and why the share is missing.
     used-text: string,
     left-text: string,
+    // How far its window has run: a fraction in 0..1, and "4 hr 2 min of 5 hr" or "day 5
+    // of 7". Without the text the bar has no mark.
+    elapsed: float,
+    elapsed-text: string,
 }
 
 // One option of a question Claude asks; `picked` ticks it on a multiple-choice one.
@@ -549,15 +553,20 @@ component Stat inherits VerticalLayout {
 }
 
 // One limit: its name and share used over a bar in the colour of that share, then when
-// it resets and what is left. The name gets the full first line, so it rarely elides.
+// it resets and what is left. The name gets the full first line, so it rarely elides. A
+// mark on the bar tells how far the window has run, as on claude.ai.
 component LimitBar inherits VerticalLayout {
     in property <LimitView> limit;
+    // Room for the mark's words, also when only the limit beside this one has a mark, so
+    // the two stay in line.
+    in property <bool> marked;
     spacing: 6px;
     accessible-role: progress-indicator;
     accessible-label: self.limit.name;
     accessible-value: self.limit.used-text;
-    accessible-description: self.limit.left-text == "" ? self.limit.reset
-        : "\{self.limit.left-text}. \{self.limit.reset}";
+    accessible-description: (self.limit.left-text == "" ? "" : "\{self.limit.left-text}. ")
+        + (self.limit.elapsed-text == "" ? "" : "Now: \{self.limit.elapsed-text}. ")
+        + self.limit.reset;
 
     HorizontalLayout {
         spacing: 8px;
@@ -578,6 +587,25 @@ component LimitBar inherits VerticalLayout {
         fill: Theme.level(root.limit.used);
         background: Contrast.on || root.limit.used < 0 ? Theme.track
             : Theme.level(root.limit.used).with-alpha(0.24);
+
+        if root.limit.elapsed-text != "": Rectangle {
+            x: (parent.width - self.width) * root.limit.elapsed;
+            y: -3px;
+            width: 2px;
+            height: parent.height + 6px;
+            border-radius: 1px;
+            background: Theme.text;
+        }
+    }
+    if root.marked: Rectangle {
+        height: now.preferred-height;
+        now := Label {
+            // Under the mark, as far as the bar's ends allow.
+            x: clamp(parent.width * root.limit.elapsed - self.width / 2, 0px, parent.width - self.width);
+            width: min(self.preferred-width, parent.width);
+            text: root.limit.elapsed-text == "" ? "" : "Now: \{root.limit.elapsed-text}";
+            overflow: elide;
+        }
     }
     HorizontalLayout {
         spacing: 10px;
@@ -597,6 +625,7 @@ component LimitBar inherits VerticalLayout {
 // width of their own to start from, two share the line evenly.
 component LimitRow inherits VerticalLayout {
     in property <LimitLine> line;
+    private property <bool> marked: self.line.left.elapsed-text != "" || self.line.right.elapsed-text != "";
 
     if root.line.title != "": Value {
         // More room above a group's title than below it.
@@ -610,12 +639,14 @@ component LimitRow inherits VerticalLayout {
         spacing: 16px;
         LimitBar {
             limit: root.line.left;
+            marked: root.marked;
             min-width: 0;
             preferred-width: 0;
             horizontal-stretch: 1;
         }
         if root.line.paired: LimitBar {
             limit: root.line.right;
+            marked: root.marked;
             min-width: 0;
             preferred-width: 0;
             horizontal-stretch: 1;

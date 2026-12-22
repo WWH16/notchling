@@ -106,6 +106,7 @@ fn parse_line(line: &str) -> Option<Limit> {
         name: limit_name(name),
         used: (1.0 - left / 100.0).clamp(0.0, 1.0),
         resets_at,
+        window: None,
     })
 }
 

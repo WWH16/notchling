@@ -42,6 +42,7 @@ mod tests {
                 name: name.to_owned(),
                 used,
                 resets_at: None,
+                window: None,
             };
             Usage {
                 used: Some(session),

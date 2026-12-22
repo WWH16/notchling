@@ -17,7 +17,7 @@ use super::{Provider, Source, Usage};
 
 /// Length of Claude's usage window. A window opens at the start of the hour of the
 /// first message after the previous window closed.
-const WINDOW: TimeDelta = TimeDelta::hours(5);
+pub(super) const WINDOW: TimeDelta = TimeDelta::hours(5);
 
 /// How far back messages are kept. Logs untouched for longer are never opened.
 // ponytail: windows are chained from the oldest kept message, so after more than a day

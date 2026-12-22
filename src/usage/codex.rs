@@ -182,6 +182,7 @@ fn usage(limits: &RateLimits, now: DateTime<Utc>) -> Usage {
                     name: window_name(window.window_minutes),
                     used,
                     resets_at,
+                    window: None,
                 }
             })
             .collect(),

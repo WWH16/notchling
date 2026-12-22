@@ -1057,6 +1057,10 @@ Each one had five designs, drawn on all four edges.
 - [x] **25.2** "Connections" in Settings says why Claude gave no new limits, such as "the
   usage endpoint was asked too often" or a login that expired. The reason used to be
   dropped. Commit `feat: say why claude gave no new limits`.
+- [x] **25.3** Each of Claude's limits has the mark of claude.ai's usage page: how far its
+  5 hours or 7 days have run, on the bar and in words under it, "Now: 4 hr 2 min of 5 hr"
+  or "Now: day 5 of 7". It is worked out from the reset time Claude gives, so an estimate
+  from the logs has none. Commit `feat: mark how far a claude limit's time has run`.
 
 ## Deviations from SPEC.md
 

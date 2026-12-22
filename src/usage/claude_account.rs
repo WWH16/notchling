@@ -14,12 +14,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, ensure};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use ureq::Agent;
 
 use super::claude_desktop::ClaudeDesktop;
+use super::claude_local::WINDOW as SESSION_WINDOW;
 use super::{Limit, Usage};
 use crate::http;
 
@@ -349,6 +350,7 @@ fn parse_usage(body: &str) -> anyhow::Result<Usage> {
                 name: limit_name(entry.kind.as_deref()),
                 used: entry.share(),
                 resets_at: entry.reset(),
+                window: entry.window(),
             })
             .collect(),
         ..Usage::default()
@@ -364,6 +366,15 @@ impl Entry {
     fn reset(&self) -> Option<DateTime<Utc>> {
         let at = DateTime::parse_from_rfc3339(self.resets_at.as_deref()?).ok()?;
         Some(at.to_utc())
+    }
+
+    /// How long the limit's window lasts; the endpoint says which kind it is, not this.
+    fn window(&self) -> Option<TimeDelta> {
+        match self.kind.as_deref()? {
+            "session" => Some(SESSION_WINDOW),
+            kind if kind.starts_with("weekly_") => Some(TimeDelta::weeks(1)),
+            _ => None,
+        }
     }
 }
 
@@ -421,6 +432,8 @@ mod tests {
             usage.limits[1].resets_at,
             Some(time("2026-10-29T23:00:00.114010Z"))
         );
+        let windows = usage.limits.iter().map(|limit| limit.window);
+        assert!(windows.eq([Some(TimeDelta::hours(5)), Some(TimeDelta::days(7))]));
         assert!(usage.limits.iter().all(|limit| limit.group.is_none()));
         assert!(!usage.estimated);
     }

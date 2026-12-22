@@ -111,7 +111,8 @@ screen edge as it fades in.
 - **Hover** the pill and, after a moment's rest, the panel opens with every limit the
   provider has, each as a bar in the same green, amber and red, with how much is used
   and left and the clock time it resets ("Resets at 10:59 PM", "Resets Fri 6:59 AM"),
-  on a 12 or 24-hour clock as set in Windows.
+  on a 12 or 24-hour clock as set in Windows. On Claude's bars a mark shows how far the
+  limit's time has run, as on claude.ai: "Now: 4 hr 2 min of 5 hr", "Now: day 5 of 7".
   It is the same panel on every edge. With more than one provider tracked, a ring for
   each sits at the top; click one to switch. On the left or right edge, pointing at a
   provider's ring opens the panel on that one. Claude shows

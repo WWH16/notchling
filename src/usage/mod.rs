@@ -58,6 +58,37 @@ pub struct Limit {
     /// Share in use, from 0 to 1.
     pub used: f32,
     pub resets_at: Option<DateTime<Utc>>,
+    /// How long the limit's window lasts, when the panel marks how far it has run.
+    pub window: Option<TimeDelta>,
+}
+
+impl Limit {
+    /// How far the limit's window has run at `now`: the fraction, and the same in
+    /// claude.ai's words, "4 hr 2 min of 5 hr" or, for a window of days, "day 5 of 7".
+    #[must_use]
+    pub fn elapsed(&self, now: DateTime<Utc>) -> Option<(f32, String)> {
+        let window = self.window?;
+        let run = (window - (self.resets_at? - now)).clamp(TimeDelta::zero(), window);
+        // Display only; precision loss does not matter.
+        let fraction = run.num_seconds() as f32 / window.num_seconds() as f32;
+        let days = window.num_days();
+        let text = if days > 0 {
+            format!("day {} of {days}", (run.num_days() + 1).min(days))
+        } else {
+            format!("{} of {}", hours_text(run), hours_text(window))
+        };
+        Some((fraction, text))
+    }
+}
+
+/// "4 hr 2 min", "4 hr" or "2 min".
+fn hours_text(time: TimeDelta) -> String {
+    let minutes = time.num_minutes();
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} hr"),
+        (hours, minutes) => format!("{hours} hr {minutes} min"),
+    }
 }
 
 /// How much of a provider's limit is in use. Each source fills in what it knows.
@@ -233,6 +264,36 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+
+    #[test]
+    fn a_limit_says_how_far_its_window_has_run() {
+        let at = |text: &str| {
+            DateTime::parse_from_rfc3339(text)
+                .expect("valid test timestamp")
+                .to_utc()
+        };
+        let elapsed = |window, now| {
+            let limit = Limit {
+                group: None,
+                name: "Current session".to_owned(),
+                used: 0.5,
+                resets_at: Some(at("2026-10-27T05:00:00.114Z")),
+                window: Some(window),
+            };
+            let (fraction, text) = limit.elapsed(at(now)).expect("the window is open");
+            format!("{:.0}% {text}", fraction * 100.0)
+        };
+        let session = |now| elapsed(TimeDelta::hours(5), now);
+        assert_eq!(session("2026-10-27T04:02:30Z"), "81% 4 hr 2 min of 5 hr");
+        assert_eq!(session("2026-10-27T03:00:30Z"), "60% 3 hr of 5 hr");
+        assert_eq!(session("2026-10-27T00:12:30Z"), "4% 12 min of 5 hr");
+        assert_eq!(session("2026-10-27T05:02:00Z"), "100% 5 hr of 5 hr");
+
+        let week = |now| elapsed(TimeDelta::weeks(1), now);
+        assert_eq!(week("2026-10-20T06:00:00Z"), "1% day 1 of 7");
+        assert_eq!(week("2026-10-24T17:00:00Z"), "64% day 5 of 7");
+        assert_eq!(week("2026-10-27T05:01:00Z"), "100% day 7 of 7");
+    }
 
     #[test]
     fn compact_cuts_to_at_most_two_digits_and_a_unit() {

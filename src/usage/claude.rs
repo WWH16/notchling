@@ -188,6 +188,7 @@ mod tests {
             name: "Weekly (all models)".to_owned(),
             used: 0.07,
             resets_at: None,
+            window: None,
         }
     }
 

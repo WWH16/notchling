@@ -239,7 +239,7 @@ where
 /// 7:00 AM" within the coming week, "Nov 14" after that. Rounded to the nearest minute,
 /// since providers report resets a fraction of a second off the minute.
 #[must_use]
-fn reset_time<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>, clock: Clock) -> String
+pub fn reset_time<Tz: TimeZone>(at: DateTime<Tz>, now: &DateTime<Tz>, clock: Clock) -> String
 where
     Tz::Offset: fmt::Display,
 {

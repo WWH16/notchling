@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
+
 use crate::awake::{KeepAwake, Phase};
 use crate::protocol::Event;
 use crate::usage::Provider;
@@ -48,8 +50,9 @@ pub enum Status {
     Finished,
     /// Its turn ended early: the user interrupted it.
     Stopped,
-    /// Its turn ended early: a usage limit was reached.
-    Limited,
+    /// Its turn ended early: a usage limit was reached. It goes on by itself once that
+    /// resets, when the notch knows at what time.
+    Limited(Option<DateTime<Utc>>),
 }
 
 /// A session as the panel lists it.
@@ -112,8 +115,20 @@ impl Sessions {
             }
             Event::ToolSettled { .. } => session.tool = None,
             Event::TaskDone { .. } => session.ended = Some((now, Status::Finished)),
-            Event::LimitReached { .. } => session.ended = Some((now, Status::Limited)),
+            Event::LimitReached { .. } => session.ended = Some((now, Status::Limited(None))),
             _ => {}
+        }
+    }
+
+    /// Session `id`, which a usage limit stopped, goes on by itself after `resets_at`, or no
+    /// longer does.
+    pub fn goes_on(&mut self, id: &str, resets_at: Option<DateTime<Utc>>) {
+        let ended = self
+            .0
+            .get_mut(id)
+            .and_then(|session| session.ended.as_mut());
+        if let Some((_, status @ Status::Limited(_))) = ended {
+            *status = Status::Limited(resets_at);
         }
     }
 
@@ -188,7 +203,9 @@ impl Sessions {
             };
             match status {
                 Status::Working | Status::Waiting => running.push((session.first_heard, listed)),
-                Status::Finished | Status::Stopped | Status::Limited => {
+                // It is not over yet.
+                Status::Limited(Some(_)) => ended.push(listed),
+                Status::Finished | Status::Stopped | Status::Limited(None) => {
                     if time < ENDED_KEPT {
                         ended.push(listed);
                     }
@@ -341,12 +358,20 @@ mod tests {
         let origin = origin("a", Agent::Claude, &[]);
         sessions.take(&Event::LimitReached { origin }, now);
         awake.stopped("a", now);
-        assert_eq!(status(&sessions, &awake), Status::Limited);
+        assert_eq!(status(&sessions, &awake), Status::Limited(None));
         awake.needs_input("a", now);
-        assert_eq!(status(&sessions, &awake), Status::Limited, "after a minute");
+        let resets_at = Some(DateTime::UNIX_EPOCH);
+        sessions.goes_on("a", resets_at);
+        let limited = Status::Limited(resets_at);
+        assert_eq!(status(&sessions, &awake), limited, "after a minute");
+        let later = now + 5 * ENDED_KEPT;
+        assert_eq!(sessions.listed(&awake, later).len(), 1, "until it goes on");
+        sessions.goes_on("a", None);
+        assert!(sessions.listed(&awake, later).is_empty());
 
         sessions.take(&prompt("a", Agent::Claude, &[]), now);
         awake.started("a".to_owned(), None, now);
+        sessions.goes_on("a", resets_at);
         assert_eq!(status(&sessions, &awake), Status::Working);
     }
 

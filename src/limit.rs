@@ -33,18 +33,30 @@ const STILL_OUT: TimeDelta = TimeDelta::minutes(10);
 /// Waits beside the hook of a stopped session, at the other end of `connection`, and tells
 /// it once the session is due to go on. Returns without a word when `gone_on` hangs up, and
 /// when there is nothing left to wait for: `transcript` says the session went on or the user
-/// wants it to rest, the setting is off, or the hook is gone.
-pub fn wait(connection: &File, transcript: &Path, gone_on: &Receiver<Infallible>) {
+/// wants it to rest, the setting is off, or the hook is gone. `show` hears when the limit
+/// resets that this waits for, and `None` once it no longer waits.
+pub fn wait(
+    connection: &File,
+    transcript: &Path,
+    gone_on: &Receiver<Infallible>,
+    show: impl Fn(Option<DateTime<Utc>>),
+) {
     let mut watch = Watch::default();
+    let mut shown = None;
     // The first look comes after a pause too, since Claude Code may write the stop down a
     // moment after it runs the hook.
     while gone_on.recv_timeout(CHECK) == Err(RecvTimeoutError::Timeout) {
-        let Some(resets_at) = transcript::limit_resets_at(transcript)
-            .filter(|_| Config::load().continue_after_limit() && !pipe::peer_closed(connection))
-        else {
-            return;
-        };
-        match watch.next(resets_at, Utc::now(), Instant::now()) {
+        let resets_at = transcript::limit_resets_at(transcript)
+            .filter(|_| Config::load().continue_after_limit() && !pipe::peer_closed(connection));
+        let next = resets_at.map_or(Next::GiveUp, |resets_at| {
+            watch.next(resets_at, Utc::now(), Instant::now())
+        });
+        let waits_for = resets_at.filter(|_| next == Next::Wait);
+        if waits_for != shown {
+            show(waits_for);
+            shown = waits_for;
+        }
+        match next {
             Next::Wait => {}
             Next::GoOn => {
                 // A write failure means the hook is gone, and its session with it.
@@ -61,7 +73,7 @@ pub fn wait(connection: &File, transcript: &Path, gone_on: &Receiver<Infallible>
 enum Next {
     Wait,
     GoOn,
-    /// The limit is still out although it should have reset.
+    /// Such as when the limit is still out although it should have reset.
     GiveUp,
 }
 

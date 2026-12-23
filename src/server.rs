@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
+
 use crate::config::Config;
 use crate::limit;
 use crate::pipe::{self, Listener};
@@ -23,10 +25,6 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 /// Something the UI should react to.
 #[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one update per hook event; boxing would only complicate the UI's matches"
-)]
 pub enum Update {
     /// A second launch asked the running app to open and pin the detail panel.
     ShowPanel,
@@ -34,6 +32,12 @@ pub enum Update {
     Requests,
     /// A session event other than a permission request.
     Session(Event),
+    /// A session that a usage limit stopped goes on by itself after `resets_at`, or no
+    /// longer does.
+    GoesOn {
+        session_id: String,
+        resets_at: Option<DateTime<Utc>>,
+    },
 }
 
 /// Serves hook connections on background threads until the process exits.
@@ -167,10 +171,16 @@ fn handle(
         }
         Event::LimitReached { ref origin } => {
             let gone_on = lock_turns(turns).limited(origin.session_id.clone());
+            let session_id = origin.session_id.clone();
             let transcript = origin.transcript.clone();
             notify(Update::Session(event));
             if let Some(transcript) = transcript {
-                limit::wait(connection, &transcript, &gone_on);
+                limit::wait(connection, &transcript, &gone_on, |resets_at| {
+                    notify(Update::GoesOn {
+                        session_id: session_id.clone(),
+                        resets_at,
+                    });
+                });
             }
         }
         Event::SessionEnded { ref origin } => {

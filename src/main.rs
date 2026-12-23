@@ -1764,8 +1764,13 @@ fn serve_hooks(
     let alert = Arc::clone(alert);
     let sessions = Arc::clone(sessions);
     server::spawn(listener, Arc::clone(requests), move |update| {
-        if let Update::Session(event) = &update {
-            lock_sessions(&sessions).take(event, Instant::now());
+        match &update {
+            Update::Session(event) => lock_sessions(&sessions).take(event, Instant::now()),
+            Update::GoesOn {
+                session_id,
+                resets_at,
+            } => lock_sessions(&sessions).goes_on(session_id, *resets_at),
+            Update::ShowPanel | Update::Requests => {}
         }
         let sessions = Arc::clone(&sessions);
         let requests = Arc::clone(&shown);
@@ -1845,6 +1850,7 @@ fn serve_hooks(
                 awake.stopped(&origin.session_id, Instant::now());
                 show_activity(&notch, &awake, &sessions);
             }
+            Update::GoesOn { .. } => show_activity(&notch, &lock_awake(&awake), &sessions),
             // The server turns these into `Update::Requests`.
             Update::Session(
                 Event::PermissionRequest { .. }
@@ -1927,22 +1933,28 @@ fn show_sessions(notch: &Notch, sessions: &[Listed]) {
 
 fn session_view(session: &Listed) -> ui::SessionView {
     let (status, doing) = match session.status {
-        Status::Working => (SessionStatus::Working, session.doing),
-        Status::Waiting => (SessionStatus::Waiting, "Needs your input"),
-        Status::Finished => (SessionStatus::Finished, "Finished"),
-        Status::Stopped => (SessionStatus::Stopped, "Interrupted"),
-        Status::Limited => (SessionStatus::Stopped, "Usage limit reached"),
+        Status::Working => (SessionStatus::Working, session.doing.into()),
+        Status::Waiting => (SessionStatus::Waiting, "Needs your input".into()),
+        Status::Finished => (SessionStatus::Finished, "Finished".into()),
+        Status::Stopped => (SessionStatus::Stopped, "Interrupted".into()),
+        Status::Limited(None) => (SessionStatus::Stopped, "Usage limit reached".into()),
+        Status::Limited(Some(resets_at)) => {
+            let resets_at = resets_at.with_timezone(&Local);
+            let time = usage::reset_time(resets_at, &Local::now(), window::clock());
+            let goes_on = slint::format!("Limit reached, continues after {time}");
+            (SessionStatus::Stopped, goes_on)
+        }
     };
     let time = match session.status {
         Status::Working | Status::Waiting => short_time(session.time),
-        Status::Finished | Status::Stopped | Status::Limited => format_usage_age(session.time),
+        Status::Finished | Status::Stopped | Status::Limited(_) => format_usage_age(session.time),
     };
     ui::SessionView {
         id: session.id.into(),
         provider: session.provider.into(),
         project: session.project.into(),
         status,
-        doing: doing.into(),
+        doing,
         time: time.into(),
         opens: session.has_process,
     }
@@ -2664,6 +2676,13 @@ mod tests {
         assert_eq!(row(Status::Waiting, 65 * 60), "Needs your input, 1h 05m");
         assert_eq!(row(Status::Finished, 4 * 60), "Finished, 4m ago");
         assert_eq!(row(Status::Stopped, 2), "Interrupted, just now");
+        let limited = row(Status::Limited(None), 4 * 60);
+        assert_eq!(limited, "Usage limit reached, 4m ago");
+        let goes_on = row(Status::Limited(Some(Utc::now())), 4 * 60);
+        assert!(
+            goes_on.starts_with("Limit reached, continues after "),
+            "{goes_on}"
+        );
     }
 
     #[test]

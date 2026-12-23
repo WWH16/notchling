@@ -1110,7 +1110,9 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   is left alone. Checked with real sessions and a made-up limit: partway through a task, with
   a subagent, in a one-shot run, and with the notch closed while they waited. Commit
   `feat: have stopped sessions go on after a usage limit`.
-- [ ] **28.4** The Sessions tab says when it goes on.
+- [x] **28.4** The Sessions tab says when it goes on: "Limit reached, continues after
+  2:20 PM". Such a session stays listed until then, however long ago it stopped. Commit
+  `feat: show when a stopped session goes on`.
 - [ ] **28.5** The README and the findings tell about it.
 
 ## Deviations from SPEC.md

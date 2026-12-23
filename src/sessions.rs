@@ -34,8 +34,9 @@ struct Session {
     heard: Instant,
     /// The tool it runs; `None` between two.
     tool: Option<Tool>,
-    /// When it finished its last turn; `None` from the next one on.
-    finished: Option<Instant>,
+    /// When and how its last turn ended; `None` from the next one on, and while only its
+    /// silence says so.
+    ended: Option<(Instant, Status)>,
 }
 
 /// Where a listed session stands.
@@ -47,6 +48,8 @@ pub enum Status {
     Finished,
     /// Its turn ended early: the user interrupted it.
     Stopped,
+    /// Its turn ended early: a usage limit was reached.
+    Limited,
 }
 
 /// A session as the panel lists it.
@@ -89,7 +92,7 @@ impl Sessions {
                 first_heard: now,
                 heard: now,
                 tool: None,
-                finished: None,
+                ended: None,
             });
         session.heard = now;
         session.project.clone_from(&origin.project);
@@ -105,10 +108,11 @@ impl Sessions {
                     activity: activity.clone(),
                     command: command.clone(),
                 });
-                session.finished = None;
+                session.ended = None;
             }
             Event::ToolSettled { .. } => session.tool = None,
-            Event::TaskDone { .. } => session.finished = Some(now),
+            Event::TaskDone { .. } => session.ended = Some((now, Status::Finished)),
+            Event::LimitReached { .. } => session.ended = Some((now, Status::Limited)),
             _ => {}
         }
     }
@@ -161,11 +165,12 @@ impl Sessions {
         let mut running = Vec::new();
         let mut ended = Vec::new();
         for (id, session) in &self.0 {
-            let (status, since) = match (awake.phase(id), session.finished) {
+            let (status, since) = match (awake.phase(id), session.ended) {
                 (Some(Phase::Working(since)), _) => (Status::Working, since),
-                // Claude Code also says it waits once a finished session rests a minute.
+                // Claude Code also says it waits once a session whose turn is over rests a
+                // minute.
                 (Some(Phase::Waiting(since)), None) => (Status::Waiting, since),
-                (_, Some(finished)) => (Status::Finished, finished),
+                (_, Some((at, how))) => (how, at),
                 (None, None) => (Status::Stopped, session.heard),
             };
             let time = now.saturating_duration_since(since);
@@ -183,8 +188,11 @@ impl Sessions {
             };
             match status {
                 Status::Working | Status::Waiting => running.push((session.first_heard, listed)),
-                Status::Finished | Status::Stopped if time < ENDED_KEPT => ended.push(listed),
-                Status::Finished | Status::Stopped => {}
+                Status::Finished | Status::Stopped | Status::Limited => {
+                    if time < ENDED_KEPT {
+                        ended.push(listed);
+                    }
+                }
             }
         }
         // Ids settle a tie, so rows never swap from one second to the next.
@@ -202,7 +210,7 @@ impl Session {
     /// A turn starts: nothing is known yet of what it will do.
     fn think(&mut self) {
         self.tool = None;
-        self.finished = None;
+        self.ended = None;
     }
 }
 
@@ -320,6 +328,26 @@ mod tests {
             .collect();
         assert_eq!(ids, ["works", "waits", "early"]);
         assert_eq!(sessions.listed(&awake, now)[2].doing, THINKING);
+    }
+
+    #[test]
+    fn a_limit_stops_a_session_until_its_next_turn() {
+        let now = Instant::now();
+        let mut sessions = Sessions::default();
+        let mut awake = KeepAwake::default();
+        let status = |sessions: &Sessions, awake: &KeepAwake| sessions.listed(awake, now)[0].status;
+        sessions.take(&prompt("a", Agent::Claude, &[]), now);
+        awake.started("a".to_owned(), None, now);
+        let origin = origin("a", Agent::Claude, &[]);
+        sessions.take(&Event::LimitReached { origin }, now);
+        awake.stopped("a", now);
+        assert_eq!(status(&sessions, &awake), Status::Limited);
+        awake.needs_input("a", now);
+        assert_eq!(status(&sessions, &awake), Status::Limited, "after a minute");
+
+        sessions.take(&prompt("a", Agent::Claude, &[]), now);
+        awake.started("a".to_owned(), None, now);
+        assert_eq!(status(&sessions, &awake), Status::Working);
     }
 
     #[test]

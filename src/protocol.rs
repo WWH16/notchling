@@ -123,6 +123,8 @@ pub enum Event {
     /// The user interrupted Codex's turn. Claude Code has no hook for it; its transcript
     /// tells instead.
     Interrupted { origin: Origin },
+    /// A usage limit stopped Claude in the middle of its turn.
+    LimitReached { origin: Origin },
     /// The session was closed, or its window went on to another one.
     SessionEnded { origin: Origin },
 }
@@ -142,6 +144,7 @@ impl Event {
             | Self::ToolSettled { origin, .. }
             | Self::ToolStarted { origin, .. }
             | Self::Interrupted { origin }
+            | Self::LimitReached { origin }
             | Self::SessionEnded { origin } => Some(origin),
         }
     }

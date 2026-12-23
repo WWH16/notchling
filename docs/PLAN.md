@@ -1097,9 +1097,13 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
 
 - [x] **28.1** A setting for it, "Continue after a usage limit", on by default. Commit
   `feat: add a setting to continue after a usage limit`.
-- [ ] **28.2** A hook that waits out the limit, and a notch that has the session go on.
-- [ ] **28.3** The Sessions tab says when a stopped session goes on.
-- [ ] **28.4** The README, the findings and the notch's own questions tell about it.
+- [x] **28.2** The notch notices when a usage limit stops Claude. No hook said so before: the
+  session went on showing as working, and keeping the PC awake, for up to two hours. Claude
+  Code's `StopFailure` hook tells now, and the Sessions tab says "Usage limit reached".
+  Commit `fix: notice when a usage limit stops claude`.
+- [ ] **28.3** The stopped session goes on once its limit has reset.
+- [ ] **28.4** The Sessions tab says when it goes on.
+- [ ] **28.5** The README and the findings tell about it.
 
 ## Deviations from SPEC.md
 

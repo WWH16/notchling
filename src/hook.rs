@@ -64,6 +64,8 @@ struct HookInput {
     /// The permission updates Claude Code suggests for a request, such as an allow rule.
     permission_suggestions: Vec<Value>,
     transcript_path: Option<PathBuf>,
+    /// The subagent the hook ran in; `None` for the session itself.
+    agent_id: Option<String>,
 }
 
 /// Runs the background activity hook: tells the notch which tool Claude is about to use.
@@ -322,6 +324,11 @@ fn to_event(input: &HookInput, ancestors: impl FnOnce() -> Vec<u32>) -> Option<E
         // Claude Code runs an entry of its own for this, see `run_activity`.
         "PreToolUse" if input.agent == Agent::Codex => tool_started(input),
         "Interrupt" => Some(Event::Interrupted { origin }),
+        // The entry's matcher lets only limits through. A subagent reports its own stop, and
+        // the session above it goes on from there.
+        "StopFailure" if input.agent_id.is_none() => Some(Event::LimitReached {
+            origin: with_window(origin),
+        }),
         "SessionEnd" => Some(Event::SessionEnded { origin }),
         // Claude Code does not cancel a waiting PermissionRequest hook when the user
         // answers in its own dialog; these tell the notch the call was settled.
@@ -904,6 +911,25 @@ mod tests {
             matches!(prompt, Some(Event::PromptSubmitted { ref origin }) if origin.ancestors == [42]),
             "{prompt:?}"
         );
+    }
+
+    #[test]
+    fn a_limit_stops_a_session_but_not_through_its_subagent() {
+        let stop = json!({
+            "hook_event_name": "StopFailure",
+            "session_id": "s1",
+            "cwd": "C:/work/shop-api",
+            "error": "rate_limit",
+            "last_assistant_message": "You've hit your 5-hour limit",
+        });
+        let event = event_for(&stop.to_string());
+        assert!(
+            matches!(&event, Some(Event::LimitReached { origin }) if origin.ancestors == [42]),
+            "{event:?}"
+        );
+        let mut inside = stop;
+        inside["agent_id"] = "a1b2".into();
+        assert_eq!(event_for(&inside.to_string()), None);
     }
 
     #[test]

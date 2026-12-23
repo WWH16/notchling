@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::config::{Config, HOOK_ENTRY_MARGIN_SECS};
 
 /// Hook events the notch listens to.
-const EVENTS: [&str; 9] = [
+const EVENTS: [&str; 10] = [
     "PermissionRequest",
     "PreToolUse",
     "Notification",
@@ -24,6 +24,7 @@ const EVENTS: [&str; 9] = [
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionDenied",
+    "StopFailure",
     "SessionEnd",
 ];
 
@@ -53,6 +54,10 @@ const WAITING_EVENTS: [&str; 3] = ["PermissionRequest", "PreToolUse", "Stop"];
 /// The only tool the notch hooks before it runs: Claude's multiple-choice questions,
 /// which the notch can answer. Every other tool call passes PreToolUse untouched.
 const PRE_TOOL_USE_MATCHER: &str = "AskUserQuestion";
+
+/// The only errors the notch hears of when one ends a turn: a usage limit, or the server
+/// turning requests away for a moment.
+const STOP_FAILURE_MATCHER: &str = "rate_limit";
 
 /// Hook mode flag of the background PreToolUse entry that tells the notch what Claude is
 /// doing; it runs for every tool and never decides anything.
@@ -355,8 +360,10 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
             handler["async"] = true.into();
         }
         let mut entry = json!({ "hooks": [handler] });
-        if event == "PreToolUse" {
-            entry["matcher"] = PRE_TOOL_USE_MATCHER.into();
+        match event {
+            "PreToolUse" => entry["matcher"] = PRE_TOOL_USE_MATCHER.into(),
+            "StopFailure" => entry["matcher"] = STOP_FAILURE_MATCHER.into(),
+            _ => {}
         }
         push_group(hooks, event, entry)?;
         if event == "PreToolUse" {
@@ -522,6 +529,7 @@ mod tests {
         );
         assert_eq!(activity["hooks"][0]["async"], true, "never waited for");
         assert!(settings["hooks"]["Stop"][0].get("matcher").is_none());
+        assert_eq!(settings["hooks"]["StopFailure"][0]["matcher"], "rate_limit");
         assert_eq!(
             settings["hooks"]["Stop"][0]["hooks"][0]["timeout"], 130,
             "a reply to Claude waits too"

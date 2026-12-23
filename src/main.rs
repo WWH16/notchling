@@ -1834,7 +1834,11 @@ fn serve_hooks(
                 awake.active(&origin.session_id, origin.transcript, Instant::now());
                 show_activity(&notch, &awake, &sessions);
             }
-            Update::Session(Event::SessionEnded { origin } | Event::Interrupted { origin }) => {
+            Update::Session(
+                Event::SessionEnded { origin }
+                | Event::Interrupted { origin }
+                | Event::LimitReached { origin },
+            ) => {
                 let mut awake = lock_awake(&awake);
                 awake.stopped(&origin.session_id, Instant::now());
                 show_activity(&notch, &awake, &sessions);
@@ -1925,10 +1929,11 @@ fn session_view(session: &Listed) -> ui::SessionView {
         Status::Waiting => (SessionStatus::Waiting, "Needs your input"),
         Status::Finished => (SessionStatus::Finished, "Finished"),
         Status::Stopped => (SessionStatus::Stopped, "Interrupted"),
+        Status::Limited => (SessionStatus::Stopped, "Usage limit reached"),
     };
     let time = match session.status {
         Status::Working | Status::Waiting => short_time(session.time),
-        Status::Finished | Status::Stopped => format_usage_age(session.time),
+        Status::Finished | Status::Stopped | Status::Limited => format_usage_age(session.time),
     };
     ui::SessionView {
         id: session.id.into(),

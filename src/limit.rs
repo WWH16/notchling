@@ -22,8 +22,8 @@ use crate::transcript;
 const CHECK: Duration = Duration::from_secs(5);
 
 /// How long after the reset a session may still go on without the notch. In a terminal that
-/// takes up to a minute and a half. The desktop app starts then too, and leaves 45 seconds
-/// between one session and the next, so this lasts for five of them.
+/// takes up to a minute and a half. The desktop app has its sessions go on one after the
+/// other, so this leaves time for a few.
 const HEAD_START: Duration = Duration::from_secs(5 * 60);
 
 /// How long after its reset a limit may stop a session that the notch then still has go on.

@@ -54,6 +54,9 @@ and lets me approve Claude Code permission requests without switching windows.
   - Named pipe is local and restricted to the current Windows user.
 - Keep-awake: while any Claude Code session is working, call SetThreadExecutionState
   to prevent sleep; release when done.
+- After a usage limit: a Claude Code session that a limit stopped goes on once the limit has
+  reset, from where it stopped. On by default. Never for a session the user took up again,
+  cancelled or closed.
 
 ## Usage data sources
 Each provider is a module returning the same struct:

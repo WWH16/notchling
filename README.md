@@ -28,6 +28,8 @@ and shows:
 - **Claude Code requests.** Review and allow or deny tool calls, answer Claude's
   multiple-choice questions, or reply when it finishes a turn. An opt-in setting can
   automatically allow tool requests.
+- **Going on after a usage limit.** When a limit stops a Claude Code session partway, the
+  session carries on once the limit has reset, from where it stopped.
 - **Codex CLI approvals.** Allow or deny what Codex wants to do outside its sandbox, and
   send a reply back after a turn.
 - **Gemini CLI approvals.** Review each tool call on the notch or turn on automatic
@@ -190,7 +192,8 @@ This backs up `%USERPROFILE%\.claude\settings.json` to
 `PostToolUse`, `PostToolUseFailure` and `PermissionDenied`, and a `PreToolUse` entry
 for every tool (`--activity-hook`) that tells the notch what Claude is doing. Those last
 ones run in the background and never slow a tool call down or decide anything.
-`SessionEnd` takes a closed session off the list. Your other settings and hooks are left as they are, and
+`SessionEnd` takes a closed session off the list, and `StopFailure`, for usage limits
+only, has a stopped session [go on](#after-a-usage-limit). Your other settings and hooks are left as they are, and
 running it twice adds nothing twice. Claude Code picks up the change without a
 restart. After updating notchling, run it again so new events are added.
 
@@ -257,7 +260,36 @@ How a permission request works:
 The notch talks to the hooks over a named pipe that only your Windows user can open.
 
 While Claude Code is working, notchling keeps the PC from going to sleep. It lets go
-when Claude finishes or waits for you, and after two hours at the latest.
+when Claude finishes, waits for you or reaches a usage limit, and after two hours at the
+latest.
+
+### After a usage limit
+
+When a usage limit stops a Claude Code session partway, notchling has it go on once the
+limit has reset:
+
+- Claude carries on where it stopped, with all it did before. It is told not to start over
+  and not to repeat what is done.
+- Claude Code and the Claude desktop app continue some sessions themselves. notchling gives
+  them five minutes after the reset, then continues the sessions that have not gone on by
+  then, such as those whose limit took more than a day to reset.
+- Until then the panel's Sessions tab says "Limit reached, continues after 2:20 PM".
+  notchling does not continue one that says "Stopped by a limit".
+- Send the session a message, close it, or press Esc in a terminal while Claude Code itself
+  waits for the reset, and notchling leaves it alone. To turn it off for every session,
+  untick **Continue after a usage limit** in the settings. Turning off what Claude Code or
+  the desktop app has for this does not stop notchling.
+- notchling has to keep running, and the session has to stay open: one whose window or
+  process is gone cannot be woken. The PC may sleep meanwhile; the session then goes on
+  five minutes after the PC wakes up.
+- In a terminal, Claude Code opens a menu when the limit is more than a day from its reset.
+  The session goes on only once you close that menu.
+- Its permission requests still ask you, so a session that goes on while you are away stops
+  at the first one.
+- A limit that is still out ten minutes after it should have reset is left alone.
+
+Scripts built on the Claude Agent SDK, and Codex CLI and Gemini CLI sessions, do not go on by
+themselves.
 
 ## Codex CLI hooks
 
@@ -365,6 +397,7 @@ Right-click the notch and choose **Settings…**, or edit
 | `panel_shortcut` | `false` | Ctrl+Alt+P moves the keyboard to the notch, opening the panel, and back |
 | `request_sound` | `false` | Play a notification chime when Claude asks for a permission, question or reply |
 | `auto_accept_tool_requests` | `false` | Allow each Claude and Gemini tool permission once without review; does not add permanent rules |
+| `continue_after_limit` | `true` | Have a Claude Code session that a usage limit stopped go on once the limit has reset |
 | `tuck` | `false` | On the left or right edge, the notch waits as a thin sliver until you point at it |
 | `show_cpu` | `true` | Show CPU load on the pill, and RAM in the panel |
 | `show_gpu` | `true` | Show GPU load on the pill, and VRAM in the panel |

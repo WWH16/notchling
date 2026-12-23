@@ -107,8 +107,48 @@ explicit timeout slightly above the notch's own wait, so the notch always gives 
 - The transcript is written asynchronously, so a new prompt's row can land after its
   `UserPromptSubmit`. The notch counts an interrupt only if its timestamp falls after
   the turn began.
-- Not handled: `StopFailure` (a turn ended by an API error) and `SessionEnd` (a session
-  closed mid-turn) are not hooked. Those turns still end at the two-hour safety release.
+- Not handled: a turn that another API error ended. `StopFailure` is hooked for limits only
+  (see below), so such a turn still ends at the two-hour safety release.
+
+### Usage limits (2026-12-24, Claude Code 2.1.341 and 2.1.355, hooks docs read the same day)
+
+Tried with real sessions against a local stand-in for the API that answers like one whose
+limit is reached. No real limit was reached, and the desktop app itself was not tried.
+
+- `StopFailure` runs instead of `Stop` when an API error ends the turn. Its matcher is the
+  error's type, `rate_limit` for a limit. The payload names the limit and its reset only as
+  text: "You've hit your 5-hour limit · resets 1:18am (Asia/Manila)". A subagent's own stop
+  has an `agent_id`.
+- The transcript has the time. The stop is an `assistant` row with `isApiErrorMessage` and
+  `quotaLimits.resetsAt` in Unix seconds. It can land a moment after the hook starts.
+- A server that only limits requests for a moment ("not your usage limit") gives the same
+  `rate_limit`, but its row has no `quotaLimits`.
+- The hook's output is ignored, unless its entry sets `asyncRewake`: it then runs in the
+  background, and exit code 2 starts a new turn in the same session, with the hook's stderr
+  as a system reminder. The session keeps its history, finished tool calls included. Any
+  other exit code starts nothing. A session at work reads the text in its running turn.
+- An `asyncRewake` hook keeps to its `timeout`, and 8 days work. It does not hold up the
+  end of a terminal session or of a one-shot `claude -p "..."`.
+- It does hold up a session that gets its messages through a pipe, as the Agent SDK and the
+  desktop app run it: with its input closed, that ends in 0.2 seconds without the hook, and
+  only after the hook with it. Transcript rows name what runs the session in `entrypoint`:
+  `cli`, `claude-desktop`, or `sdk-cli` and the like for a script. The notch does not wait
+  for a script.
+- Claude Code tells its hooks its process id as `CLAUDE_PID` (since 2.1.214). A process
+  stopped from outside runs no `SessionEnd` and leaves its background hooks running, so the
+  hook watches that process and ends with it.
+- After two or three woken turns in a row that fail at once, Claude Code drops the next one,
+  so waking a session while the limit is still out can lose the wake that matters.
+- In a terminal Claude Code continues by itself (`autoContinueAtUsageLimit`): here 52, 69 and
+  84 seconds after the reset. The docs leave out resets more than a day away, among others.
+  Its wait shows in the transcript as `system` rows: "Usage limit reached · set to continue
+  automatically at 1:28am", and "Automatic continue cancelled · ..." after Esc. A wake after
+  that would still start a turn, so the notch has to respect the row itself.
+- For a limit days away a terminal opens the `/rate-limit-options` menu instead. A wake waits
+  behind it until the user closes it.
+- Without Git Bash, Claude Code hands hooks to PowerShell, which refuses a command that
+  starts with a quoted path (tried with `"shell": "powershell"`). None of the installed
+  Claude Code hooks run there.
 
 ### Compared with CodeIsland (2026-11-10)
 

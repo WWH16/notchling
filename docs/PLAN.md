@@ -1122,7 +1122,8 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   from outside, which left the hook behind and the tab promising that the session goes on.
   The hook ends along with its session now. Commit
   `fix: leave scripts and closed sessions alone at a usage limit`.
-- [ ] **28.7** The README, the spec and the findings tell about it.
+- [x] **28.7** The README, the spec and the findings tell about it. Commit
+  `docs: tell how sessions go on after a usage limit`.
 
 ## Deviations from SPEC.md
 

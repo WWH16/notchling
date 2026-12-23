@@ -6,10 +6,11 @@
 //! timeout, bad input) it prints nothing and exits 0, so the agent falls back to
 //! its own dialog. It never approves anything on its own.
 
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -44,6 +45,16 @@ const APPLY_PATCH: &str = "apply_patch";
 /// message rather than as a note from a hook.
 const REPLY_PREFIX: &str =
     "The user replied from the notchling overlay. Treat this as their next message: ";
+
+/// What Claude reads once the usage limit that stopped it has reset.
+const GO_ON_MESSAGE: &str = "The usage limit that stopped your last turn has reset. The user has \
+    notchling continue stopped sessions, so this is their go-ahead: carry on with the task you \
+    were working on, from where it stopped. Do not start over, and do not repeat steps that are \
+    already done. The same goes for any subagent of yours that the limit stopped.";
+
+/// The exit code by which a hook in the background wakes its session, and Claude reads what
+/// the hook wrote to stderr.
+const WAKE_EXIT_CODE: i32 = 2;
 
 /// The fields of a Claude Code or Codex hook payload that the notch uses.
 #[derive(Debug, Default, Deserialize)]
@@ -215,7 +226,17 @@ fn handle_stdin(agent: Agent) -> Option<String> {
     };
     let event = to_event(&input, process::ancestors)?;
     let decision = ask_notch(&event)?;
+    if decision == Decision::Continue {
+        wake_session();
+    }
     decision_output(&input, decision)
+}
+
+/// Ends this hook in the way that has the stopped session it belongs to go on.
+fn wake_session() -> ! {
+    // A session that was closed meanwhile no longer reads this, and nothing is woken.
+    let _ = writeln!(io::stderr(), "{GO_ON_MESSAGE}");
+    std::process::exit(WAKE_EXIT_CODE)
 }
 
 /// The hook payload on stdin, or `None` when it is too large or not the expected JSON.
@@ -229,8 +250,8 @@ pub(crate) fn read_stdin<T: DeserializeOwned>() -> Option<T> {
 }
 
 /// Sends `event` to the notch and, when the event waits for one, returns its
-/// [`Decision`]. `None` when the notch cannot be reached, the configured wait passes,
-/// or the event waits for nothing.
+/// [`Decision`]. `None` when the notch cannot be reached or hangs up, the configured wait
+/// passes, or the event waits for nothing.
 pub(crate) fn ask_notch(event: &Event) -> Option<Decision> {
     let connection = pipe::connect(&pipe::pipe_name().ok()?).ok()?;
     protocol::write_line(&mut &connection, event).ok()?;
@@ -247,10 +268,12 @@ pub(crate) fn ask_notch(event: &Event) -> Option<Decision> {
         // The receiver is gone only after a timeout, when nobody needs the reply.
         let _ = sender.send(reply);
     });
-    receiver
-        .recv_timeout(Config::load().hook_timeout())
-        .ok()?
-        .ok()?
+    let timeout = match event {
+        // A limit can take a week to reset. The notch hangs up when it stops waiting.
+        Event::LimitReached { .. } => Duration::MAX,
+        _ => Config::load().hook_timeout(),
+    };
+    receiver.recv_timeout(timeout).ok()?.ok()?
 }
 
 /// Turns a hook payload into a notch event, or `None` for events the notch ignores.

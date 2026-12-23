@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::config::Config;
+use crate::limit;
 use crate::pipe::{self, Listener};
 use crate::plan::Plan;
 use crate::protocol::{self, Agent, Decision, Event, Origin};
@@ -162,6 +163,18 @@ fn handle(
             if lock(requests).settle_session(&origin.session_id) > 0 {
                 notify(Update::Requests);
             }
+            notify(Update::Session(event));
+        }
+        Event::LimitReached { ref origin } => {
+            let gone_on = lock_turns(turns).limited(origin.session_id.clone());
+            let transcript = origin.transcript.clone();
+            notify(Update::Session(event));
+            if let Some(transcript) = transcript {
+                limit::wait(connection, &transcript, &gone_on);
+            }
+        }
+        Event::SessionEnded { ref origin } => {
+            lock_turns(turns).closed(&origin.session_id);
             notify(Update::Session(event));
         }
         other => notify(Update::Session(other)),

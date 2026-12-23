@@ -1101,7 +1101,15 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   session went on showing as working, and keeping the PC awake, for up to two hours. Claude
   Code's `StopFailure` hook tells now, and the Sessions tab says "Usage limit reached".
   Commit `fix: notice when a usage limit stops claude`.
-- [ ] **28.3** The stopped session goes on once its limit has reset.
+- [x] **28.3** The stopped session goes on once its limit has reset. The `StopFailure` hook
+  stays beside it, and the notch reads the reset time from the end of the transcript. Five
+  minutes past it, which leaves Claude Code and the desktop app time to do so themselves, the
+  hook ends with code 2. That wakes the session where it stopped, with all it did before, and
+  tells Claude to carry on and repeat nothing. A new prompt, Esc in a terminal, closing the
+  session or the setting ends the wait. A limit that is still out ten minutes past its reset
+  is left alone. Checked with real sessions and a made-up limit: partway through a task, with
+  a subagent, in a one-shot run, and with the notch closed while they waited. Commit
+  `feat: have stopped sessions go on after a usage limit`.
 - [ ] **28.4** The Sessions tab says when it goes on.
 - [ ] **28.5** The README and the findings tell about it.
 

@@ -66,6 +66,10 @@ const ACTIVITY_FLAG: &str = "--activity-hook";
 /// Claude Code timeout for events that do not wait for the user; the hook returns at once.
 const QUICK_EVENT_TIMEOUT_SECS: u64 = 10;
 
+/// How long Claude Code lets the hook of a session wait that a usage limit stopped: a day
+/// more than the longest limit takes to reset.
+const LIMIT_TIMEOUT_SECS: u64 = 8 * 24 * 60 * 60;
+
 /// The longest Codex lets a hook run once its turn or session is over.
 const CODEX_END_TIMEOUT_SECS: u64 = 3;
 
@@ -350,14 +354,18 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
     uninstall(settings)?;
     let hooks = hooks_object(settings)?;
     for event in EVENTS {
-        let timeout = if WAITING_EVENTS.contains(&event) {
-            permission_timeout
-        } else {
-            QUICK_EVENT_TIMEOUT_SECS
+        let timeout = match event {
+            "StopFailure" => LIMIT_TIMEOUT_SECS,
+            _ if WAITING_EVENTS.contains(&event) => permission_timeout,
+            _ => QUICK_EVENT_TIMEOUT_SECS,
         };
         let mut handler = json!({ "type": "command", "command": command, "timeout": timeout });
         if BACKGROUND_EVENTS.contains(&event) {
             handler["async"] = true.into();
+        }
+        if event == "StopFailure" {
+            // In the background as well, and it can wake the session when it ends.
+            handler["asyncRewake"] = true.into();
         }
         let mut entry = json!({ "hooks": [handler] });
         match event {
@@ -529,7 +537,10 @@ mod tests {
         );
         assert_eq!(activity["hooks"][0]["async"], true, "never waited for");
         assert!(settings["hooks"]["Stop"][0].get("matcher").is_none());
-        assert_eq!(settings["hooks"]["StopFailure"][0]["matcher"], "rate_limit");
+        let limit = &settings["hooks"]["StopFailure"][0];
+        assert_eq!(limit["matcher"], "rate_limit");
+        assert_eq!(limit["hooks"][0]["asyncRewake"], true, "wakes the session");
+        assert_eq!(limit["hooks"][0]["timeout"], 691_200, "outlasts a week");
         assert_eq!(
             settings["hooks"]["Stop"][0]["hooks"][0]["timeout"], 130,
             "a reply to Claude waits too"

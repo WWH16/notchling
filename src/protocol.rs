@@ -123,7 +123,8 @@ pub enum Event {
     /// The user interrupted Codex's turn. Claude Code has no hook for it; its transcript
     /// tells instead.
     Interrupted { origin: Origin },
-    /// A usage limit stopped Claude in the middle of its turn.
+    /// A usage limit stopped Claude in the middle of its turn; the hook waits for a
+    /// [`Decision::Continue`], for as long as the notch keeps the connection open.
     LimitReached { origin: Origin },
     /// The session was closed, or its window went on to another one.
     SessionEnded { origin: Origin },
@@ -159,6 +160,7 @@ impl Event {
                 | Self::Question { .. }
                 | Self::Plan { .. }
                 | Self::TaskDone { .. }
+                | Self::LimitReached { .. }
         )
     }
 }
@@ -219,6 +221,8 @@ pub enum Decision {
     Replied {
         message: String,
     },
+    /// The usage limit that stopped the session has reset, and Claude is to go on.
+    Continue,
 }
 
 /// Writes `message` as one JSON line and flushes.

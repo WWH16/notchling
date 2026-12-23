@@ -10,6 +10,7 @@ mod gpu;
 mod hook;
 mod http;
 mod install;
+mod limit;
 mod mark;
 mod pipe;
 mod plan;
@@ -428,7 +429,8 @@ fn offer_hooks(config: &Config) {
     if !config.offer_hooks() || install::hooks_point_here().unwrap_or(true) {
         return;
     }
-    let question = "Show Claude Code's permission requests, questions and alerts on the notch?\n\n\
+    let question = "Show Claude Code's permission requests, questions and alerts on the notch, and \
+        have its sessions go on after a usage limit?\n\n\
         This adds notchling's hooks to %USERPROFILE%\\.claude\\settings.json, after backing \
         it up. Your other settings and hooks are kept.\n\n\
         Choose No to not be asked again; the notch's right-click menu adds them later.";

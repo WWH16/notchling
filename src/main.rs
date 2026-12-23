@@ -62,7 +62,8 @@ use servers::{Arrivals, Server, Servers};
 use sessions::{Listed, Sessions, Status};
 use shell::Shell;
 use slint::{
-    ComponentHandle, Model, ModelRc, SharedString, StyledText, Timer, TimerMode, VecModel, Weak,
+    CloseRequestResponse, ComponentHandle, Model, ModelRc, SharedString, StyledText, Timer,
+    TimerMode, VecModel, Weak,
 };
 use status::Health;
 use system::SystemLoad;
@@ -253,6 +254,13 @@ fn main() -> anyhow::Result<()> {
         show_usage(&notch, provider, None, None);
     }
     show_provider_rings(&notch, &lock_usages(&usages));
+    // Hiding the notch, Slint's answer to a close from the taskbar, ends the app only while
+    // no other window is open. Behind an open Settings it would go on allowing requests.
+    notch.window().on_close_requested(|| {
+        // Only fails when the loop already stopped, which is what we want anyway.
+        let _ = slint::quit_event_loop();
+        CloseRequestResponse::HideWindow
+    });
     notch.show()?;
     let settings = Rc::new(RefCell::new(None));
     let status_switch = start_status(&notch, &usages);

@@ -1086,6 +1086,13 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   of them, 60 KB each, a check takes 8 ms instead of 119. Commit
   `fix: follow codex's limits while a session stays open`.
 
+## Phase 27: Closed means closed
+
+- [x] **27.1** Closing the notch from the taskbar always quits the app. With Settings open
+  it only hid the notch: the app went on out of sight, and with automatic approval on it
+  went on allowing requests, until Settings was closed too. Commit
+  `fix: quit when the notch is closed`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

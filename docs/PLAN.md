@@ -1093,6 +1093,14 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   went on allowing requests, until Settings was closed too. Commit
   `fix: quit when the notch is closed`.
 
+## Phase 28: Going on after a usage limit
+
+- [x] **28.1** A setting for it, "Continue after a usage limit", on by default. Commit
+  `feat: add a setting to continue after a usage limit`.
+- [ ] **28.2** A hook that waits out the limit, and a notch that has the session go on.
+- [ ] **28.3** The Sessions tab says when a stopped session goes on.
+- [ ] **28.4** The README, the findings and the notch's own questions tell about it.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

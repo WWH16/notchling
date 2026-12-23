@@ -63,6 +63,9 @@ pub struct Config {
     request_sound: bool,
     /// Whether each tool permission request is allowed once without showing a card.
     auto_accept_tool_requests: bool,
+    /// Whether a Claude Code session that a usage limit stopped goes on by itself once
+    /// that limit has reset.
+    continue_after_limit: bool,
     /// Whether sanitized usage snapshots are retained locally for up to seven days.
     usage_history: bool,
     /// Whether the idle notch tucks into a thin sliver on the left and right edges until
@@ -110,6 +113,7 @@ impl Default for Config {
             panel_shortcut: false,
             request_sound: false,
             auto_accept_tool_requests: false,
+            continue_after_limit: true,
             usage_history: false,
             tuck: false,
             show_cpu: true,
@@ -264,6 +268,16 @@ impl Config {
 
     pub fn set_auto_accept_tool_requests(&mut self, enabled: bool) {
         self.auto_accept_tool_requests = enabled;
+    }
+
+    /// Whether a session that a usage limit stopped goes on once that limit has reset.
+    #[must_use]
+    pub fn continue_after_limit(&self) -> bool {
+        self.continue_after_limit
+    }
+
+    pub fn set_continue_after_limit(&mut self, enabled: bool) {
+        self.continue_after_limit = enabled;
     }
 
     /// Whether sanitized usage snapshots are retained locally.
@@ -502,6 +516,11 @@ mod tests {
             "tool requests wait for review by default"
         );
         config.set_auto_accept_tool_requests(true);
+        assert!(
+            config.continue_after_limit(),
+            "stopped sessions go on by default"
+        );
+        config.set_continue_after_limit(false);
         config.set_tuck(true);
         assert!(config.offer_hooks(), "missing hooks are offered by default");
         config.set_offer_hooks(false);

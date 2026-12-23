@@ -743,6 +743,7 @@ export component Settings inherits Window {
     in-out property <bool> panel-shortcut;
     in-out property <bool> request-sound;
     in-out property <bool> auto-accept-tool-requests;
+    in-out property <bool> continue-after-limit;
     in-out property <bool> usage-history;
     in-out property <bool> tuck;
     in-out property <bool> start-with-windows;
@@ -898,6 +899,11 @@ export component Settings inherits Window {
                             title: "Chime when an agent asks";
                             hint: "A notification sound for permissions, questions and replies.";
                             checked <=> root.request-sound;
+                        }
+                        ToggleRow {
+                            title: "Continue after a usage limit";
+                            hint: "Once the limit that stopped a Claude session resets, the session goes on where it left off.";
+                            checked <=> root.continue-after-limit;
                         }
                         ToggleRow {
                             title: "Allow tool requests automatically";

@@ -1,4 +1,4 @@
-//! Process-tree lookups used to find the window a Claude Code session runs in.
+//! Process lookups: the window a Claude Code session runs in, and when a session has ended.
 
 use std::collections::HashMap;
 use std::mem;
@@ -8,6 +8,9 @@ use std::process;
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Threading::{
+    INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetForegroundWindow, GetShellWindow, GetWindow, GetWindowTextLengthW,
@@ -41,6 +44,18 @@ fn ancestors_of(pid: u32, parents: &HashMap<u32, u32>) -> Vec<u32> {
         current = parent;
     }
     chain
+}
+
+/// Blocks until process `pid` has ended. Returns at once when it already has.
+pub fn wait_for_end(pid: u32) {
+    // SAFETY: the fresh handle is owned by `OwnedHandle`, which outlives the wait on it.
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else {
+            return;
+        };
+        let process = OwnedHandle::from_raw_handle(process.0);
+        WaitForSingleObject(HANDLE(process.as_raw_handle()), INFINITE);
+    }
 }
 
 /// Brings the window of the nearest process in `pids` to the front, e.g. the terminal
@@ -166,7 +181,28 @@ pub fn parent_map() -> windows::core::Result<HashMap<u32, u32>> {
 
 #[cfg(test)]
 mod tests {
+    use std::process::{Command, Stdio};
+    use std::thread;
+    use std::time::Duration;
+
     use super::*;
+
+    #[test]
+    fn a_wait_lasts_as_long_as_its_process() {
+        // Ends once its input closes.
+        let mut child = Command::new("cmd")
+            .args(["/c", "set /p line="])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("cmd starts");
+        let pid = child.id();
+        let wait = thread::spawn(move || wait_for_end(pid));
+        thread::sleep(Duration::from_millis(100));
+        assert!(!wait.is_finished());
+        drop(child.stdin.take());
+        wait.join().expect("the wait ends");
+        child.wait().expect("cmd ends");
+    }
 
     #[test]
     fn walks_up_to_the_root() {

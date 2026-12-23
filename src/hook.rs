@@ -4,8 +4,10 @@
 //! It reads the event from stdin, forwards it to the notch, and for permission
 //! requests prints the notch's decision. Whenever anything goes wrong (no notch, a
 //! timeout, bad input) it prints nothing and exits 0, so the agent falls back to
-//! its own dialog. It never approves anything on its own.
+//! its own dialog. It never approves anything on its own. When a usage limit stops
+//! Claude Code, it waits until the notch says that the session is to go on.
 
+use std::env;
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -51,6 +53,9 @@ const GO_ON_MESSAGE: &str = "The usage limit that stopped your last turn has res
     notchling continue stopped sessions, so this is their go-ahead: carry on with the task you \
     were working on, from where it stopped. Do not start over, and do not repeat steps that are \
     already done. The same goes for any subagent of yours that the limit stopped.";
+
+/// Where Claude Code tells its hooks its own process id.
+const SESSION_PID: &str = "CLAUDE_PID";
 
 /// The exit code by which a hook in the background wakes its session, and Claude reads what
 /// the hook wrote to stderr.
@@ -225,11 +230,26 @@ fn handle_stdin(agent: Agent) -> Option<String> {
         ..read_stdin()?
     };
     let event = to_event(&input, process::ancestors)?;
+    if matches!(event, Event::LimitReached { .. }) {
+        end_with_session();
+    }
     let decision = ask_notch(&event)?;
     if decision == Decision::Continue {
         wake_session();
     }
     decision_output(&input, decision)
+}
+
+/// Has this hook end along with its session. A hook in the background is left behind when
+/// the session's process is stopped from outside, as the desktop app may do.
+fn end_with_session() {
+    let Some(pid) = env::var(SESSION_PID).ok().and_then(|pid| pid.parse().ok()) else {
+        return;
+    };
+    thread::spawn(move || {
+        process::wait_for_end(pid);
+        std::process::exit(0);
+    });
 }
 
 /// Ends this hook in the way that has the stopped session it belongs to go on.

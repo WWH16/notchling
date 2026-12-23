@@ -1116,7 +1116,13 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
 - [x] **28.5** A stop without a reset time reads "Stopped by a limit". Claude Code reports a
   server that is only busy through the same hook, and that is no usage limit. Commit
   `fix: do not call a busy server a usage limit`.
-- [ ] **28.6** The README, the spec and the findings tell about it.
+- [x] **28.6** The wait leaves scripts and closed sessions alone. A session run through the
+  Agent SDK did not end while the hook waited, so a script that hit a limit would have hung
+  until the reset. The notch does not wait for those. The desktop app stops such a process
+  from outside, which left the hook behind and the tab promising that the session goes on.
+  The hook ends along with its session now. Commit
+  `fix: leave scripts and closed sessions alone at a usage limit`.
+- [ ] **28.7** The README, the spec and the findings tell about it.
 
 ## Deviations from SPEC.md
 

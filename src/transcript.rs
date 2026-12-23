@@ -23,6 +23,9 @@ const INTERRUPT_MARKER: &str = "[Request interrupted by user";
 /// for a limit to reset. Nothing goes on then until the user says so.
 const CANCEL_MARKER: &str = "Automatic continue cancelled";
 
+/// How [`Row::entrypoint`] starts for a session that a script runs, such as "sdk-cli".
+const SCRIPT_PREFIX: &str = "sdk";
+
 /// One transcript row, with the fields read here.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -37,6 +40,8 @@ struct Row {
     is_api_error_message: bool,
     /// The usage limit an API error is about.
     quota_limits: Value,
+    /// What runs the session, such as "cli" or "claude-desktop".
+    entrypoint: String,
 }
 
 impl Row {
@@ -61,7 +66,8 @@ pub fn interrupted_ago(path: &Path) -> Option<Duration> {
 
 /// When the usage limit resets that stopped the turn the transcript at `path` ends with.
 /// `None` when it ends otherwise or cannot be read, when nobody knows, as for a server that
-/// is only busy, and once the user cancelled Claude Code's own wait for it.
+/// is only busy, and once the user cancelled Claude Code's own wait for it. `None` too for
+/// a script's session: a hook that waits would keep it, and so the script, from ending.
 pub fn limit_resets_at(path: &Path) -> Option<DateTime<Utc>> {
     resets_at(&read_tail(path)?)
 }
@@ -89,7 +95,7 @@ fn resets_at(tail: &[u8]) -> Option<DateTime<Utc>> {
     let last = rows(tail).find(|row| row.is_message() || row.is_cancel())?;
     let seconds = last.quota_limits["resetsAt"]
         .as_i64()
-        .filter(|_| last.is_api_error_message)?;
+        .filter(|_| last.is_api_error_message && !last.entrypoint.starts_with(SCRIPT_PREFIX))?;
     DateTime::from_timestamp(seconds, 0)
 }
 
@@ -156,6 +162,10 @@ mod tests {
         assert_eq!(read(&[LIMIT, BOOKKEEPING, PROMPT]), None, "went on");
         assert_eq!(read(&[LIMIT, PROMPT, ASSISTANT]), None, "went on");
         assert_eq!(read(&[PROMPT, BUSY]), None, "no usage limit");
+        let run_by =
+            |entrypoint| LIMIT.replacen('{', &format!(r#"{{"entrypoint":"{entrypoint}","#), 1);
+        assert_eq!(read(&[&run_by("claude-desktop")]), at);
+        assert_eq!(read(&[&run_by("sdk-cli")]), None, "a script");
         assert_eq!(read(&[BOOKKEEPING]), None);
     }
 

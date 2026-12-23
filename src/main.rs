@@ -1937,7 +1937,8 @@ fn session_view(session: &Listed) -> ui::SessionView {
         Status::Waiting => (SessionStatus::Waiting, "Needs your input".into()),
         Status::Finished => (SessionStatus::Finished, "Finished".into()),
         Status::Stopped => (SessionStatus::Stopped, "Interrupted".into()),
-        Status::Limited(None) => (SessionStatus::Stopped, "Usage limit reached".into()),
+        // Also said of a server that was only busy, which the same hook reports.
+        Status::Limited(None) => (SessionStatus::Stopped, "Stopped by a limit".into()),
         Status::Limited(Some(resets_at)) => {
             let resets_at = resets_at.with_timezone(&Local);
             let time = usage::reset_time(resets_at, &Local::now(), window::clock());
@@ -2677,7 +2678,7 @@ mod tests {
         assert_eq!(row(Status::Finished, 4 * 60), "Finished, 4m ago");
         assert_eq!(row(Status::Stopped, 2), "Interrupted, just now");
         let limited = row(Status::Limited(None), 4 * 60);
-        assert_eq!(limited, "Usage limit reached, 4m ago");
+        assert_eq!(limited, "Stopped by a limit, 4m ago");
         let goes_on = row(Status::Limited(Some(Utc::now())), 4 * 60);
         assert!(
             goes_on.starts_with("Limit reached, continues after "),

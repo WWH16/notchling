@@ -1113,7 +1113,10 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
 - [x] **28.4** The Sessions tab says when it goes on: "Limit reached, continues after
   2:20 PM". Such a session stays listed until then, however long ago it stopped. Commit
   `feat: show when a stopped session goes on`.
-- [ ] **28.5** The README and the findings tell about it.
+- [x] **28.5** A stop without a reset time reads "Stopped by a limit". Claude Code reports a
+  server that is only busy through the same hook, and that is no usage limit. Commit
+  `fix: do not call a busy server a usage limit`.
+- [ ] **28.6** The README, the spec and the findings tell about it.
 
 ## Deviations from SPEC.md
 

@@ -349,6 +349,8 @@ What to expect from Gemini CLI with these hooks:
 
 - Allow on the notch does not replace Gemini CLI's own question. In an approval mode that
   asks you before a tool call, such as the default one, it still asks in the terminal.
+- A hook it cannot start is only a warning to Gemini CLI, and the tool runs. So install
+  these hooks again after moving `notchling.exe`, and remove them before deleting it.
 - While the notch shows the reply card of a finished turn, Gemini CLI holds back the next
   prompt you type. Esc in the terminal ends that wait.
 - Each tool call takes longer, since Gemini CLI starts PowerShell for every hook. On the PC

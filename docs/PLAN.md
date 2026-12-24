@@ -1144,6 +1144,12 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   Checked with Gemini CLI 0.49.0 against a local stand-in for the model, headless and in a
   terminal, with both PowerShells: allowed, denied, without the notch, replied to, and
   answered on the real card. Commit `fix: have gemini cli run its hooks`.
+- [x] **29.3** A Gemini request nobody answers is always denied. Gemini CLI has a time limit
+  of its own for a hook, and runs the tool once that is over. It was the wait from the
+  settings at the time of installing, plus 10 seconds that also had to cover PowerShell's
+  start. Raising the wait later would have let unanswered calls through. The limit is longer
+  than any wait the settings allow now. Commit
+  `fix: never let an unanswered gemini request through`.
 
 ## Deviations from SPEC.md
 

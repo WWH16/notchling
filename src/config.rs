@@ -17,7 +17,7 @@ const MIN_HOOK_TIMEOUT_SECS: u64 = 5;
 
 /// Longest allowed wait. Claude Code kills command hooks after 600 s by default, and
 /// the installed hook entry gets [`HOOK_ENTRY_MARGIN_SECS`] on top of this.
-const MAX_HOOK_TIMEOUT_SECS: u64 = 580;
+pub const MAX_HOOK_TIMEOUT_SECS: u64 = 580;
 
 /// Extra seconds the Claude Code hook entry allows beyond our own wait, so the notch
 /// always gives up first and Claude Code never kills the hook mid-reply.

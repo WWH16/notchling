@@ -231,8 +231,10 @@ stand-in for the API.
 - On Windows it hands a hook's command to PowerShell: to `pwsh` when it finds one, else to
   `powershell.exe`. As with Codex, a quoted path needs an `&` in front, and text outside
   ASCII comes through intact both ways. A program cannot be named apart from its arguments.
-- A hook that fails is only a warning: the tool runs. So the hooks notchling installed until
-  now, which PowerShell refused, let every call through.
+- A hook that fails, or runs longer than its `timeout`, is only a warning: the tool runs. So
+  the hooks notchling installed until now, which PowerShell refused, let every call through.
+  The entry's `timeout` counts PowerShell's start too, so it has to stay above any wait the
+  settings allow.
 - `BeforeTool` comes before the CLI's own question. A hook that allows does not answer that
   question. One that denies ends the call, and its reason goes to the model.
 - `deny` from `AfterAgent` starts a new turn with the reason as its prompt. A prompt typed

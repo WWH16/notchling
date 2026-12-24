@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, bail};
 use serde_json::{Map, Value, json};
 
-use crate::config::{Config, HOOK_ENTRY_MARGIN_SECS};
+use crate::config::{Config, HOOK_ENTRY_MARGIN_SECS, MAX_HOOK_TIMEOUT_SECS};
 
 /// Hook events the notch listens to.
 const EVENTS: [&str; 10] = [
@@ -30,6 +30,11 @@ const EVENTS: [&str; 10] = [
 
 /// Gemini CLI events notchling uses for tool approvals and end-of-turn replies.
 const GEMINI_EVENTS: [&str; 3] = ["BeforeTool", "AfterTool", "AfterAgent"];
+
+/// How long Gemini CLI waits for a hook that waits for the user, in milliseconds. Gemini runs
+/// the tool once that time is over, so the hook has to give up first: with the longest wait
+/// the settings allow, and when PowerShell takes long to start it.
+const GEMINI_WAIT_MS: u64 = (MAX_HOOK_TIMEOUT_SECS + 60) * 1_000;
 
 /// Codex CLI events. Codex runs every one past its user for review before first use.
 const CODEX_EVENTS: [&str; 7] = [
@@ -104,11 +109,8 @@ pub fn install_hooks() -> anyhow::Result<Outcome> {
 pub fn install_gemini_hooks() -> anyhow::Result<Outcome> {
     let exe = env::current_exe().context("locating notchling.exe")?;
     let command = powershell_command(&exe, "--gemini-hook");
-    let timeout_ms = u64::try_from(Config::load().hook_timeout().as_millis())
-        .unwrap_or(u64::MAX)
-        .saturating_add(HOOK_ENTRY_MARGIN_SECS.saturating_mul(1_000));
     update_settings_at(gemini_settings_path()?, |settings| {
-        install_gemini(settings, &command, timeout_ms)
+        install_gemini(settings, &command)
     })
 }
 
@@ -426,14 +428,14 @@ fn install_codex(
 }
 
 /// Installs Gemini's synchronous tool approval and final-answer hooks.
-fn install_gemini(settings: &mut Value, command: &str, timeout_ms: u64) -> anyhow::Result<()> {
+fn install_gemini(settings: &mut Value, command: &str) -> anyhow::Result<()> {
     uninstall_gemini(settings)?;
     let hooks = hooks_object(settings)?;
     for event in GEMINI_EVENTS {
         let timeout = if event == "AfterTool" {
             QUICK_EVENT_TIMEOUT_SECS.saturating_mul(1_000)
         } else {
-            timeout_ms
+            GEMINI_WAIT_MS
         };
         let handler = json!({
             "name": "notchling",
@@ -630,13 +632,18 @@ mod tests {
             r"& 'C:\O''Brien\my tools\notchling.exe' --gemini-hook"
         );
         let mut fresh = json!({});
-        install_gemini(&mut fresh, &command, 130_000).expect("valid settings");
+        install_gemini(&mut fresh, &command).expect("valid settings");
+        let wait = fresh["hooks"]["BeforeTool"][0]["hooks"][0]["timeout"].as_u64();
+        assert!(
+            wait > Some((MAX_HOOK_TIMEOUT_SECS + 30) * 1_000),
+            "Gemini runs the tool when its own wait ends before the hook's: {wait:?}"
+        );
         // Earlier versions wrote a command that PowerShell refuses.
         let refused = "\"C:/my tools/notchling.exe\" --gemini-hook";
         for earlier in [refused, &command] {
             let mut settings = json!({});
-            install_gemini(&mut settings, earlier, 130_000).expect("valid settings");
-            install_gemini(&mut settings, &command, 130_000).expect("valid settings");
+            install_gemini(&mut settings, earlier).expect("valid settings");
+            install_gemini(&mut settings, &command).expect("valid settings");
             assert_eq!(settings, fresh, "{earlier} leaves nothing behind");
         }
         uninstall_gemini(&mut fresh).expect("valid settings");

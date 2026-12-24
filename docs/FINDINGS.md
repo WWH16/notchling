@@ -223,6 +223,25 @@ for now.
   (codenotch) already reads Antigravity's quota this way, from a workspace folder of its
   own. notchling now does the same and keeps the Gemini CLI estimate as the fallback.
 
+### Gemini CLI hooks (2026-12-24, Gemini CLI 0.49.0)
+
+Tried with the real CLI, headless and in a terminal, in a home of its own against a local
+stand-in for the API.
+
+- On Windows it hands a hook's command to PowerShell: to `pwsh` when it finds one, else to
+  `powershell.exe`. As with Codex, a quoted path needs an `&` in front, and text outside
+  ASCII comes through intact both ways. A program cannot be named apart from its arguments.
+- A hook that fails is only a warning: the tool runs. So the hooks notchling installed until
+  now, which PowerShell refused, let every call through.
+- `BeforeTool` comes before the CLI's own question. A hook that allows does not answer that
+  question. One that denies ends the call, and its reason goes to the model.
+- `deny` from `AfterAgent` starts a new turn with the reason as its prompt. A prompt typed
+  while that hook runs is held back until it ends, or until Esc.
+- Esc during `BeforeTool` cancels the call, but the hook runs on, so its card stays on the
+  notch. Allowing it then runs nothing.
+- A tool call took 0.1 to 0.3 s without hooks, 0.7 to 1.7 s with them and `pwsh`, and 2.0
+  to 5.6 s with `powershell.exe` (4 runs each, after one to warm up).
+
 ## V4: Claude account usage (confirmed, exact %)
 
 - `GET https://api.anthropic.com/api/oauth/usage` with

@@ -332,6 +332,10 @@ notchling.exe --install-gemini-hooks
 
 This backs up `%USERPROFILE%\.gemini\settings.json`, then adds notchling to Gemini's
 `BeforeTool`, `AfterTool` and `AfterAgent` hooks. Existing settings and hooks are kept.
+If you added these hooks with a build from before 24 December 2026, run the command again
+with a newer one: the earlier hooks never ran, and Gemini CLI used its tools without asking
+the notch.
+
 The `BeforeTool` hook matches every tool. By default, each call pauses for your
 decision. With automatic approval enabled, each gets a one-time Allow without a card.
 Otherwise, if notchling is unavailable or the request times out, the hook denies the
@@ -340,6 +344,16 @@ Choosing **Deny, retry in Gemini** denies the current call, which Gemini may the
 A reply typed after Gemini finishes asks Gemini to retry with that reply. See
 [Gemini CLI's hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)
 for its input and output rules.
+
+What to expect from Gemini CLI with these hooks:
+
+- Allow on the notch does not replace Gemini CLI's own question. In an approval mode that
+  asks you before a tool call, such as the default one, it still asks in the terminal.
+- While the notch shows the reply card of a finished turn, Gemini CLI holds back the next
+  prompt you type. Esc in the terminal ends that wait.
+- Each tool call takes longer, since Gemini CLI starts PowerShell for every hook. On the PC
+  this was measured on, that added 0.5 to 1.5 seconds with PowerShell 7, and 2 to 5.5
+  seconds with the Windows PowerShell that comes with Windows.
 
 Remove the hooks with:
 

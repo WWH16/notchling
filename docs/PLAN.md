@@ -1138,6 +1138,12 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
   Claude Code's own dialog without the notch, both hooks of a question, and going on after a
   usage limit.
   Commit `fix: run claude code's hooks without a shell`.
+- [x] **29.2** Gemini CLI's hooks run. It hands them to PowerShell as well, which refused each
+  one, and to Gemini CLI a failed hook is only a warning: its tools ran without asking the
+  notch. The command has the `&` that Codex's has, and installing replaces the earlier one.
+  Checked with Gemini CLI 0.49.0 against a local stand-in for the model, headless and in a
+  terminal, with both PowerShells: allowed, denied, without the notch, replied to, and
+  answered on the real card. Commit `fix: have gemini cli run its hooks`.
 
 ## Deviations from SPEC.md
 

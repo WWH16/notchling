@@ -103,7 +103,7 @@ pub fn install_hooks() -> anyhow::Result<Outcome> {
 /// Fails when the settings file is not valid JSON, or cannot be backed up or written.
 pub fn install_gemini_hooks() -> anyhow::Result<Outcome> {
     let exe = env::current_exe().context("locating notchling.exe")?;
-    let command = gemini_hook_command(&exe);
+    let command = powershell_command(&exe, "--gemini-hook");
     let timeout_ms = u64::try_from(Config::load().hook_timeout().as_millis())
         .unwrap_or(u64::MAX)
         .saturating_add(HOOK_ENTRY_MARGIN_SECS.saturating_mul(1_000));
@@ -119,7 +119,7 @@ pub fn install_gemini_hooks() -> anyhow::Result<Outcome> {
 /// Fails when the hooks file is not valid JSON, or cannot be backed up or written.
 pub fn install_codex_hooks() -> anyhow::Result<Outcome> {
     let exe = env::current_exe().context("locating notchling.exe")?;
-    let command = codex_hook_command(&exe);
+    let command = powershell_command(&exe, "--codex-hook");
     let permission_timeout = Config::load().hook_timeout().as_secs() + HOOK_ENTRY_MARGIN_SECS;
     update_settings_at(codex_hooks_path()?, |settings| {
         install_codex(settings, &command, permission_timeout)
@@ -277,18 +277,11 @@ fn back_up(path: &Path, text: &str) -> anyhow::Result<PathBuf> {
     }
 }
 
-fn gemini_hook_command(exe: &Path) -> String {
-    format!(
-        "\"{}\" --gemini-hook",
-        exe.display().to_string().replace('\\', "/")
-    )
-}
-
-/// On Windows Codex hands its hooks to PowerShell, which runs a quoted path only behind
-/// an `&`.
-fn codex_hook_command(exe: &Path) -> String {
+/// The command that runs `exe` in PowerShell, to which Codex and Gemini CLI hand their hooks
+/// on Windows. It runs a quoted path only behind an `&`.
+fn powershell_command(exe: &Path, flag: &str) -> String {
     let exe = exe.display().to_string().replace('\'', "''");
-    format!("& '{exe}' --codex-hook")
+    format!("& '{exe}' {flag}")
 }
 
 /// Whether a hook handler is one of ours. Claude Code's have the exe's flag in `args`;
@@ -315,6 +308,8 @@ fn is_our_command(command: &str) -> bool {
             .strip_suffix(close)
     };
     quoted(" --codex-hook", "& '", "'")
+        .or_else(|| quoted(" --gemini-hook", "& '", "'"))
+        // Gemini's and Claude Code's from earlier versions.
         .or_else(|| quoted(" --gemini-hook", "\"", "\""))
         .or_else(|| quoted(" --activity-hook", "\"", "\""))
         .or_else(|| quoted(" --hook", "\"", "\""))
@@ -602,7 +597,8 @@ mod tests {
 
     #[test]
     fn codex_hooks_go_behind_the_users_own() {
-        let command = codex_hook_command(Path::new(r"C:\O'Brien\my tools\notchling.exe"));
+        let exe = Path::new(r"C:\O'Brien\my tools\notchling.exe");
+        let command = powershell_command(exe, "--codex-hook");
         assert_eq!(
             command,
             r"& 'C:\O''Brien\my tools\notchling.exe' --codex-hook"
@@ -623,6 +619,28 @@ mod tests {
         assert_eq!(before_tool["async"], true, "never waited for");
         uninstall_events(&mut settings, &CODEX_EVENTS).expect("valid hooks");
         assert_eq!(settings, original);
+    }
+
+    #[test]
+    fn gemini_hooks_run_in_powershell_and_replace_earlier_ones() {
+        let exe = Path::new(r"C:\O'Brien\my tools\notchling.exe");
+        let command = powershell_command(exe, "--gemini-hook");
+        assert_eq!(
+            command,
+            r"& 'C:\O''Brien\my tools\notchling.exe' --gemini-hook"
+        );
+        let mut fresh = json!({});
+        install_gemini(&mut fresh, &command, 130_000).expect("valid settings");
+        // Earlier versions wrote a command that PowerShell refuses.
+        let refused = "\"C:/my tools/notchling.exe\" --gemini-hook";
+        for earlier in [refused, &command] {
+            let mut settings = json!({});
+            install_gemini(&mut settings, earlier, 130_000).expect("valid settings");
+            install_gemini(&mut settings, &command, 130_000).expect("valid settings");
+            assert_eq!(settings, fresh, "{earlier} leaves nothing behind");
+        }
+        uninstall_gemini(&mut fresh).expect("valid settings");
+        assert_eq!(fresh, json!({}));
     }
 
     #[test]
@@ -709,6 +727,7 @@ mod tests {
             "\"C:/tools/NOTCHLING.EXE\" --hook",
             "\"C:/old/ai-notch.exe\" --hook",
             "\"C:/tools/notchling.exe\" --gemini-hook",
+            r"& 'C:\my tools\notchling.exe' --gemini-hook",
             r"& 'C:\my tools\notchling.exe' --codex-hook",
             "\"C:/tools/notchling.exe\" --activity-hook",
         ] {

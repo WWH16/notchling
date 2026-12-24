@@ -422,8 +422,8 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Asks to add the Claude Code hooks when they are missing or name another exe, until
-/// the user says no. Without them, requests and alerts never reach the notch.
+/// Asks to add the Claude Code hooks when they are missing, outdated or name another exe,
+/// until the user says no. Without them, requests and alerts never reach the notch.
 fn offer_hooks(config: &Config) {
     // An unreadable settings file is reported by `--install-hooks`, not on every start.
     if !config.offer_hooks() || install::hooks_point_here().unwrap_or(true) {

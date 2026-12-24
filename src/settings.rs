@@ -213,7 +213,7 @@ fn show_hooks(settings: &Settings) {
         Ok(true) => (true, "Claude Code sends its requests to this notchling.".to_owned()),
         Ok(false) => (
             false,
-            "Some of Claude Code's hooks are missing or point to another copy, so not everything reaches the notch."
+            "Claude Code's hooks are missing, outdated or point to another copy. Some requests may not reach the notch."
                 .to_owned(),
         ),
         Err(err) => (false, format!("Claude Code's settings could not be read: {err:#}")),

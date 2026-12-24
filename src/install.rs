@@ -59,6 +59,9 @@ const PRE_TOOL_USE_MATCHER: &str = "AskUserQuestion";
 /// turning requests away for a moment.
 const STOP_FAILURE_MATCHER: &str = "rate_limit";
 
+/// Hook mode flag of every entry but the one below.
+const HOOK_FLAG: &str = "--hook";
+
 /// Hook mode flag of the background PreToolUse entry that tells the notch what Claude is
 /// doing; it runs for every tool and never decides anything.
 const ACTIVITY_FLAG: &str = "--activity-hook";
@@ -88,9 +91,9 @@ pub struct Outcome {
 /// Fails when the settings file is not valid JSON, or cannot be backed up or written.
 pub fn install_hooks() -> anyhow::Result<Outcome> {
     let exe = env::current_exe().context("locating notchling.exe")?;
-    let command = hook_command(&exe);
+    let exe = exe.display().to_string();
     let permission_timeout = Config::load().hook_timeout().as_secs() + HOOK_ENTRY_MARGIN_SECS;
-    update_settings(|settings| install(settings, &command, permission_timeout))
+    update_settings(|settings| install(settings, &exe, permission_timeout))
 }
 
 /// Adds Gemini CLI hooks to the current user's `.gemini/settings.json`.
@@ -124,7 +127,8 @@ pub fn install_codex_hooks() -> anyhow::Result<Outcome> {
 }
 
 /// Whether every notch hook in `settings.json` runs the running exe. `false` when the
-/// hooks are missing, or name another copy, such as one that has since been moved.
+/// hooks are missing, come from an earlier version that needed a shell, or name another
+/// copy, such as one that has since been moved.
 ///
 /// # Errors
 ///
@@ -139,7 +143,7 @@ pub fn hooks_point_here() -> anyhow::Result<bool> {
     };
     let settings: Value = serde_json::from_str(&text)
         .with_context(|| format!("{} is not valid JSON", path.display()))?;
-    Ok(runs_everywhere(&settings, &hook_command(&exe)))
+    Ok(runs_everywhere(&settings, &exe.display().to_string()))
 }
 
 /// Removes the notch's hooks.
@@ -273,21 +277,6 @@ fn back_up(path: &Path, text: &str) -> anyhow::Result<PathBuf> {
     }
 }
 
-/// The shell command Claude Code runs: the quoted exe path with forward slashes, which
-/// both Git Bash and PowerShell accept.
-fn hook_command(exe: &Path) -> String {
-    format!(
-        "\"{}\" --hook",
-        exe.display().to_string().replace('\\', "/")
-    )
-}
-
-/// The activity hook's command: the hook command with its own flag.
-fn activity_command(command: &str) -> String {
-    let exe = command.strip_suffix(" --hook").unwrap_or(command);
-    format!("{exe} {ACTIVITY_FLAG}")
-}
-
 fn gemini_hook_command(exe: &Path) -> String {
     format!(
         "\"{}\" --gemini-hook",
@@ -302,30 +291,39 @@ fn codex_hook_command(exe: &Path) -> String {
     format!("& '{exe}' --codex-hook")
 }
 
-/// Whether a hook handler is one of ours, including those from before the rename, when
-/// the exe was `ai-notch.exe`.
+/// Whether a hook handler is one of ours. Claude Code's have the exe's flag in `args`;
+/// Codex's and Gemini's, and Claude Code's from earlier versions, are one shell command.
 fn is_ours(handler: &Value) -> bool {
-    handler
-        .get("command")
-        .and_then(Value::as_str)
-        .is_some_and(is_ours_command)
+    let Some(command) = handler.get("command").and_then(Value::as_str) else {
+        return false;
+    };
+    match handler.get("args").and_then(Value::as_array) {
+        Some(args) => {
+            is_our_exe(command)
+                && matches!(&args[..], [flag] if *flag == HOOK_FLAG || *flag == ACTIVITY_FLAG)
+        }
+        None => is_our_command(command),
+    }
 }
 
-fn is_ours_command(command: &str) -> bool {
+/// Whether a command for a shell runs our exe as a hook.
+fn is_our_command(command: &str) -> bool {
     let quoted = |flag: &str, open: &str, close: &str| {
         command
             .strip_suffix(flag)?
             .strip_prefix(open)?
             .strip_suffix(close)
     };
-    let Some(executable) = quoted(" --codex-hook", "& '", "'")
+    quoted(" --codex-hook", "& '", "'")
         .or_else(|| quoted(" --gemini-hook", "\"", "\""))
         .or_else(|| quoted(" --activity-hook", "\"", "\""))
         .or_else(|| quoted(" --hook", "\"", "\""))
-    else {
-        return false;
-    };
-    Path::new(executable)
+        .is_some_and(is_our_exe)
+}
+
+/// Whether `path` names our exe, also as `ai-notch.exe`, its name before the rename.
+fn is_our_exe(path: &str) -> bool {
+    Path::new(path)
         .file_stem()
         .and_then(OsStr::to_str)
         .is_some_and(|name| {
@@ -333,24 +331,25 @@ fn is_ours_command(command: &str) -> bool {
         })
 }
 
-/// Whether each event the notch listens to has a handler running `command`, and
+/// Whether each event the notch listens to has a handler that starts `exe`, and
 /// PreToolUse also runs the activity hook.
-fn runs_everywhere(settings: &Value, command: &str) -> bool {
-    let runs = |event: &str, command: &str| {
+fn runs_everywhere(settings: &Value, exe: &str) -> bool {
+    let runs = |event: &str, flag: &str| {
         settings["hooks"][event]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|group| group["hooks"].as_array())
             .flatten()
-            .any(|handler| handler["command"] == command)
+            .any(|handler| handler["command"] == exe && handler["args"] == json!([flag]))
     };
-    EVENTS.iter().all(|event| runs(event, command))
-        && runs("PreToolUse", &activity_command(command))
+    EVENTS.iter().all(|event| runs(event, HOOK_FLAG)) && runs("PreToolUse", ACTIVITY_FLAG)
 }
 
-/// Adds one notchling entry per event, replacing any earlier ones.
-fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyhow::Result<()> {
+/// Adds one notchling entry per event, replacing any earlier ones. `args` has Claude Code
+/// start `exe` itself: as a command it would go to Git Bash or, without that, to PowerShell,
+/// and the two do not agree on how to run a quoted path.
+fn install(settings: &mut Value, exe: &str, permission_timeout: u64) -> anyhow::Result<()> {
     uninstall(settings)?;
     let hooks = hooks_object(settings)?;
     for event in EVENTS {
@@ -359,7 +358,12 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
             _ if WAITING_EVENTS.contains(&event) => permission_timeout,
             _ => QUICK_EVENT_TIMEOUT_SECS,
         };
-        let mut handler = json!({ "type": "command", "command": command, "timeout": timeout });
+        let mut handler = json!({
+            "type": "command",
+            "command": exe,
+            "args": [HOOK_FLAG],
+            "timeout": timeout,
+        });
         if BACKGROUND_EVENTS.contains(&event) {
             handler["async"] = true.into();
         }
@@ -379,7 +383,8 @@ fn install(settings: &mut Value, command: &str, permission_timeout: u64) -> anyh
                 "matcher": "*",
                 "hooks": [{
                     "type": "command",
-                    "command": activity_command(command),
+                    "command": exe,
+                    "args": [ACTIVITY_FLAG],
                     "timeout": QUICK_EVENT_TIMEOUT_SECS,
                     "async": true,
                 }],
@@ -500,24 +505,29 @@ fn hooks_object(settings: &mut Value) -> anyhow::Result<&mut Map<String, Value>>
 mod tests {
     use super::*;
 
-    const COMMAND: &str = "\"C:/tools/notchling.exe\" --hook";
+    const EXE: &str = r"C:\my tools\notchling.exe";
 
-    #[test]
-    fn command_quotes_the_path_with_forward_slashes() {
-        let command = hook_command(Path::new(r"S:\PERSONAL PROJECTS\notchling\notchling.exe"));
-        assert_eq!(
-            command,
-            "\"S:/PERSONAL PROJECTS/notchling/notchling.exe\" --hook"
-        );
+    /// Entries as earlier versions wrote them, for a shell to run `exe`.
+    fn shell_hooks(exe: &str) -> Value {
+        let hook = format!("\"{exe}\" --hook");
+        let activity = format!("\"{exe}\" --activity-hook");
+        json!({ "hooks": {
+            "Stop": [{ "hooks": [{ "type": "command", "command": hook }] }],
+            "PreToolUse": [
+                { "matcher": "AskUserQuestion", "hooks": [{ "type": "command", "command": hook }] },
+                { "matcher": "*", "hooks": [{ "type": "command", "command": activity }] },
+            ],
+        } })
     }
 
     #[test]
     fn install_adds_all_events_with_their_timeouts() {
         let mut settings = json!({ "model": "opus" });
-        install(&mut settings, COMMAND, 130).expect("valid settings");
+        install(&mut settings, EXE, 130).expect("valid settings");
         for event in EVENTS {
             let handler = &settings["hooks"][event][0]["hooks"][0];
-            assert_eq!(handler["command"], COMMAND, "{event}");
+            assert_eq!(handler["command"], EXE, "{event} starts the exe itself");
+            assert_eq!(handler["args"], json!(["--hook"]), "{event}");
         }
         assert_eq!(
             settings["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"],
@@ -531,10 +541,8 @@ mod tests {
         );
         let activity = &settings["hooks"]["PreToolUse"][1];
         assert_eq!(activity["matcher"], "*", "every tool");
-        assert_eq!(
-            activity["hooks"][0]["command"],
-            "\"C:/tools/notchling.exe\" --activity-hook"
-        );
+        assert_eq!(activity["hooks"][0]["command"], EXE);
+        assert_eq!(activity["hooks"][0]["args"], json!(["--activity-hook"]));
         assert_eq!(activity["hooks"][0]["async"], true, "never waited for");
         assert!(settings["hooks"]["Stop"][0].get("matcher").is_none());
         let limit = &settings["hooks"]["StopFailure"][0];
@@ -565,9 +573,9 @@ mod tests {
     #[test]
     fn install_twice_is_the_same_as_once() {
         let mut once = json!({});
-        install(&mut once, COMMAND, 130).expect("valid settings");
+        install(&mut once, EXE, 130).expect("valid settings");
         let mut twice = once.clone();
-        install(&mut twice, COMMAND, 130).expect("valid settings");
+        install(&mut twice, EXE, 130).expect("valid settings");
         assert_eq!(once, twice);
     }
 
@@ -581,7 +589,7 @@ mod tests {
             "theme": "dark"
         });
         let mut settings = original.clone();
-        install(&mut settings, COMMAND, 130).expect("valid settings");
+        install(&mut settings, EXE, 130).expect("valid settings");
         assert_eq!(settings["hooks"]["Stop"].as_array().map(Vec::len), Some(2));
         assert_eq!(
             settings["hooks"]["PreToolUse"].as_array().map(Vec::len),
@@ -621,56 +629,90 @@ mod tests {
     fn uninstall_removes_the_hooks_key_it_created() {
         let original = json!({ "theme": "dark" });
         let mut settings = original.clone();
-        install(&mut settings, COMMAND, 130).expect("valid settings");
+        install(&mut settings, EXE, 130).expect("valid settings");
         uninstall(&mut settings).expect("valid settings");
         assert_eq!(settings, original);
     }
 
     #[test]
-    fn install_replaces_hooks_from_before_the_rename() {
-        let mut settings = json!({});
-        install(&mut settings, "\"C:/tools/ai-notch.exe\" --hook", 130).expect("valid settings");
-        install(&mut settings, COMMAND, 130).expect("valid settings");
-        let stop = &settings["hooks"]["Stop"];
-        assert_eq!(stop.as_array().map(Vec::len), Some(1), "{stop}");
-        assert_eq!(stop[0]["hooks"][0]["command"], COMMAND);
+    fn hooks_of_earlier_versions_are_replaced_and_removed() {
+        let mut fresh = json!({});
+        install(&mut fresh, EXE, 130).expect("valid settings");
+        for exe in ["C:/my tools/notchling.exe", "C:/tools/ai-notch.exe"] {
+            let mut settings = shell_hooks(exe);
+            install(&mut settings, EXE, 130).expect("valid settings");
+            assert_eq!(settings, fresh, "{exe} leaves nothing behind");
+            let mut settings = shell_hooks(exe);
+            uninstall(&mut settings).expect("valid settings");
+            assert_eq!(settings, json!({}), "{exe}");
+        }
     }
 
     #[test]
     fn hooks_count_only_when_every_event_runs_this_exe() {
         let mut settings = json!({});
-        assert!(!runs_everywhere(&settings, COMMAND), "nothing installed");
-        install(&mut settings, "\"D:/old/notchling.exe\" --hook", 130).expect("valid settings");
-        assert!(!runs_everywhere(&settings, COMMAND), "another copy");
-        install(&mut settings, COMMAND, 130).expect("valid settings");
-        assert!(runs_everywhere(&settings, COMMAND));
+        assert!(!runs_everywhere(&settings, EXE), "nothing installed");
+        install(&mut settings, r"D:\old\notchling.exe", 130).expect("valid settings");
+        assert!(!runs_everywhere(&settings, EXE), "another copy");
+        install(&mut settings, EXE, 130).expect("valid settings");
+        assert!(runs_everywhere(&settings, EXE));
         let mut without_activity = settings.clone();
         without_activity["hooks"]["PreToolUse"]
             .as_array_mut()
             .expect("PreToolUse list")
             .truncate(1);
         assert!(
-            !runs_everywhere(&without_activity, COMMAND),
+            !runs_everywhere(&without_activity, EXE),
             "hooks from before the activity hook"
+        );
+        let mut with_a_shell = settings.clone();
+        with_a_shell["hooks"]["Stop"] =
+            shell_hooks("C:/my tools/notchling.exe")["hooks"]["Stop"].take();
+        assert!(
+            !runs_everywhere(&with_a_shell, EXE),
+            "a hook that needs a shell"
         );
         settings["hooks"]
             .as_object_mut()
             .expect("hooks object")
             .remove("Stop");
-        assert!(!runs_everywhere(&settings, COMMAND), "an event is missing");
+        assert!(!runs_everywhere(&settings, EXE), "an event is missing");
     }
 
     #[test]
-    fn only_quoted_notchling_executables_count_as_ours() {
+    fn only_notchling_run_as_a_hook_counts_as_ours() {
+        for (command, args) in [
+            (EXE, json!(["--hook"])),
+            (EXE, json!(["--activity-hook"])),
+            ("C:/tools/NOTCHLING.EXE", json!(["--hook"])),
+        ] {
+            let handler = json!({ "command": command, "args": args });
+            assert!(is_ours(&handler), "{handler}");
+        }
+        for (command, args) in [
+            ("node", json!(["--hook"])),
+            (r"C:\notchling\other.exe", json!(["--hook"])),
+            (EXE, json!(["--hook", "--verbose"])),
+            (EXE, json!(["--uninstall-hooks"])),
+            (EXE, json!([])),
+            (EXE, Value::Null),
+        ] {
+            let handler = json!({ "command": command, "args": args });
+            assert!(!is_ours(&handler), "{handler}");
+        }
+    }
+
+    #[test]
+    fn only_quoted_notchling_executables_count_as_our_shell_commands() {
         for command in [
-            COMMAND,
+            "\"C:/tools/notchling.exe\" --hook",
             "\"C:/tools/NOTCHLING.EXE\" --hook",
             "\"C:/old/ai-notch.exe\" --hook",
             "\"C:/tools/notchling.exe\" --gemini-hook",
             r"& 'C:\my tools\notchling.exe' --codex-hook",
             "\"C:/tools/notchling.exe\" --activity-hook",
         ] {
-            assert!(is_ours_command(command), "{command}");
+            assert!(is_our_command(command), "{command}");
         }
         for command in [
             "\"C:/notchling/other.exe\" --hook",
@@ -679,7 +721,7 @@ mod tests {
             "\"C:/tools/notchling.exe\" --hook --verbose",
             "\"C:/tools/notchling.exe\"",
         ] {
-            assert!(!is_ours_command(command), "{command}");
+            assert!(!is_our_command(command), "{command}");
         }
     }
 
@@ -704,8 +746,8 @@ mod tests {
 
     #[test]
     fn malformed_settings_are_refused() {
-        assert!(install(&mut json!([]), COMMAND, 130).is_err());
-        assert!(install(&mut json!({ "hooks": [] }), COMMAND, 130).is_err());
-        assert!(install(&mut json!({ "hooks": { "Stop": {} } }), COMMAND, 130).is_err());
+        assert!(install(&mut json!([]), EXE, 130).is_err());
+        assert!(install(&mut json!({ "hooks": [] }), EXE, 130).is_err());
+        assert!(install(&mut json!({ "hooks": { "Stop": {} } }), EXE, 130).is_err());
     }
 }

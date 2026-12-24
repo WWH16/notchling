@@ -8,7 +8,8 @@ live in `tests/fixtures/`. No real payloads, tokens or prompts are committed.
 - Hooks from `.claude/settings.local.json` fire inside the Claude desktop app's Code
   tab. The file watcher picked up the new hooks mid-session; no restart was needed.
 - Hook commands run through Git Bash on this machine (Git is installed). Quote the
-  exe path, since the user profile path contains spaces.
+  exe path, since the user profile path contains spaces. Since 2026-12-24 notchling's
+  need no shell, see "Hooks without a shell" below.
 - `PermissionRequest` fires before the dialog. Each one is followed by a
   `Notification` with `notification_type: "permission_prompt"`, which arrives only
   after the `PermissionRequest` hook returns. The notch must ignore that duplicate
@@ -146,9 +147,27 @@ limit is reached. No real limit was reached, and the desktop app itself was not 
   that would still start a turn, so the notch has to respect the row itself.
 - For a limit days away a terminal opens the `/rate-limit-options` menu instead. A wake waits
   behind it until the user closes it.
-- Without Git Bash, Claude Code hands hooks to PowerShell, which refuses a command that
-  starts with a quoted path (tried with `"shell": "powershell"`). None of the installed
-  Claude Code hooks run there.
+
+### Hooks without a shell (2026-12-24, Claude Code 2.1.355, hooks docs read the same day)
+
+Tried in real sessions against the same stand-in for the API. No PC without Git for Windows
+was at hand.
+
+- With a list in `args`, Claude Code starts the program in `command` itself. Nothing needs
+  quotes, and the entry's `shell` is ignored. Claude Code's changelog names
+  2.1.139 as the first version with it.
+- Without `args`, `command` goes to Git Bash, or to PowerShell where Git for Windows is
+  missing. PowerShell refuses a command that starts with a quoted path, so none of the hooks
+  notchling installed until now ran there.
+- Entries with `args` run with Git Bash, with `"shell": "powershell"`, and with
+  `CLAUDE_CODE_GIT_BASH_PATH` naming a `bash.exe` that only fails. The old entries failed in
+  the last two.
+- Standard input, a decision on standard output, `async`, and `asyncRewake` with exit code 2
+  and its message on stderr work as they do through a shell.
+- Two entries for one event that differ only in `args` both run, so `--hook` and
+  `--activity-hook` can share `PreToolUse`.
+- The hook's parent is `claude.exe` now, not `bash.exe`. Claude Code waits 49 ms for the hook
+  of a prompt or a finished turn instead of 86 (medians of 24, with no notch running).
 
 ### Compared with CodeIsland (2026-11-10)
 

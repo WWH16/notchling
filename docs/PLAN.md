@@ -1125,6 +1125,20 @@ Measured with a release build on a 100 Hz display, as CPU time per second.
 - [x] **28.7** The README, the spec and the findings tell about it. Commit
   `docs: tell how sessions go on after a usage limit`.
 
+## Phase 29: Hooks without Git Bash
+
+- [x] **29.1** Claude Code starts notchling itself, without a shell. Its hooks were a quoted
+  path for Git Bash. On a PC without Git for Windows they went to PowerShell, which refuses
+  such a command, so nothing from Claude Code reached the notch there. Now `command` is the
+  exe and `args` its flag, which Claude Code knows since 2.1.139. The old entries still count
+  as notchling's: installing replaces them, uninstalling removes them, and an install that
+  has them counts as outdated, so the notch asks at start to add the hooks again. Codex CLI
+  and Gemini CLI have no such form and keep their commands. Checked in real sessions with a
+  `bash.exe` that only fails and with PowerShell as the hooks' shell: allowing a request,
+  Claude Code's own dialog without the notch, both hooks of a question, and going on after a
+  usage limit.
+  Commit `fix: run claude code's hooks without a shell`.
+
 ## Deviations from SPEC.md
 
 - No `nvml-wrapper`: PDH provides VRAM, and the design shows no GPU temperature.

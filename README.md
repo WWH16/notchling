@@ -175,9 +175,9 @@ Settings. That adds the running exe to your user's `Run` key; untick it to remov
 ## Claude Code hooks
 
 Permission requests and task alerts come from Claude Code hooks. When they are missing,
-or name another copy of the exe, notchling asks at start whether to add them; answer
-No and it stops asking. The notch's right-click menu offers them for as long as they are
-missing, and Settings shows whether they run this copy, with a button to
+outdated or name another copy of the exe, notchling asks at start whether to add them;
+answer No and it stops asking. The notch's right-click menu offers them for as long as they
+are missing, and Settings shows whether they run this copy, with a button to
 install or reinstall them, and saving a new permission wait updates them. Or add them
 yourself:
 
@@ -195,7 +195,11 @@ ones run in the background and never slow a tool call down or decide anything.
 `SessionEnd` takes a closed session off the list, and `StopFailure`, for usage limits
 only, has a stopped session [go on](#after-a-usage-limit). Your other settings and hooks are left as they are, and
 running it twice adds nothing twice. Claude Code picks up the change without a
-restart. After updating notchling, run it again so new events are added.
+restart. After updating notchling, run it again, or answer Yes when notchling asks at
+start, to bring its hooks up to date.
+
+Claude Code starts `notchling.exe` itself, without a shell, so the hooks do not need Git for
+Windows. They need Claude Code 2.1.139 or newer.
 
 How a permission request works:
 

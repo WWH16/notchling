@@ -88,8 +88,8 @@ pub struct Config {
     /// is read once to pick the edge and never written again.
     #[serde(skip_serializing)]
     position_y: Option<f32>,
-    /// Whether the notch offers to add its Claude Code hooks when they are missing or
-    /// name another exe. Turned off when the user says no.
+    /// Whether the notch offers to add its Claude Code hooks when they are missing,
+    /// outdated or name another exe. Turned off when the user says no.
     offer_hooks: bool,
     /// A key from when alerts could go to a phone through ntfy. It is accepted so older
     /// files still load, and never written again.
